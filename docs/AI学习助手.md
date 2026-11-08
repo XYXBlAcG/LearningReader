@@ -4,6 +4,8 @@
 
 ## 配置与使用
 
+OpenCode Go 可直接在“设置 → AI 服务 → OpenCode Go”添加：只填写 API Key，读取模型目录后选择模型；协议、基础地址、上下文、输出上限、图片能力和价格自动带出。额度入口显示 5 小时/本周/本月百分比与重置时间；每次回答记录本机费用。实现见 [OpenCode](../Sources/AICore/OpenCode.swift)、[用量账本](../Sources/AICore/AIUsage.swift) 与 [OpenCode 界面](../Apps/iOS/AI/OpenCodeProfileEditor.swift)。
+
 打开“设置 → AI 服务与提示词”，添加服务，填写接口类型、HTTPS 基础地址、API Key 和模型 ID。自定义服务须兼容所选协议；地址可包含网关前缀和 API 版本。最终请求地址在编辑页显示。支持的协议及默认地址以 [AIProtocol](../Sources/AICore/AIConfiguration.swift) 为准。
 
 DeepSeek 基础地址可直接填写 `https://api.deepseek.com`，请求地址会显示为 `/chat/completions`。测试编辑中的配置后，点击“保存并用于文字讲解”即可保存并选为默认。
