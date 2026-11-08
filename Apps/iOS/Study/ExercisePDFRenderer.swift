@@ -62,7 +62,7 @@ final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
                     _=try await web.readerJavaScript("return await ReaderPaper.applyFormulas(images)",arguments:["images":encoded],world:.page)
                 }
             } else {
-                formulaFallbackCount=-1
+                formulaFallbackCount = -1
             }
             try Task.checkCancellation()
         }

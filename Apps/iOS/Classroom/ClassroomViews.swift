@@ -34,16 +34,18 @@ struct ClassroomEditor:View {
     @State private var pagePicker:ClassroomAttachment?
     init(initial:ClassroomLesson,workspace:ClassroomWorkspace,model:ReaderModel){self.workspace=workspace;self.model=model;_lesson=State(initialValue:initial);_selected=State(initialValue:Set(initial.attachments.filter{$0.kind != .presentation}.map(\.id)))}
     var body:some View {
-        NavigationStack{editorForm.navigationTitle("课堂记录").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){persist();if workspace.issue==nil {dismiss()}}}}
+        editorScreen
         .onChange(of:lesson.keywords){_,_ in persist()}.onChange(of:lesson.title){_,_ in persist()}.onChange(of:lesson.date){_,_ in persist()}.onChange(of:lesson.source){_,_ in persist()}
-        .sheet(item:$imageSource){value in AIPhotoFlow(source:value){image in do{try workspace.add(image.data,name:"课堂照片.jpg",kind:.image,to:&lesson);selected=Set(lesson.attachments.filter{$0.kind != .presentation}.map(\.id));imageSource=nil}catch{workspace.issue=error.localizedDescription}}}
-        .fileImporter(isPresented:$importFiles,allowedContentTypes:[.pdf,.image,.plainText,.presentation],allowsMultipleSelection:true){result in do{for url in try result.get(){let access=url.startAccessingSecurityScopedResource();defer{if access{url.stopAccessingSecurityScopedResource()}};let values=try url.resourceValues(forKeys:[.contentTypeKey,.fileSizeKey]);guard (values.fileSize ?? 0)<=50*1024*1024 else{throw CocoaError(.fileReadTooLarge)};let type=values.contentType;let kind:ClassroomAttachment.Kind=type?.conforms(to:.pdf)==true ? .pdf:type?.conforms(to:.image)==true ? .image:type?.conforms(to:.presentation)==true ? .presentation:.text;try workspace.add(Data(contentsOf:url),name:url.lastPathComponent,kind:kind,to:&lesson)};selected=Set(lesson.attachments.filter{$0.kind != .presentation}.map(\.id))}catch{workspace.issue=error.localizedDescription}}
+        .sheet(item:$imageSource){value in AIPhotoFlow(source:value){image in addPhoto(image)}}
+        .fileImporter(isPresented:$importFiles,allowedContentTypes:[.pdf,.image,.plainText,.presentation],allowsMultipleSelection:true){result in handleImport(result)}
         .sheet(isPresented:Binding(get:{preview != nil},set:{if !$0 {preview=nil}})){if let preview {ClassroomPreview(url:preview)}}
         .sheet(item:$draft){ClassroomDraftEditor(lessonID:lesson.id,initial:$0,workspace:workspace)}
         .sheet(item:$chat){ClassroomChatView(session:$0)}
         .sheet(item:$pagePicker){item in PDFPagePickerView(attachment:item,lessonID:lesson.id,workspace:workspace)}
         .onChange(of:pagePicker){value in if value == nil,let saved=workspace.lessons.first(where:{$0.id==lesson.id}){lesson.attachments=saved.attachments}}
-        }
+    }
+    private var editorScreen:some View {
+        NavigationStack{editorForm.navigationTitle("课堂记录").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){persist();if workspace.issue==nil {dismiss()}}}}}
     }
     private var editorForm:some View {
 Form{
@@ -67,7 +69,7 @@ Form{
                     .buttonStyle(.plain)
                     .sheet(isPresented:$chapterPicker) {
                         ChapterPickerView(documents:snapshot.course.documents,selected:lesson.source?.path) { document in
-                            lesson.source=LearningLocation(course:course,kind:document.kind.rawValue,path:document.path,title:document.title)
+                            lesson.source=LearningLocation(course:course,kind:document.kind.rawValue,path:document.path,title:URL(fileURLWithPath:document.path).deletingPathExtension().lastPathComponent)
                             persist()
                         }
                     }
@@ -126,6 +128,24 @@ Form{
                 chat=ClassroomChatSession(lesson:lesson,context:messages,profile:profile,key:try ai.key(for:profile),system:system)
             }catch{workspace.issue=error.localizedDescription}
         }
+    }
+    private func addPhoto(_ image:AIImage){
+        do{try workspace.add(image.data,name:"课堂照片.jpg",kind:.image,to:&lesson);selected=Set(lesson.attachments.filter{$0.kind != .presentation}.map(\.id));imageSource=nil}
+        catch{workspace.issue=error.localizedDescription}
+    }
+    private func handleImport(_ result:Result<[URL],Error>){
+        do{
+            for url in try result.get(){
+                let access=url.startAccessingSecurityScopedResource()
+                defer{if access{url.stopAccessingSecurityScopedResource()}}
+                let values=try url.resourceValues(forKeys:[.contentTypeKey,.fileSizeKey])
+                guard (values.fileSize ?? 0)<=50*1024*1024 else{throw CocoaError(.fileReadTooLarge)}
+                let type=values.contentType
+                let kind:ClassroomAttachment.Kind=type?.conforms(to:.pdf)==true ? .pdf:type?.conforms(to:.image)==true ? .image:type?.conforms(to:.presentation)==true ? .presentation:.text
+                try workspace.add(Data(contentsOf:url),name:url.lastPathComponent,kind:kind,to:&lesson)
+            }
+            selected=Set(lesson.attachments.filter{$0.kind != .presentation}.map(\.id))
+        }catch{workspace.issue=error.localizedDescription}
     }
     private func persist(){if let saved=workspace.lessons.first(where:{$0.id==lesson.id}){lesson.drafts=saved.drafts};workspace.save(lesson)}
 }

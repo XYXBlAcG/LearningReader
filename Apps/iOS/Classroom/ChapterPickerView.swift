@@ -12,20 +12,20 @@ struct ChapterPickerView: View {
         let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return documents.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending } }
         return documents.filter { document in
-            document.path.localizedCaseInsensitiveContains(value) || document.title.localizedCaseInsensitiveContains(value)
+            document.path.localizedCaseInsensitiveContains(value)
         }.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
 
     var body: some View {
         NavigationStack {
-            List(filtered) { document in
+            List(filtered, id: \.path) { document in
                 Button {
                     onSelect(document)
                     dismiss()
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(document.title).foregroundStyle(.primary)
+                            Text(document.path.split(separator: "/").last.map(String.init) ?? document.path).foregroundStyle(.primary)
                             Text(document.path).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
