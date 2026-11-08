@@ -109,6 +109,8 @@
  }
  async function render(payload){
   const article=document.getElementById('article');article.innerHTML=payload.html;
+  const sources=[...article.querySelectorAll('[data-math-source]')].map(node=>({source:node.dataset.mathSource || node.textContent,block:node.dataset.mathBlock==='true'}));
+  window.ReaderPaperFormulaSources=sources;
   await MathJax.startup.promise;await MathJax.typesetPromise([article]);
   if(article.querySelector('[data-mjx-error],mjx-merror,[data-mml-node="merror"]'))throw new Error('存在无法排版的公式，请核对原文。');
   await Promise.all([...article.querySelectorAll('img')].map(image=>image.decode()));
@@ -116,18 +118,29 @@
   return true;
  }
  async function collectFormulas(){
-  const article=document.getElementById('article'),nodes=[...article.querySelectorAll('[data-math-source]')];
-  return nodes.map((node,index)=>{
-   const container=node.closest('mjx-container') || node.querySelector('mjx-container') || node;
-   const id=String(index),rect=container.getBoundingClientRect(),block=node.dataset.mathBlock==='true';
-   const parentWidth=block ? article.clientWidth : (node.parentElement?.clientWidth || article.clientWidth);
+  const article=document.getElementById('article'),sources=window.ReaderPaperFormulaSources || [];
+  const containers=[...article.querySelectorAll('mjx-container')];
+  if(containers.length!==sources.length)return {formulas:[],mismatch:true,expected:sources.length,actual:containers.length};
+  const formulas=containers.map((container,index)=>{
+   const id=String(index),rect=container.getBoundingClientRect(),source=sources[index];
+   const parentWidth=source.block ? article.clientWidth : (container.parentElement?.clientWidth || article.clientWidth);
    container.dataset.texId=id;
-   return {id,source:node.dataset.mathSource || node.textContent,block,fontSize:parseFloat(getComputedStyle(node).fontSize) || 11,maxWidth:Math.max(1,parentWidth)};
+   return {id,source:source.source,block:source.block,fontSize:parseFloat(getComputedStyle(container).fontSize) || 11,maxWidth:Math.max(1,parentWidth)};
   });
+  return {formulas,mismatch:false,expected:sources.length,actual:containers.length};
+ }
+ async function setSection(section){
+  const article=document.getElementById('article');
+  const body=article.querySelector(':scope > section:not(.paper-answers)');
+  const answers=article.querySelector('.paper-answers');
+  if(body)body.style.display=section==='answers'?'none':'';
+  if(answers)answers.style.display=section==='questions'?'none':'';
+  document.body.dataset.section=section;
+  return true;
  }
  async function applyFormulas(images){
   for(const item of images){
-   const container=document.querySelector('[data-tex-id="'+item.id+'"]');
+   const container=document.querySelector('mjx-container[data-tex-id="'+item.id+'"]');
    if(!container)continue;
    const image=document.createElement('img');
    image.className='tex-formula'+(item.block?' tex-formula-block':'');
@@ -139,5 +152,5 @@
   await Promise.all([...document.getElementById('article').querySelectorAll('img')].map(image=>image.decode().catch(()=>{})));
   return true;
  }
- root.ReaderPaper={prepare,render,collectFormulas,applyFormulas};
+ root.ReaderPaper={prepare,render,collectFormulas,applyFormulas,setSection};
 })(window);

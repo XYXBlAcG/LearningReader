@@ -20,7 +20,7 @@ struct OpenCodeQuotaView: View {
                 Section { Text("请先添加 OpenCode Go 服务。").foregroundStyle(.secondary) }
             }
             if let quota {
-                Section("额度") {
+                Section("剩余额度") {
                     quotaRow("5 小时", quota.rolling)
                     quotaRow("本周", quota.weekly)
                     quotaRow("本月", quota.monthly)
@@ -47,9 +47,9 @@ struct OpenCodeQuotaView: View {
             HStack {
                 Text(title)
                 Spacer()
-                Text("\(Int(window.percent.rounded()))%").monospacedDigit()
+                Text("剩余 \(Int(max(0, 100-window.percent).rounded()))%").monospacedDigit()
             }
-            ProgressView(value: min(100, max(0, window.percent)), total: 100)
+            ProgressView(value: min(100, max(0, 100-window.percent)), total: 100)
             if let resetsAt = window.resetsAt {
                 Text("重置：\(resetsAt.formatted(date: .abbreviated, time: .shortened))")
                     .font(.caption2).foregroundStyle(.secondary)

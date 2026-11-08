@@ -6,6 +6,21 @@ final class LearningHomeTests:XCTestCase {
     func testPreviewRemovesSyntaxWithoutDeletingLiteralHashes() {
         XCTAssertEqual(NotificationPreview.text("# 题目\n\n**求导** [提示](https://example.org)\n\nC# 与 $x^2$"),"题目 求导 提示 C# 与 $x^2$")
     }
+    func testDailyReadingKeepsLatestOpenPerChapter() {
+        var archive=LearningArchive()
+        let first=LearningLocation(courseKey:"github:1:main:",courseID:"local",kind:"note",path:"chapter.md",title:"章节")
+        let second=LearningLocation(courseKey:"github:1:main:",courseID:"local",kind:"note",path:"other.md",title:"其他")
+        let start=Date(timeIntervalSince1970:1000),end=Date(timeIntervalSince1970:2000)
+        archive.events=[
+            LearningEvent(deviceID:UUID(),kind:.opened,source:first,date:Date(timeIntervalSince1970:1100)),
+            LearningEvent(deviceID:UUID(),kind:.opened,source:first,date:Date(timeIntervalSince1970:1500)),
+            LearningEvent(deviceID:UUID(),kind:.opened,source:second,date:Date(timeIntervalSince1970:1200)),
+            LearningEvent(deviceID:UUID(),kind:.opened,source:second,date:Date(timeIntervalSince1970:900))
+        ]
+        let events=archive.uniqueOpened(on:DateInterval(start:start,end:end))
+        XCTAssertEqual(events.map(\.source.path),["chapter.md","other.md"])
+        XCTAssertEqual(events.first?.date,Date(timeIntervalSince1970:1500))
+    }
     func testJournalRoundTripAndChapterReviewHasOneIdentity() throws {
         let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:url)}

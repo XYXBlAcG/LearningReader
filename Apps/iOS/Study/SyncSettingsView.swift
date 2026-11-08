@@ -9,83 +9,59 @@ struct SyncSettingsView: View {
     @EnvironmentObject private var ai: AIWorkspace
     @EnvironmentObject private var study: StudyWorkspace
     @EnvironmentObject private var annotations: AnnotationWorkspace
-    @EnvironmentObject private var practice: PracticeWorkspace
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("syncClientID") private var clientID = ""
-    @AppStorage("syncRepo") private var repositoryName = ""
-    @AppStorage("syncBranch") private var branch = "zhixu"
     @AppStorage("syncMainRepo") private var mainRepositoryName = ""
-    @State private var challenge: DeviceChallenge?
-    @State private var loginTask: Task<Void, Never>?
     @State private var syncing = false
     @State private var status = ""
     @State private var issue: String?
     @State private var account = ""
+    @State private var login = false
+    @State private var forceOverwrite = false
+    @State private var externalPath: String?
+
+    private var targetName: String {
+        model.selected?.repository?.fullName ?? "当前课程不是 GitHub 仓库"
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("GitHub 同步账号") {
-                    LabeledContent("账号", value: account.isEmpty ? "未连接" : account)
-                    TextField("同步 GitHub App Client ID", text: $clientID).autocorrectionDisabled()
-                    Button(account.isEmpty ? "连接同步 GitHub App" : "重新连接") { connect() }
-                        .disabled(clientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || syncing)
-                    if account.isEmpty { Button("退出同步账号", role: .destructive) { signOut() } }
+                Section("GitHub 账号") {
+                    LabeledContent("账号", value: account.isEmpty ? "未登录" : account)
+                    if account.isEmpty { Button("登录 GitHub") { login = true } }
+                    else { Button("重新登录 GitHub") { login = true } }
                 }
-                if let challenge {
-                    Section("在 GitHub 确认") {
-                        Text(challenge.user_code).font(.title2.monospaced()).textSelection(.enabled)
-                        Link("打开 GitHub 验证页面", destination: challenge.verification_uri)
-                        Text("确认后返回知序，连接会自动完成。").font(.caption)
-                    }
-                }
-                Section("同步仓库") {
-                    TextField("owner/repository（留空使用当前课程仓库）", text: $repositoryName).autocorrectionDisabled().textInputAutocapitalization(.never)
-                    TextField("分支", text: $branch).autocorrectionDisabled().textInputAutocapitalization(.never)
-                    TextField("主仓库（AI 配置）", text: $mainRepositoryName).autocorrectionDisabled().textInputAutocapitalization(.never)
-                    Text("数据只写入 .zhixu/，使用独立分支，不改课程文件。主仓库用于跨设备同步 AI 配置。").font(.caption).foregroundStyle(.secondary)
-                }
-                Section {
+                Section("同步") {
+                    LabeledContent("同步到", value: targetName)
+                    LabeledContent("分支", value: "zhixu")
                     Button(syncing ? "正在同步…" : "立即同步") { sync() }
-                        .disabled(syncing || account.isEmpty || model.selected == nil)
+                        .disabled(syncing || account.isEmpty || model.selected?.repository == nil)
                     if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary) }
                     if let issue { Text(issue).foregroundStyle(.red) }
+                    if externalPath != nil {
+                        Button("仍然覆盖非知序文件", role: .destructive) {
+                            forceOverwrite = true
+                            externalPath = nil
+                            sync()
+                        }
+                    }
                 }
                 Section {
-                    Text("需要单独创建一个 GitHub App：Contents 读写、Metadata 只读，并安装到课程仓库。课程仓库保持原有公开/私有状态；公开仓库的 .zhixu/ 也会公开。").font(.caption).foregroundStyle(.secondary)
+                    Text("使用与课程相同的 GitHub 账号和仓库；只写仓库内的 .zhixu/，不改课程文件。知序只删除自己创建的文件；修改非知序文件前会警告。").font(.caption).foregroundStyle(.secondary)
+                    Text("如果同步提示没有写入权限，请到 GitHub App 设置把 Contents 改为 Read and write，然后重新登录。").font(.caption).foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("个人数据同步")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .task { loadAccount() }
-            .onDisappear { loginTask?.cancel() }
+            .onChange(of: login) { value in if !value { loadAccount() } }
+            .sheet(isPresented: $login) { ConnectionView(model: model) }
         }
     }
 
     private func loadAccount() {
-        if let credential = try? SyncCredentials.read() { account = credential.login ?? "已连接" }
-    }
-
-    private func connect() {
-        loginTask?.cancel()
-        let id = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
-        loginTask = Task {
-            do {
-                let authorization = DeviceAuthorization()
-                let value = try await authorization.begin(clientID: id)
-                await MainActor.run { challenge = value }
-                var credential = try await authorization.authorize(challenge: value, clientID: id)
-                credential.login = try await GitHubClient().login(token: credential.accessToken)
-                try SyncCredentials.save(credential)
-                await MainActor.run { account = credential.login ?? "已连接"; challenge = nil; issue = nil }
-            } catch is CancellationError { await MainActor.run { challenge = nil } }
-            catch { await MainActor.run { challenge = nil; issue = error.localizedDescription } }
-        }
-    }
-
-    private func signOut() {
-        try? SyncCredentials.save(nil)
-        account = ""
+        do { account = try Credentials.read()?.login ?? "" }
+        catch { account = "" }
     }
 
     private func sync() {
@@ -93,17 +69,19 @@ struct SyncSettingsView: View {
             issue = "当前课程不是 GitHub 课程，无法同步。"
             return
         }
-        guard let credential = try? SyncCredentials.read() else { issue = "请先连接同步 GitHub App。"; return }
-        let target = (try? Repository(repositoryName.isEmpty ? repository.fullName : repositoryName)) ?? repository
+        let target = repository
         let main = (try? Repository(mainRepositoryName.isEmpty ? target.fullName : mainRepositoryName)) ?? target
         let courseKey = course.repositoryID.map { "github:\($0):\(course.branch):\(course.configuration.root)" } ?? "local:" + course.id
         syncing = true; issue = nil; status = "准备同步…"
         Task {
             do {
+                let token = try await model.githubAccessToken()
                 let client = GitHubSyncClient()
-                let branchName = branch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "zhixu" : branch
-                try await ensureBranch(client: client, repository: target, branch: branchName, token: credential.accessToken)
-                let remoteFile = try await client.read(repository: target, path: ".zhixu/data.json", branch: branchName, token: credential.accessToken)
+                try await ensureBranch(client: client, repository: target, branch: "zhixu", token: token)
+                let manifestFile = try await client.read(repository: target, path: ".zhixu/manifest.json", branch: "zhixu", token: token)
+                var manifest = manifestFile.flatMap { try? JSONDecoder().decode(SyncManifest.self, from: $0.data) } ?? SyncManifest()
+                let remoteFile = try await client.read(repository: target, path: ".zhixu/data.json", branch: "zhixu", token: token)
+                try validateOwnership(path: ".zhixu/data.json", remote: remoteFile, manifest: manifest)
                 let remote = remoteFile.flatMap { try? JSONDecoder().decode(SyncPayload.self, from: $0.data) } ?? SyncPayload()
                 var local = SyncPayload()
                 local.courseKey = courseKey
@@ -113,18 +91,40 @@ struct SyncSettingsView: View {
                 local.journal = journal.archive
                 let merged = local.merged(with: remote)
                 let data = try JSONEncoder().encode(merged)
-                let sha = try await writeWithRetry(client: client, repository: target, path: ".zhixu/data.json", branch: branchName, message: "知序同步：\(course.title)", data: data, sha: remoteFile?.sha, token: credential.accessToken)
+                let sha = try await writeWithRetry(client: client, repository: target, path: ".zhixu/data.json", branch: "zhixu", message: "知序同步：\(course.title)", data: data, sha: remoteFile?.sha, token: token)
+                manifest.files[".zhixu/data.json"] = SyncFileRecord(sha256: StudySource.hash(String(decoding: data, as: UTF8.self)))
+                let targetManifestData = try JSONEncoder().encode(manifest)
+                _ = try await writeWithRetry(client: client, repository: target, path: ".zhixu/manifest.json", branch: "zhixu", message: "知序同步：文件清单", data: targetManifestData, sha: manifestFile?.sha, token: token)
                 await MainActor.run {
                     annotations.merge(merged.annotations)
                     study.merge(merged.studies)
                     classroom.merge(merged.lessons)
                     journal.merge(merged.journal)
+                    if mainRepositoryName.isEmpty { mainRepositoryName = main.fullName }
                     status = "已同步 · \(sha.prefix(8))"
                 }
-                try await syncSettings(client: client, repository: main, branch: branchName, token: credential.accessToken)
-                await MainActor.run { syncing = false }
+                let mainManifestFile = try await client.read(repository: main, path: ".zhixu/manifest.json", branch: "zhixu", token: token)
+                var mainManifest = mainManifestFile.flatMap { try? JSONDecoder().decode(SyncManifest.self, from: $0.data) } ?? SyncManifest()
+                let configFile = try await client.read(repository: main, path: ".zhixu/config/ai.json", branch: "zhixu", token: token)
+                try validateOwnership(path: ".zhixu/config/ai.json", remote: configFile, manifest: mainManifest)
+                let configData = try await syncSettings(client: client, repository: main, branch: "zhixu", token: token, existing: configFile)
+                mainManifest.files[".zhixu/config/ai.json"] = SyncFileRecord(sha256: StudySource.hash(String(decoding: configData, as: UTF8.self)))
+                let mainManifestData = try JSONEncoder().encode(mainManifest)
+                _ = try await writeWithRetry(client: client, repository: main, path: ".zhixu/manifest.json", branch: "zhixu", message: "知序同步：文件清单", data: mainManifestData, sha: mainManifestFile?.sha, token: token)
+                await MainActor.run { forceOverwrite = false; externalPath = nil; syncing = false }
             } catch {
-                await MainActor.run { syncing = false; issue = error.localizedDescription; status = "同步失败，本机数据保留" }
+                await MainActor.run {
+                    syncing = false
+                    status = "同步失败，本机数据保留"
+                    if let ownership = error as? SyncOwnershipError, case .external(let path) = ownership {
+                        externalPath = path
+                        issue = ownership.localizedDescription
+                    } else if let reader = error as? ReaderError, case .authorization = reader {
+                        issue = "GitHub App 没有写入权限。请到 GitHub App 设置把 Contents 改为 Read and write，然后重新登录。"
+                    } else {
+                        issue = error.localizedDescription
+                    }
+                }
             }
         }
     }
@@ -144,16 +144,21 @@ struct SyncSettingsView: View {
         }
     }
 
-    private func syncSettings(client: GitHubSyncClient, repository: Repository, branch: String, token: String) async throws {
+    private func validateOwnership(path: String, remote: GitHubFile?, manifest: SyncManifest) throws {
+        guard let remote, manifest.files[path]?.createdBy != "zhixu", !forceOverwrite else { return }
+        throw SyncOwnershipError.external(path)
+    }
+
+    private func syncSettings(client: GitHubSyncClient, repository: Repository, branch: String, token: String, existing: GitHubFile?) async throws -> Data {
         try await ensureBranch(client: client, repository: repository, branch: branch, token: token)
-        let file = try await client.read(repository: repository, path: ".zhixu/config/ai.json", branch: branch, token: token)
-        let remote = file.flatMap { try? JSONDecoder().decode(AISettings.self, from: $0.data) } ?? AISettings()
+        let remote = existing.flatMap { try? JSONDecoder().decode(AISettings.self, from: $0.data) } ?? AISettings()
         if (remote.updatedAt ?? .distantPast) > (ai.settings.updatedAt ?? .distantPast) {
             await MainActor.run { ai.update(remote) }
         }
         var upload = ai.settings
         upload.updatedAt = Date()
         let data = try JSONEncoder().encode(upload)
-        _ = try await writeWithRetry(client: client, repository: repository, path: ".zhixu/config/ai.json", branch: branch, message: "知序同步：AI 配置", data: data, sha: file?.sha, token: token)
+        _ = try await writeWithRetry(client: client, repository: repository, path: ".zhixu/config/ai.json", branch: branch, message: "知序同步：AI 配置", data: data, sha: existing?.sha, token: token)
+        return data
     }
 }

@@ -12,6 +12,11 @@ struct ExerciseExportView:View {
     @AppStorage("paperTeX") private var tex=true
     @AppStorage("paperFontSize") private var fontSize=11.0
     @AppStorage("paperMarginMM") private var marginMM=15.0
+    @AppStorage("paperAnswerFontSize") private var answerFontSize=9.0
+    @AppStorage("paperAnswerMarginMM") private var answerMarginMM=12.0
+    @AppStorage("paperAnswerColumns") private var answerColumns=2
+    @AppStorage("paperAnswerPagesPerSheet") private var answerPagesPerSheet=1
+    @AppStorage("paperBlankPageWhenOdd") private var blankPageWhenOdd=false
     @State private var answers=false
     @State private var space="medium"
     @State private var generating=false
@@ -22,7 +27,7 @@ struct ExerciseExportView:View {
     var body:some View {
         NavigationStack {
             Form {
-                Section {
+                Section("题目页") {
                     LabeledContent("纸张",value:"A4 · 纵向")
                     Picker("作答留白",selection:$space) {
                         Text("无额外留白").tag("none")
@@ -32,17 +37,28 @@ struct ExerciseExportView:View {
                     Toggle("TeX 原生公式重排",isOn:$tex)
                     Stepper("字号 \(Int(fontSize)) pt",value:$fontSize,in:9...18)
                     Stepper("页边距 \(Int(marginMM)) mm",value:$marginMM,in:8...35)
+                    Toggle("保留完整正文",isOn:$fullBody)
+                }.disabled(generating)
+                Section("答案页") {
                     Toggle("答案另起页附后",isOn:$answers)
+                    Stepper("字号 \(Int(answerFontSize)) pt",value:$answerFontSize,in:7...14)
+                    Stepper("页边距 \(Int(answerMarginMM)) mm",value:$answerMarginMM,in:6...30)
+                    Picker("分栏",selection:$answerColumns) { Text("单栏").tag(1); Text("双栏").tag(2) }
+                    Picker("每张纸答案页数",selection:$answerPagesPerSheet) { Text("1 页").tag(1); Text("2 页").tag(2); Text("4 页").tag(4) }
+                    Toggle("题目页为奇数时插入空白页",isOn:$blankPageWhenOdd)
+                }.disabled(generating)
+                Section {
                     Toggle("显示页眉",isOn:$header)
                     Toggle("显示页脚／页码",isOn:$footer)
-                    Toggle("保留完整正文",isOn:$fullBody)
-                    Text("公式由原生 TeX 引擎重新排版；不支持的公式会保留浏览器渲染。").font(.caption).foregroundStyle(.secondary)
+                    Text("题目页和答案页使用两套字号、边距与行距；答案默认双栏、每张纸 1 页。公式仍由原生 TeX 重排，不支持的公式保留浏览器渲染。").font(.caption).foregroundStyle(.secondary)
                 }.disabled(generating)
                 if let issue {Text(issue).foregroundStyle(.red)}
                 if let paper {
                     Section {
                         LabeledContent("已识别题目",value:"\(paper.questionCount) 题")
                         ForEach(paper.warnings,id:\.self){Text($0).foregroundStyle(.secondary)}
+                        if renderer.formulaFallbackCount>0 {Text("\(renderer.formulaFallbackCount) 个公式使用兼容渲染。").foregroundStyle(.secondary)}
+                        if renderer.formulaFallbackCount<0 {Text("公式重排未完成，已使用兼容渲染。").foregroundStyle(.secondary)}
                     }
                 }
                 Button {
@@ -67,7 +83,7 @@ struct ExerciseExportView:View {
                     guard let raw else {throw ReaderError.invalidIndex}
                     let prepared=try JSONDecoder().decode(ExercisePaper.self,from:JSONSerialization.data(withJSONObject:raw))
                     paper=prepared
-                    let data=try await renderer.export(prepared,header:header,footer:footer,style:ExercisePrintStyle(tex:tex,fontSize:fontSize,marginMM:marginMM))
+                    let data=try await renderer.export(prepared,header:header,footer:footer,style:ExercisePrintStyle(tex:tex,fontSize:fontSize,marginMM:marginMM,answerFontSize:answerFontSize,answerMarginMM:answerMarginMM,answerColumns:answerColumns,answerPagesPerSheet:answerPagesPerSheet,blankPageWhenOdd:blankPageWhenOdd))
                     try Task.checkCancellation()
                     let folder=FileManager.default.temporaryDirectory.appendingPathComponent("ExercisePDF/"+UUID().uuidString,isDirectory:true)
                     try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)

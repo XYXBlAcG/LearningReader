@@ -61,8 +61,8 @@ struct LearningHomeView:View {
                 if chapters.isEmpty {Text("在学习页菜单中将当前章节加入回顾").foregroundStyle(.secondary)}
             }
             Section("当日阅读") {
-                ForEach(journal.archive.events.filter{$0.kind == .opened && ($0.date>=day.start && $0.date<day.end)}.reversed()){event in Button{onOpen(event.source)}label:{Text(event.source.title)}}
-                Text("阅读记录仅表示打开过内容，不代表已经掌握。").font(.caption).foregroundStyle(.secondary)
+                ForEach(journal.archive.uniqueOpened(on:day)){event in Button{onOpen(event.source)}label:{VStack(alignment:.leading){Text(event.source.title);Text(event.date.formatted(date:.omitted,time:.shortened)).font(.caption).foregroundStyle(.secondary)}}}
+                Text("同一章节每天只显示最近一次；阅读记录仅表示打开过内容，不代表已经掌握。").font(.caption).foregroundStyle(.secondary)
             }
             if let issue=journal.issue {Section{Text(issue).foregroundStyle(.red)}}
         }.navigationTitle("今天")

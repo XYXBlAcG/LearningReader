@@ -59,3 +59,23 @@ struct SyncPayload: Codable {
         return result
     }
 }
+
+struct SyncFileRecord: Codable {
+    var sha256: String
+    var createdBy = "zhixu"
+    var createdAt = Date()
+}
+
+struct SyncManifest: Codable {
+    var schema = 1
+    var files: [String: SyncFileRecord] = [:]
+}
+
+enum SyncOwnershipError: LocalizedError {
+    case external(String)
+    var errorDescription: String? {
+        switch self {
+        case .external(let path): return "发现非知序创建的文件：\(path)。覆盖前需要确认。"
+        }
+    }
+}

@@ -257,6 +257,11 @@ final class ReaderModel: ObservableObject {
 
     private func sourceDirectory(_ source: CourseSource) -> URL { directory.appendingPathComponent("courses/" + source.id) }
 
+    func githubAccessToken() async throws -> String {
+        guard let token = try await accessToken(required: true) else { throw ReaderError.authorization }
+        return token
+    }
+
     private func accessToken(required: Bool) async throws -> String? {
         guard required else { return nil }
         guard var credential = try Credentials.read() else { throw ReaderError.authorization }

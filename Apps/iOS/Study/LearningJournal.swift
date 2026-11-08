@@ -31,6 +31,12 @@ struct LearningArchive:Codable {
     var deviceID=UUID()
     var events:[LearningEvent]=[]
     var chapters:[ChapterReview]=[]
+    func uniqueOpened(on interval:DateInterval)->[LearningEvent] {
+        var seen=Set<String>()
+        return events.reversed().filter { event in
+            event.kind == .opened && event.date >= interval.start && event.date < interval.end && seen.insert(event.source.key).inserted
+        }
+    }
 }
 struct LearningJournalStore {
     private(set) var archive:LearningArchive

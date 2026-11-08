@@ -16,19 +16,6 @@ enum Credentials {
     }
 }
 
-enum SyncCredentials {
-    static let service = "chatgpt.nice114514.MathLearning.sync"
-    static let account = "github"
-
-    static func read() throws -> GitHubCredential? {
-        guard let data = try KeychainStore.read(service: service, account: account) else { return nil }
-        return try JSONDecoder().decode(GitHubCredential.self, from: data)
-    }
-
-    static func save(_ credential: GitHubCredential?) throws {
-        try KeychainStore.save(try credential.map { try JSONEncoder().encode($0) }, service: service, account: account)
-    }
-}
 
 enum KeychainStore {
     static func read(service: String, account: String) throws -> Data? {

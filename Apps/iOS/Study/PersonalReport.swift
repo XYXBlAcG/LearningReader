@@ -3,17 +3,38 @@ import AICore
 import PracticeCore
 import LearningCore
 
+enum PersonalReportPreset: String, CaseIterable, Identifiable, Equatable {
+    case diagnose, plan, variants, classroom, custom
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .diagnose: return "诊断薄弱点"
+        case .plan: return "制定 7 天计划"
+        case .variants: return "生成错题变式"
+        case .classroom: return "课堂复盘"
+        case .custom: return "自定义"
+        }
+    }
+    var request: String {
+        switch self {
+        case .diagnose: return "请先诊断我的薄弱点：列出最可能的 3 个知识缺口或错误模式，每条引用证据编号；再按优先级说明下一步先学什么。证据不足时先提问。"
+        case .plan: return "请基于证据制定未来 7 天的复习计划：每天 1–3 个具体任务，优先补最影响当前目标的缺口；任务要可执行，并说明完成标准。"
+        case .variants: return "请针对我最常错的题型生成一组变式题，先给题目，再给答案与关键步骤；变式要改变条件或问法，不要只换数字。"
+        case .classroom: return "请复盘我的课堂记录：区分老师强调、我没听懂、待核实的内容；给出补齐这些点的最小行动。"
+        case .custom: return ""
+        }
+    }
+}
+
 struct PersonalReportOptions {
     var courseID: String?
-    var includeOverview = true
+    var preset: PersonalReportPreset = .diagnose
+    var focus = ""
+    var longReport = false
     var includeNotes = true
-    var includeAISummary = true
     var includeAIFull = false
     var includeClassroom = true
-    var includePractice = false
-    var includeUsage = false
-    var includeAttachments = false
-    var goals = ""
+    var includePractice = true
 }
 
 enum PersonalReportFormat {
@@ -21,109 +42,95 @@ enum PersonalReportFormat {
 }
 
 enum PersonalReportBuilder {
-    static func markdown(courses: [CourseSource], studies: [StudyRecord], annotations: [CourseAnnotation], lessons: [ClassroomLesson], journal: LearningArchive, practice: [PracticeItem], usage: AIUsageLedger, options: PersonalReportOptions, now: Date = Date()) -> String {
+    static func markdown(courses: [CourseSource], studies: [StudyRecord], annotations: [CourseAnnotation], lessons: [ClassroomLesson], journal: LearningArchive, practice: [PracticeItem], options: PersonalReportOptions, now: Date = Date()) -> String {
         let titles = Dictionary(uniqueKeysWithValues: courses.map { ($0.id, $0.title) })
         let iso = ISO8601DateFormatter()
         let courseName: (String?) -> String = { id in id.flatMap { titles[$0] } ?? "未知课程" }
         let matches: (String?) -> Bool = { id in options.courseID == nil || id == options.courseID }
-        var lines = ["# 知序个人学习报告", "", "- 生成时间：" + iso.string(from: now), "- 数据截止：" + iso.string(from: now), "- 范围：" + (options.courseID.flatMap { titles[$0] } ?? "全部课程"), ""]
-        if !options.goals.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            lines += ["## 学习目标与当前需求", "", options.goals, ""]
+        var lines = ["# 知序学习诊断包", "", "- 生成时间：" + iso.string(from: now), "- 数据截止：" + iso.string(from: now), "- 范围：" + (options.courseID.flatMap { titles[$0] } ?? "全部课程"), "- 目的：" + options.preset.title, ""]
+        if !options.focus.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            lines += ["## 我希望重点分析", "", options.focus, ""]
         }
-        if options.includeOverview {
-            lines += ["## 学习概览", "", "- 课程：\(courses.count)", "- 已保存讲解：\(studies.count)", "- 笔记与高亮：\(annotations.count)", "- 课堂：\(lessons.count)", "- 阅读事件：\(journal.events.count)", "- 章节回顾：\(journal.chapters.count)"]
-            let due = practice.filter { $0.scheduled && $0.card.due <= now }.count
-            lines += ["- 到期复习（本机）：\(due)", ""]
-        }
-        if options.includeNotes {
-            let items = annotations.filter { matches($0.source.courseID) }.sorted { $0.updatedAt > $1.updatedAt }
+        lines += ["## 学习概览", "", "- 课程：\(courses.count)", "- 已保存讲解：\(studies.count)", "- 笔记与高亮：\(annotations.count)", "- 课堂：\(lessons.count)", "- 阅读事件：\(journal.events.count)", "- 章节回顾：\(journal.chapters.count)", "- 到期复习（本机）：\(practice.filter { $0.scheduled && $0.card.due <= now }.count)", ""]
+        if options.includePractice {
+            let items = practice.filter { matches($0.source?.courseID) && ($0.mistake || $0.favorite || !$0.reviews.isEmpty || $0.scheduled) }.sorted { $0.card.due < $1.card.due }
             if !items.isEmpty {
-                lines += ["## 笔记与高亮", ""]
-                for item in items {
-                    lines += ["### " + (item.note.isEmpty ? item.quote : item.note), "", "- 课程：\(courseName(item.source.courseID))", "- 位置：\(item.source.path)", "- 选文：\(item.quote)", "- 更新时间：\(iso.string(from: item.updatedAt))", ""]
+                lines += ["## 练习与错误证据", ""]
+                for (index, item) in items.enumerated() {
+                    lines += ["### [P\(index + 1)] " + item.title, "", "- 课程：\(courseName(item.source?.courseID))", "- 来源：\(item.source?.path ?? "本地")", "- 错题：\(item.mistake)；收藏：\(item.favorite)；评分次数：\(item.reviews.count)", "- 下次复习：\(iso.string(from: item.card.due))", "", "题目：", item.question, ""]
+                    if let review = item.reviews.last, let evidence = review.evidence {
+                        lines += ["最近一次作答证据：独立起手 \(evidence.firstStepIndependent.map { $0 ? "是" : "否" } ?? "未知")；提示层级 \(evidence.hintLevel.map { String($0) } ?? "未知")；结论 \(evidence.resultCorrect.map { $0 ? "正确" : "错误" } ?? "未知")；证明 \(evidence.proofComplete.map { $0 ? "完整" : "不完整" } ?? "未知")；用时 \(evidence.minutes.map { String(format: "%.1f 分钟", $0) } ?? "未知")；卡点 \(evidence.error?.isEmpty == false ? evidence.error! : "未填写")。", ""]
+                    }
+                    if !item.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { lines += ["个人笔记：\(item.notes)", ""] }
                 }
             }
         }
-        if options.includeAISummary || options.includeAIFull {
-            let items = studies.filter { matches($0.source?.courseID) }.sorted { $0.updatedAt > $1.updatedAt }
-            if !items.isEmpty {
-                lines += ["## AI 讲解", ""]
-                for record in items {
-                    guard let version = record.versions.last(where: { !$0.answer.isEmpty }) else { continue }
-                    lines += ["### " + record.title, "", "- 课程：\(courseName(record.source?.courseID))", "- 来源：\(record.source?.path ?? "本地")", "- 模型：\(version.model)", "- 时间：\(iso.string(from: record.updatedAt))", ""]
-                    if options.includeAIFull {
-                        lines += [version.answer, ""]
-                    } else if options.includeAISummary {
-                        lines += [String(version.answer.prefix(500)) + (version.answer.count > 500 ? "…" : ""), ""]
-                    }
-                }
+        let questions = studies.filter { matches($0.source?.courseID) && ($0.versions.count > 1 || $0.versions.last?.status != .complete || $0.question.contains("?") || $0.question.contains("？")) }.sorted { $0.updatedAt > $1.updatedAt }
+        if !questions.isEmpty {
+            lines += ["## 我问过但可能还没解决的问题", ""]
+            for (index, record) in questions.enumerated() {
+                let version = record.versions.last
+                lines += ["### [A\(index + 1)] " + record.title, "", "- 课程：\(courseName(record.source?.courseID))", "- 来源：\(record.source?.path ?? "本地")", "- 状态：\(version?.status.rawValue ?? "未知")；回答版本：\(record.versions.count)", "- 我的问题：\(record.question.prefix(400))", ""]
+                if options.includeAIFull, let answer = version?.answer, !answer.isEmpty { lines += [answer, ""] }
+                else if let answer = version?.answer, !answer.isEmpty { lines += ["上一版结论：\(String(answer.prefix(200)))…", ""] }
             }
         }
         if options.includeClassroom {
             let items = lessons.filter { matches($0.source?.courseID) }.sorted { $0.date > $1.date }
             if !items.isEmpty {
-                lines += ["## 课堂", ""]
+                lines += ["## 课堂证据", ""]
                 for lesson in items {
-                    lines += ["### " + lesson.title, "", "- 课程：\(courseName(lesson.source?.courseID))", "- 日期：\(iso.string(from: lesson.date))"]
+                    let unresolved = lesson.drafts.last?.confirmed != true
+                    lines += ["### " + lesson.title, "", "- 课程：\(courseName(lesson.source?.courseID))", "- 日期：\(iso.string(from: lesson.date))", "- 状态：\(unresolved ? "有未确认整理稿" : "已确认笔记")"]
                     if !lesson.keywords.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { lines += ["- 关键词：\(lesson.keywords)"] }
-                    if options.includeAttachments, !lesson.attachments.isEmpty { lines += ["- 资料：\(lesson.attachments.map(\.name).joined(separator: "、"))"] }
-                    if let draft = lesson.drafts.last {
-                        lines += ["", draft.confirmed ? "已确认笔记：" : "整理草稿：", "", draft.text, ""]
-                    } else { lines += [""] }
+                    if let draft = lesson.drafts.last { lines += ["", String(draft.text.prefix(options.longReport ? 1600 : 800)), ""] }
                 }
             }
         }
-        if options.includePractice {
-            let items = practice.filter { matches($0.source?.courseID) }.sorted { $0.card.due < $1.card.due }
+        if options.includeNotes {
+            let items = annotations.filter { matches($0.source.courseID) && !$0.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && isQuestionNote($0.note) }.sorted { $0.updatedAt > $1.updatedAt }
             if !items.isEmpty {
-                lines += ["## 练习与复习", ""]
-                for item in items {
-                    lines += ["### " + item.title, "", "- 课程：\(courseName(item.source?.courseID))", "- 来源：\(item.source?.path ?? "本地")", "- 收藏：\(item.favorite)；错题：\(item.mistake)；已复习：\(item.reviews.count) 次", "- 下次复习：\(iso.string(from: item.card.due))", "", item.question, ""]
+                lines += ["## 笔记中的疑问", ""]
+                for (index, item) in items.enumerated() {
+                    lines += ["### [N\(index + 1)] " + item.source.path, "", "- 课程：\(courseName(item.source.courseID))", "- 选文：\(item.quote)", "- 我的笔记：\(item.note)", ""]
                 }
             }
         }
-        if options.includeUsage {
-            let start = Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: now)) ?? now
-            lines += ["## AI 用量（本机）", "", "- 本月费用：$" + String(format: "%.4f", usage.total(since: start, until: now)), "- 记录数：\(usage.entries.count)", ""]
-        }
-        lines += ["## 已知未知", "", "- 报告只代表本机已保存的数据，不代表完整学习历史。", "- 阅读事件不等于掌握；缺少评分证据时不要推断掌握程度。", "- 未关联课程、未完成回答、待核实引用仍需人工核对。", "", "## 给分析模型的说明", "", "这是知序导出的个人学习材料。请先阅读数据截止时间和范围；需要更多信息时直接提问，不要从阅读次数或时长推断掌握程度，也不要补造不存在的来源。", ""]
+        lines += ["## 已知未知", "", "- 报告只代表本机已保存的数据，不代表完整学习历史。", "- 阅读事件不等于掌握；缺少评分证据时不要推断掌握程度。", "- 未关联课程、未完成回答、待核实引用仍需人工核对。", "", "## 请外部 AI 做什么", "", options.preset == .custom ? (options.focus.isEmpty ? "请先诊断我的薄弱点，再给出下一步计划。" : options.focus) : options.preset.request, ""]
+        if options.longReport { lines += ["请输出一份详细长报告，包含：现状、证据分析、知识缺口、错误模式、优先级、7 天计划、练习题与答案、需要我补充的信息。", ""] }
         return lines.joined(separator: "\n")
     }
 
-    static func json(courses: [CourseSource], studies: [StudyRecord], annotations: [CourseAnnotation], lessons: [ClassroomLesson], journal: LearningArchive, practice: [PracticeItem], usage: AIUsageLedger, options: PersonalReportOptions, now: Date = Date()) -> Data {
+    static func json(courses: [CourseSource], studies: [StudyRecord], annotations: [CourseAnnotation], lessons: [ClassroomLesson], journal: LearningArchive, practice: [PracticeItem], options: PersonalReportOptions, now: Date = Date()) -> Data {
         let iso = ISO8601DateFormatter()
         let titles = Dictionary(uniqueKeysWithValues: courses.map { ($0.id, $0.title) })
         let matches: (String?) -> Bool = { id in options.courseID == nil || id == options.courseID }
-        var root: [String: Any] = ["schema": 1, "generatedAt": iso.string(from: now), "cutoff": iso.string(from: now), "scope": options.courseID.flatMap { titles[$0] } ?? "all", "goals": options.goals]
-        if options.includeOverview {
-            root["overview"] = ["courses": courses.count, "studies": studies.count, "annotations": annotations.count, "classrooms": lessons.count, "readingEvents": journal.events.count, "chapterReviews": journal.chapters.count, "duePractice": practice.filter { $0.scheduled && $0.card.due <= now }.count]
-        }
-        if options.includeNotes {
-            root["notes"] = annotations.filter { matches($0.source.courseID) }.map { item in
-                ["course": titles[item.source.courseID] ?? "未知课程", "path": item.source.path, "quote": item.quote, "note": item.note, "updatedAt": iso.string(from: item.updatedAt)]
+        var root: [String: Any] = ["schema": 1, "generatedAt": iso.string(from: now), "cutoff": iso.string(from: now), "scope": options.courseID.flatMap { titles[$0] } ?? "all", "preset": options.preset.rawValue, "focus": options.focus, "longReport": options.longReport]
+        root["overview"] = ["courses": courses.count, "studies": studies.count, "annotations": annotations.count, "classrooms": lessons.count, "readingEvents": journal.events.count, "chapterReviews": journal.chapters.count]
+        if options.includePractice {
+            root["practice"] = practice.filter { matches($0.source?.courseID) && ($0.mistake || $0.favorite || !$0.reviews.isEmpty || $0.scheduled) }.map { item in
+                ["title": item.title, "question": item.question, "answer": item.answer, "mistake": item.mistake, "favorite": item.favorite, "reviews": item.reviews.count, "due": iso.string(from: item.card.due)]
             }
         }
-        if options.includeAISummary || options.includeAIFull {
-            root["explanations"] = studies.filter { matches($0.source?.courseID) }.compactMap { record -> [String: Any]? in
-                guard let version = record.versions.last(where: { !$0.answer.isEmpty }) else { return nil }
-                return ["title": record.title, "course": titles[record.source?.courseID ?? ""] ?? "未知课程", "path": record.source?.path ?? "", "model": version.model, "updatedAt": iso.string(from: record.updatedAt), "answer": options.includeAIFull ? version.answer : String(version.answer.prefix(500))]
-            }
+        root["explanations"] = studies.filter { matches($0.source?.courseID) && ($0.versions.count > 1 || $0.versions.last?.status != .complete || $0.question.contains("?")) }.map { record in
+            ["title": record.title, "question": record.question, "path": record.source?.path ?? "", "status": record.versions.last?.status.rawValue ?? "unknown", "versions": record.versions.count]
         }
         if options.includeClassroom {
             root["classrooms"] = lessons.filter { matches($0.source?.courseID) }.map { lesson in
-                ["title": lesson.title, "course": titles[lesson.source?.courseID ?? ""] ?? "未知课程", "date": iso.string(from: lesson.date), "keywords": lesson.keywords, "draft": lesson.drafts.last?.text ?? "", "confirmed": lesson.drafts.last?.confirmed ?? false, "attachments": options.includeAttachments ? lesson.attachments.map(\.name) : []]
+                ["title": lesson.title, "date": iso.string(from: lesson.date), "keywords": lesson.keywords, "draft": String(lesson.drafts.last?.text.prefix(options.longReport ? 1600 : 800) ?? ""), "confirmed": lesson.drafts.last?.confirmed ?? false]
             }
         }
-        if options.includePractice {
-            root["practice"] = practice.filter { matches($0.source?.courseID) }.map { item in
-                ["title": item.title, "question": item.question, "answer": item.answer, "favorite": item.favorite, "mistake": item.mistake, "reviews": item.reviews.count, "due": iso.string(from: item.card.due)]
+        if options.includeNotes {
+            root["questionsInNotes"] = annotations.filter { matches($0.source.courseID) && !$0.note.isEmpty && isQuestionNote($0.note) }.map { item in
+                ["path": item.source.path, "quote": item.quote, "note": item.note]
             }
-        }
-        if options.includeUsage {
-            let start = Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: now)) ?? now
-            root["usage"] = ["monthlyCost": usage.total(since: start, until: now), "entries": usage.entries.count]
         }
         root["knownUnknowns"] = ["报告只代表本机已保存数据", "阅读事件不等于掌握", "未关联课程与待核实引用需人工核对"]
+        root["request"] = options.preset == .custom ? options.focus : options.preset.request
         return (try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])) ?? Data()
+    }
+
+    private static func isQuestionNote(_ value: String) -> Bool {
+        ["?", "？", "没懂", "不懂", "为什么", "为何", "卡住", "不会", "待核实"].contains { value.localizedCaseInsensitiveContains($0) }
     }
 }

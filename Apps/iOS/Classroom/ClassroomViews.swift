@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import QuickLook
+import PDFKit
 import AICore
 
 struct ClassroomLibraryView:View {
@@ -27,10 +28,10 @@ struct ClassroomEditor:View {
     @State private var importFiles=false
     @State private var imageSource:AIImageSource?
     @State private var preview:URL?
-    @State private var firstPage=1
-    @State private var lastPage=10
     @State private var draft:ClassroomDraft?
     @State private var chat:ClassroomChatSession?
+    @State private var chapterPicker=false
+    @State private var pagePicker:ClassroomAttachment?
     init(initial:ClassroomLesson,workspace:ClassroomWorkspace,model:ReaderModel){self.workspace=workspace;self.model=model;_lesson=State(initialValue:initial);_selected=State(initialValue:Set(initial.attachments.filter{$0.kind != .presentation}.map(\.id)))}
     var body:some View {
         NavigationStack{editorForm.navigationTitle("课堂记录").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){persist();if workspace.issue==nil {dismiss()}}}}
@@ -40,6 +41,8 @@ struct ClassroomEditor:View {
         .sheet(isPresented:Binding(get:{preview != nil},set:{if !$0 {preview=nil}})){if let preview {ClassroomPreview(url:preview)}}
         .sheet(item:$draft){ClassroomDraftEditor(lessonID:lesson.id,initial:$0,workspace:workspace)}
         .sheet(item:$chat){ClassroomChatView(session:$0)}
+        .sheet(item:$pagePicker){item in PDFPagePickerView(attachment:item,lessonID:lesson.id,workspace:workspace)}
+        .onChange(of:pagePicker){value in if value == nil,let saved=workspace.lessons.first(where:{$0.id==lesson.id}){lesson.attachments=saved.attachments}}
         }
     }
     private var editorForm:some View {
@@ -49,17 +52,38 @@ Form{
                 DatePicker("时间",selection:$lesson.date)
                 Text(lesson.source?.title ?? "尚未关联章节").foregroundStyle(.secondary)
                 if let course=model.selected,let snapshot=model.snapshot {
-                    Picker("关联“\(course.title)”的章节",selection:Binding(get:{lesson.source?.courseID==course.id ? lesson.source?.path ?? "":""},set:{path in if let document=snapshot.course.documents.first(where:{$0.path==path}){lesson.source=LearningLocation(course:course,kind:document.kind.rawValue,path:path,title:URL(fileURLWithPath:path).deletingPathExtension().lastPathComponent)}})){
-                        Text("选择章节").tag("")
-                        ForEach(snapshot.course.documents,id:\.path){document in Text(document.path).tag(document.path)}
+                    Button {
+                        chapterPicker=true
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(lesson.source?.title ?? "选择章节")
+                                if let path=lesson.source?.path { Text(path).font(.caption).foregroundStyle(.secondary) }
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .sheet(isPresented:$chapterPicker) {
+                        ChapterPickerView(documents:snapshot.course.documents,selected:lesson.source?.path) { document in
+                            lesson.source=LearningLocation(course:course,kind:document.kind.rawValue,path:document.path,title:document.title)
+                            persist()
+                        }
                     }
                 }
             }
             Section("关键词／课堂速记") {TextEditor(text:$lesson.keywords).frame(minHeight:140);Text("关键词与标题自动保存").font(.caption).foregroundStyle(.secondary)}
             Section("资料 · 勾选后发送给 AI") {
                 ForEach(lesson.attachments){item in
-                    HStack{Toggle(item.name,isOn:Binding(get:{selected.contains(item.id)},set:{if $0 {selected.insert(item.id)}else{selected.remove(item.id)}}));Button("查看"){do{preview=try workspace.file(item)}catch{workspace.issue=error.localizedDescription}}}
-
+                    HStack{Toggle(item.name,isOn:Binding(get:{selected.contains(item.id)},set:{if $0 {selected.insert(item.id)}else{selected.remove(item.id)}}));Spacer();Button("查看"){do{preview=try workspace.file(item)}catch{workspace.issue=error.localizedDescription}}}
+                    if item.kind == .pdf {
+                        HStack {
+                            Text(pdfPageSummary(item)).font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("选择页"){pagePicker=item}
+                        }
+                    }
                 }
                 Button("拍照收集",systemImage:"camera"){imageSource = .camera}
                 Button("从照片选择",systemImage:"photo"){imageSource = .library}
@@ -67,12 +91,10 @@ Form{
                 Text("支持照片、PDF、UTF-8 文本。PPT 可收集查看，整理前需转成 PDF。单文件最多 50 MB。").font(.caption).foregroundStyle(.secondary)
             }
             Section("AI 整理") {
-                Stepper("PDF 起始页 \(firstPage)",value:$firstPage,in:1...10000)
-                Stepper("PDF 结束页 \(lastPage)",value:$lastPage,in:1...10000)
-                Text("范围应用到本次选中的 PDF，每次每份最多 20 页；图片与页面会发送给已配置的图像服务。").font(.caption).foregroundStyle(.secondary)
+                Text("每个 PDF 单独选择页面；选中的页面会转成图片发送，每份最多 20 页。").font(.caption).foregroundStyle(.secondary)
                 if workspace.running==lesson.id {ProgressView(workspace.status);Button("取消整理",role:.cancel){workspace.cancel()}}
                 else {
-                    Button("生成整理草稿"){workspace.generate(lesson,selected:selected,firstPage:firstPage,lastPage:lastPage,ai:ai)}.disabled(workspace.running != nil || (lesson.keywords.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && selected.isEmpty))
+                    Button("生成整理草稿"){workspace.generate(lesson,selected:selected,ai:ai)}.disabled(workspace.running != nil || (lesson.keywords.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && selected.isEmpty))
                     Button("问 AI"){openChat()}.disabled(workspace.running != nil || (selected.isEmpty && courseContext == nil))
                 }
                 if !workspace.status.isEmpty {Text(workspace.status).font(.caption)}
@@ -84,6 +106,11 @@ Form{
             if let issue=workspace.issue {Text(issue).foregroundStyle(.red)}
         }
     }
+    private func pdfPageSummary(_ item:ClassroomAttachment)->String {
+        guard let document=try? PDFDocument(url:workspace.file(item)) else{return "PDF"}
+        let count=document.pageCount,selectedCount=item.selectedPages?.count ?? (count<=20 ? count:0)
+        return "共 \(count) 页 · 已选 \(selectedCount) 页"
+    }
     private var courseContext:String? {
         guard let source=lesson.source,let snapshot=model.snapshot,let document=snapshot.course.documents.first(where:{$0.kind.rawValue==source.kind && $0.path==source.path}) else{return nil}
         return document.source
@@ -92,7 +119,7 @@ Form{
         let sources=lesson.attachments.filter{selected.contains($0.id)},context=courseContext
         Task{@MainActor in
             do{
-                let messages=try await workspace.contextMessages(lesson,sources:sources,firstPage:firstPage,lastPage:lastPage,courseContext:context)
+                let messages=try await workspace.contextMessages(lesson,sources:sources,courseContext:context)
                 let images=messages.contains{$0.image != nil}
                 guard let profile=ai.settings.profile(forImage:images) else{throw images ? AIError.imageUnsupported:AIError.configuration}
                 let system=AIPrompts.system(settings:ai.settings,image:images)+"\n"+AIPrompts.classroom
@@ -108,6 +135,8 @@ struct ClassroomDraftEditor:View {
     @State private var draft:ClassroomDraft
     @State private var editing=false
     @State private var preview:URL?
+    @State private var exporting=false
+    @State private var document:StudyDataDocument?
     @Environment(\.dismiss) private var dismiss
     init(lessonID:UUID,initial:ClassroomDraft,workspace:ClassroomWorkspace){self.lessonID=lessonID;self.workspace=workspace;_draft=State(initialValue:initial)}
     var body:some View {
@@ -118,10 +147,20 @@ struct ClassroomDraftEditor:View {
             if let issue=workspace.issue {Text(issue).foregroundStyle(.red)}
         }.navigationTitle(draft.confirmed ? "个人笔记":"整理草稿").toolbar{
             ToolbarItem(placement:.cancellationAction){Button("保存"){save();if workspace.issue==nil {dismiss()}}}
-            ToolbarItem(placement:.confirmationAction){Button("确认笔记"){draft.confirmed=true;save();if workspace.issue==nil {dismiss()}}}
-        }.sheet(isPresented:Binding(get:{preview != nil},set:{if !$0 {preview=nil}})){if let preview{ClassroomPreview(url:preview)}}.interactiveDismissDisabled()}
+            ToolbarItemGroup(placement:.confirmationAction){
+                Menu { Button("导出课堂压缩包",systemImage:"square.and.arrow.up"){exportArchive()} } label:{Image(systemName:"ellipsis.circle")}
+                Button("确认笔记"){draft.confirmed=true;save();if workspace.issue==nil {dismiss()}}
+            }
+        }.sheet(isPresented:Binding(get:{preview != nil},set:{if !$0 {preview=nil}})){if let preview{ClassroomPreview(url:preview)}}
+        .fileExporter(isPresented:$exporting,document:document,contentType:.zip,defaultFilename:"知序课堂"){result in if case .failure(let error)=result {workspace.issue=error.localizedDescription}}
+        .interactiveDismissDisabled()}
     }
     private func save(){guard var lesson=workspace.lessons.first(where:{$0.id==lessonID}),let index=lesson.drafts.firstIndex(where:{$0.id==draft.id}) else{return};lesson.drafts[index]=draft;workspace.save(lesson)}
+    private func exportArchive(){
+        guard let lesson=workspace.lessons.first(where:{$0.id==lessonID}) else{return}
+        do{document=StudyDataDocument(data:try ClassroomArchive.package(lesson:lesson,draft:draft,file:{try workspace.file($0)}));exporting=true}
+        catch{workspace.issue=error.localizedDescription}
+    }
 }
 struct ClassroomPreview:UIViewControllerRepresentable {
     let url:URL

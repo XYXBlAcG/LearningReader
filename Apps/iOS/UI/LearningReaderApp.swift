@@ -72,15 +72,32 @@ struct LearningView: View {
                     readerContent.opacity(reviewID==nil ? 1:0).allowsHitTesting(reviewID==nil).accessibilityHidden(reviewID != nil)
                     if let reviewID {PracticeDetailView(id:reviewID).toolbar{ToolbarItem(placement:.topBarLeading){Button("回到正文"){self.reviewID=nil}};navigationMenu}}
                 }
+                .overlay(alignment:.leading) {
+                    Color.clear.frame(width:18).contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance:20).onEnded { value in
+                            if value.translation.width > 50 && abs(value.translation.width) > abs(value.translation.height) { tab = .catalog }
+                        })
+                }
+                .overlay(alignment:.trailing) {
+                    Color.clear.frame(width:18).contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance:20).onEnded { value in
+                            if value.translation.width < -50 && abs(value.translation.width) > abs(value.translation.height) { tab = .catalog }
+                        })
+                }
             }.toolbar(bar.hides(tab) ? .hidden:.visible,for:.tabBar).tabItem{Label("学习",systemImage:"book")}.tag(LearningTab.study)
         }
     }
     @ToolbarContentBuilder private var navigationMenu:some ToolbarContent {
         ToolbarItem(placement:.topBarTrailing){Menu{
-            ForEach(LearningTab.allCases){page in Button(page.title,systemImage:page.symbol){tab=page}}
-            Button("课堂记录",systemImage:"pencil.and.list.clipboard"){classrooms=true}
+            Section("页面"){ForEach(LearningTab.allCases){page in Button(page.title,systemImage:page.symbol){tab=page}}}
+            Section("学习工具") {
+                        Button("本地讲解",systemImage:"tray.full"){localStudies=true}
+                        Button("课程术语库",systemImage:"text.book.closed"){reader.send("glossary")}.disabled(reader.state?.hasDocument != true)
+                        Button("今日复习与错题集",systemImage:"star"){practiceLibrary=true}
+                Button("课程仓库",systemImage:"books.vertical"){courses=true}
+            }
             Button("设置",systemImage:"gearshape"){settings=true}
-        }label:{Image(systemName:"ellipsis.circle")}.accessibilityLabel("页面与设置")}
+        }label:{Image(systemName:"ellipsis.circle")}.accessibilityLabel("页面、学习工具与设置")}
     }
     @ViewBuilder private var courseSidebar:some View {
         if let snapshot=model.snapshot {
@@ -95,15 +112,10 @@ struct LearningView: View {
     }
     @ViewBuilder private var readerMenu:some View {
         Section("页面"){ForEach(LearningTab.allCases){page in Button(page.title,systemImage:page.symbol){tab=page}}}
-        Button("课堂记录",systemImage:"pencil.and.list.clipboard"){classrooms=true}
         Button("加入章节回顾",systemImage:"calendar.badge.plus"){chapterSource=currentLocation}.disabled(currentLocation==nil)
         Button("搜索", systemImage: "magnifyingglass") { tab = .catalog }
         Button("前进", systemImage: "chevron.right") { reader.send("forward") }.disabled(reader.state?.canForward != true)
         Button("历史记录", systemImage: "clock") { history = true }
-        Button("课程术语库",systemImage:"text.book.closed") {reader.send("glossary")}.disabled(reader.state?.hasDocument != true)
-        Button("本地讲解",systemImage:"tray.full") {localStudies=true}
-        Button("导出个人报告",systemImage:"doc.text.magnifyingglass"){report=true}
-        Button("笔记与高亮",systemImage:"highlighter"){annotationLibrary=true}
         Button("今日复习与错题集",systemImage:"star"){practiceLibrary=true}
         Section("讲一讲") {
             Button("拍照提问", systemImage: "camera") { interaction.media = .camera }
@@ -120,7 +132,6 @@ struct LearningView: View {
         }
         Section {
             Button("刷新课程", systemImage: "arrow.clockwise") { model.sync() }.disabled(model.syncing || model.selected == nil)
-            Button("课程仓库", systemImage: "books.vertical") { courses = true }
             Button("设置", systemImage: "gearshape") { settings = true }
             Button("关于",systemImage:"info.circle"){about=true}
         }

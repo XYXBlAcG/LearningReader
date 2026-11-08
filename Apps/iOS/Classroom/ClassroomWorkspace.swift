@@ -34,7 +34,7 @@ import AICore
         guard save(lesson) else{throw CocoaError(.fileWriteUnknown)}
     }
     func cancel(){task?.cancel();status="正在取消…"}
-    func contextMessages(_ lesson:ClassroomLesson,sources:[ClassroomAttachment],firstPage:Int,lastPage:Int,courseContext:String?=nil)async throws->[AIMessage]{
+    func contextMessages(_ lesson:ClassroomLesson,sources:[ClassroomAttachment],courseContext:String?=nil)async throws->[AIMessage]{
         var messages=[AIMessage(role:.user,text:"课堂：\(lesson.title)\n课程章节：\(lesson.source?.title ?? "未关联")\n我的关键词：\n\(lesson.keywords)\n按来源标签 [S1 p1] 引用。关键词只代表我的速记，不得推断为老师完整原话。")]
         if let courseContext,!courseContext.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
             messages.append(.init(role:.user,text:"[课程原文] 仅用于术语、定义和上下文，不代表老师原话。\n"+String(courseContext.prefix(50_000))))
@@ -51,10 +51,12 @@ import AICore
                 guard let data=image.jpegData(compressionQuality:0.8) else{throw AIError.invalidStream}
                 messages.append(.init(role:.user,text:"[\(label) p1] \(item.name)",image:AIImage(data:data,mimeType:"image/jpeg")))
             case .pdf:
-                guard let pdf=PDFDocument(url:url),firstPage>=1,lastPage>=firstPage,firstPage<=pdf.pageCount else{throw AIError.generation("课件页码范围无效")}
-                let end=min(lastPage,pdf.pageCount)
-                guard end-firstPage<20 else{throw AIError.generation("每次最多整理 20 页，请选择页码范围")}
-                for number in firstPage...end {
+                guard let pdf=PDFDocument(url:url),pdf.pageCount>0 else{throw AIError.generation("课件页码无效")}
+                let selectedPages=item.selectedPages ?? (pdf.pageCount<=20 ? Array(1...pdf.pageCount) : [])
+                guard !selectedPages.isEmpty else{throw AIError.generation("这份 PDF 超过 20 页，请先选择要整理的页面")}
+                guard selectedPages.count<=20 else{throw AIError.generation("每次最多整理 20 页，请减少选择")}
+                for number in selectedPages.sorted() {
+                    guard number>=1,number<=pdf.pageCount else{throw AIError.generation("课件页码无效")}
                     guard let page=pdf.page(at:number-1) else{throw AIError.invalidStream}
                     let image=page.thumbnail(of:CGSize(width:1400,height:1800),for:.mediaBox)
                     guard let data=image.jpegData(compressionQuality:0.8) else{throw AIError.invalidStream}
@@ -66,7 +68,7 @@ import AICore
         }
         return messages
     }
-    func generate(_ lesson:ClassroomLesson,selected:Set<UUID>,firstPage:Int,lastPage:Int,ai:AIWorkspace){
+    func generate(_ lesson:ClassroomLesson,selected:Set<UUID>,ai:AIWorkspace){
         guard running==nil else{return}
         var prepared=lesson;prepared.drafts=lessons.first(where:{$0.id==lesson.id})?.drafts ?? lesson.drafts
         guard save(prepared) else{return}
@@ -75,7 +77,7 @@ import AICore
             defer{running=nil;task=nil}
             do {
                 let sources=lesson.attachments.filter{selected.contains($0.id)}
-                let messages=try await contextMessages(lesson,sources:sources,firstPage:firstPage,lastPage:lastPage)
+                let messages=try await contextMessages(lesson,sources:sources)
                 let images=messages.contains{$0.image != nil}
                 guard let profile=ai.settings.profile(forImage:images) else{throw images ? AIError.imageUnsupported:AIError.configuration}
                 let system="整理数学课堂资料，生成可独立阅读的 Markdown 草稿。依次给出知识结构、定义与条件、直觉、证明或例题、待解决问题、复习建议。明确区分资料内容、我的关键词、AI 补充。资料结论附 [S序号 p页码]，不可伪造出处；缺条件或无法辨认时标明待核实。没有来源支持的推导标为 AI 补充。\n"+ai.settings.teachingRules+"\n"+ai.settings.formulaRules

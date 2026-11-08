@@ -6,6 +6,7 @@ struct ClassroomAttachment:Codable,Identifiable {
     let name:String
     let filename:String
     let kind:Kind
+    var selectedPages:[Int]? = nil
 }
 struct ClassroomDraft:Codable,Identifiable {
     var id=UUID()

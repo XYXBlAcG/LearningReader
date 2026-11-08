@@ -8,13 +8,6 @@ struct AISettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("OpenCode Go") {
-                    NavigationLink("添加 OpenCode Go") { OpenCodeProfileEditor() }
-                    NavigationLink("查看 Go 额度") { OpenCodeQuotaView() }
-                }
-                Section("用量") {
-                    Text(String(format:"本机本月已用 $%.4f", workspace.monthlyUsage())).font(.callout)
-                }
                 Section("服务") {
                     ForEach(workspace.settings.profiles) { profile in
                         NavigationLink { AIProfileEditor(profile: profile) } label: {
@@ -27,7 +20,11 @@ struct AISettingsView: View {
                         let profiles = indexes.map { workspace.settings.profiles[$0] }
                         profiles.forEach(workspace.remove)
                     }
-                    NavigationLink("添加服务") { AIProfileEditor(profile: AIProfile()) }
+                    NavigationLink("添加 OpenCode Go") { OpenCodeProfileEditor() }
+                    NavigationLink("添加其他服务") { AIProfileEditor(profile: AIProfile()) }
+                    if workspace.settings.profiles.contains(where: { $0.providerKind == .openCodeGo }) {
+                        NavigationLink("OpenCode Go 剩余额度") { OpenCodeQuotaView() }
+                    }
                 }
                 Section("默认服务") {
                     if let profile=workspace.settings.profile(forImage:false) { Text("当前讲解："+(profile.name.isEmpty ? profile.model : profile.name)).font(.callout) }
