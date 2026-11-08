@@ -87,7 +87,7 @@ extension ReaderPDFTests {
         let style=ExercisePrintStyle(tex:true,fontSize:14,marginMM:25)
         let page=ExercisePageRenderer(title:"试卷",header:false,footer:false,inset:style.inset)
         XCTAssertEqual(page.printableRect.minX,25*72/25.4,accuracy:0.01)
-        let payload=ExercisePaper(title:"试卷",html:"<article><h1>练习</h1><p>1. 求导 $x^2$</p></article>",questionCount:1,warnings:[])
+        let payload=ExercisePaper(title:"试卷",html:"<article><h1>练习</h1><p>1. 求导 <span class=\"math-source\" data-math-source=\"$x^2$\" data-math-block=\"false\">$x^2$</span></p></article>",questionCount:1,warnings:[])
         let data=try await renderer.export(payload,header:false,footer:false,style:style)
         XCTAssertGreaterThan(try XCTUnwrap(PDFDocument(data:data)).pageCount,0)
         let font=try await renderer.web.readerJavaScript("await document.fonts.ready;return document.fonts.check('14pt \"Latin Modern Roman\"')",arguments:[:],world:.page)

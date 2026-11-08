@@ -32,10 +32,12 @@ struct LearningArchive:Codable {
     var events:[LearningEvent]=[]
     var chapters:[ChapterReview]=[]
     func uniqueOpened(on interval:DateInterval)->[LearningEvent] {
-        var seen=Set<String>()
-        return events.reversed().filter { event in
-            event.kind == .opened && event.date >= interval.start && event.date < interval.end && seen.insert(event.source.key).inserted
+        var latest:[String:LearningEvent]=[:]
+        for event in events where event.kind == .opened && event.date >= interval.start && event.date < interval.end {
+            if let old=latest[event.source.key],old.date>event.date {continue}
+            latest[event.source.key]=event
         }
+        return latest.values.sorted{$0.date>$1.date}
     }
 }
 struct LearningJournalStore {

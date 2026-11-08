@@ -22,11 +22,12 @@ enum TeXFormulaRenderer {
     static func render(_ requests: [TeXFormulaRequest]) -> [TeXFormulaImage] {
         requests.compactMap { request in
             let label = MTMathUILabel()
-            label.latex = request.source
+            label.latex = normalized(request.source)
             label.labelMode = request.block ? .display : .text
             label.textColor = .black
             label.textAlignment = .left
             let size = CGFloat(max(6, min(72, request.fontSize)))
+            label.fontSize = size
             label.font = MTFontManager().font(withName: MathFont.latinModernFont.rawValue, size: size)
             let limit = CGFloat(request.maxWidth ?? 0)
             let fitted = label.sizeThatFits(CGSize(width: limit > 0 ? limit : .greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
@@ -44,5 +45,14 @@ enum TeXFormulaRenderer {
             guard let data = image.pngData() else { return nil }
             return TeXFormulaImage(id: request.id, data: "data:image/png;base64," + data.base64EncodedString(), width: Double(fitted.width), height: Double(fitted.height), block: request.block)
         }
+    }
+
+    private static func normalized(_ source: String) -> String {
+        var value = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        for (open, close) in [("$$", "$$"), ("\\[", "\\]"), ("\\(", "\\)"), ("$", "$")] where value.hasPrefix(open) && value.hasSuffix(close) {
+            value = String(value.dropFirst(open.count).dropLast(close.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            break
+        }
+        return value
     }
 }
