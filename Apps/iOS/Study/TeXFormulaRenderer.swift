@@ -1,0 +1,48 @@
+import UIKit
+import SwiftMath
+
+struct TeXFormulaRequest: Decodable {
+    let id: String
+    let source: String
+    let block: Bool
+    let fontSize: Double
+    let maxWidth: Double?
+}
+
+struct TeXFormulaImage: Encodable {
+    let id: String
+    let data: String
+    let width: Double
+    let height: Double
+    let block: Bool
+}
+
+@MainActor
+enum TeXFormulaRenderer {
+    static func render(_ requests: [TeXFormulaRequest]) -> [TeXFormulaImage] {
+        requests.compactMap { request in
+            let label = MTMathUILabel()
+            label.latex = request.source
+            label.labelMode = request.block ? .display : .text
+            label.textColor = .black
+            label.textAlignment = .left
+            let size = CGFloat(max(6, min(72, request.fontSize)))
+            label.font = MTFontManager().font(withName: MathFont.latinModernFont.rawValue, size: size)
+            let limit = CGFloat(request.maxWidth ?? 0)
+            let fitted = label.sizeThatFits(CGSize(width: limit > 0 ? limit : .greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
+            guard fitted.width > 0, fitted.height > 0, label.error == nil else { return nil }
+            label.frame = CGRect(origin: .zero, size: fitted)
+            label.layoutIfNeeded()
+            let format = UIGraphicsImageRendererFormat.default()
+            format.scale = 3
+            format.opaque = true
+            let image = UIGraphicsImageRenderer(size: fitted, format: format).image { context in
+                UIColor.white.setFill()
+                context.fill(CGRect(origin: .zero, size: fitted))
+                label.layer.render(in: context.cgContext)
+            }
+            guard let data = image.pngData() else { return nil }
+            return TeXFormulaImage(id: request.id, data: "data:image/png;base64," + data.base64EncodedString(), width: Double(fitted.width), height: Double(fitted.height), block: request.block)
+        }
+    }
+}

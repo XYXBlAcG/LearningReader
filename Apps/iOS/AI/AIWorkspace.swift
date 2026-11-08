@@ -5,17 +5,36 @@ import AICore
 final class AIWorkspace: ObservableObject {
     static let keyService = "chatgpt.nice114514.MathLearning.ai"
     @Published private(set) var settings = AISettings()
+    @Published private(set) var usage = AIUsageLedger()
     @Published var issue: String?
     let study=StudyWorkspace()
     let annotations=AnnotationWorkspace()
     let practice=PracticeWorkspace()
     private let store: AISettingsStore
+    private let usageStore: AIUsageLedgerStore
 
     init() {
         let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("LearningReader/AI")
         store = AISettingsStore(url: root.appendingPathComponent("settings.json"))
+        usageStore = AIUsageLedgerStore(url: root.appendingPathComponent("usage.json"))
         do { settings = try store.load() }
         catch { issue = "无法读取 AI 设置：" + error.localizedDescription }
+        do { usage = try usageStore.load() }
+        catch { issue = "无法读取 AI 用量：" + error.localizedDescription }
+    }
+
+    func monthlyUsage(now: Date = Date()) -> Double {
+        let calendar = Calendar.current
+        guard let start = calendar.date(from: calendar.dateComponents([.year, .month], from: now)) else { return 0 }
+        return usage.total(since: start, until: calendar.date(byAdding: .month, value: 1, to: start))
+    }
+
+    private func recordUsage(_ value: AIUsage, profile: AIProfile, sessionID: UUID, version: StudyVersion) {
+        guard !usage.entries.contains(where: { $0.versionID == version.id }) else { return }
+        var ledger = usage
+        ledger.append(AIUsageEntry(profileID: profile.id, model: profile.modelID, service: profile.name, sessionID: sessionID.uuidString, versionID: version.id, usage: value))
+        do { try usageStore.save(ledger); usage = ledger }
+        catch { issue = "无法保存 AI 用量：" + error.localizedDescription }
     }
 
     func key(for profile: AIProfile) throws -> String {
@@ -33,7 +52,8 @@ final class AIWorkspace: ObservableObject {
         if !profile.supportsImages && updated.imageProfileID == profile.id { updated.imageProfileID = nil }
         let previous = try KeychainStore.read(service: Self.keyService, account: profile.id.uuidString)
         try KeychainStore.save(Data(key.trimmingCharacters(in: .whitespacesAndNewlines).utf8), service: Self.keyService, account: profile.id.uuidString)
-        do { try store.save(updated); settings = updated; issue = nil }
+        var saved = updated; saved.updatedAt = Date()
+        do { try store.save(saved); settings = saved; issue = nil }
         catch {
             try KeychainStore.save(previous, service: Self.keyService, account: profile.id.uuidString)
             throw error
@@ -41,7 +61,8 @@ final class AIWorkspace: ObservableObject {
     }
 
     func update(_ updated: AISettings) {
-        do { try store.save(updated); settings = updated; issue = nil }
+        var saved = updated; saved.updatedAt = Date()
+        do { try store.save(saved); settings = saved; issue = nil }
         catch { issue = error.localizedDescription }
     }
 
@@ -75,6 +96,10 @@ final class AIWorkspace: ObservableObject {
         session.onUpdate={ [weak self] record in
             guard let self else {return}
             self.study.receive(record,automatic:self.settings.autoSaveExplanations)
+        }
+        session.onUsage={ [weak self, weak session] value, version in
+            guard let self, let session else {return}
+            self.recordUsage(value,profile:session.profile,sessionID:session.id,version:version)
         }
     }
 

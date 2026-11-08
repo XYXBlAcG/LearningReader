@@ -49,6 +49,7 @@ struct LearningView: View {
     @State private var practiceLibrary=false
     @State private var annotationRecord:StudyRecord?
     @State private var exportPaper=false
+    @State private var report=false
     @State private var reference:ReferenceStudy?
     @State private var tools = false
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -101,6 +102,7 @@ struct LearningView: View {
         Button("历史记录", systemImage: "clock") { history = true }
         Button("课程术语库",systemImage:"text.book.closed") {reader.send("glossary")}.disabled(reader.state?.hasDocument != true)
         Button("本地讲解",systemImage:"tray.full") {localStudies=true}
+        Button("导出个人报告",systemImage:"doc.text.magnifyingglass"){report=true}
         Button("笔记与高亮",systemImage:"highlighter"){annotationLibrary=true}
         Button("今日复习与错题集",systemImage:"star"){practiceLibrary=true}
         Section("讲一讲") {
@@ -174,6 +176,7 @@ struct LearningView: View {
             .sheet(item:$annotationRecord){record in NavigationStack{SavedStudyView(initial:record,onSource:{source in annotationRecord=nil;ai.study.onOpenSource?(source)})}}
             .sheet(isPresented:$practiceLibrary){PracticeLibraryView(courseTitles: Dictionary(uniqueKeysWithValues: model.library.sources.map { ($0.id, $0.title) }))}
             .sheet(isPresented:$localStudies){StudyLibraryView(courseID:model.selected?.id)}
+            .sheet(isPresented:$report){PersonalReportView(courses:model.library.sources,journal:journal,classroom:classroom)}
     }
     private var personalPresentations:some View {
         studyPresentations
@@ -189,7 +192,7 @@ struct LearningView: View {
             .sheet(isPresented:$about){AboutView()}
             .sheet(isPresented:$classrooms){ClassroomLibraryView(workspace:classroom,model:model,source:currentLocation)}
             .sheet(item:$chapterSource){source in ChapterReviewEditor(source:source,journal:journal,onRead:{openLocation(source)})}
-            .sheet(isPresented: $settings) { AppSettingsView(model: model,reader:reader) }
+            .sheet(isPresented: $settings) { AppSettingsView(model: model,reader:reader,journal:journal,classroom:classroom) }
             .sheet(isPresented: $history) { ReadingHistoryView(reader: reader) }
             .alert("知序", isPresented: Binding(get: { model.issue != nil }, set: { if !$0 { model.issue = nil } })) {
                 Button("知道了") { model.issue = nil }

@@ -14,6 +14,9 @@ configFiles:
 packages:
   LearningCore:
     path: ../..
+  SwiftMath:
+    url: https://github.com/mgriebling/SwiftMath.git
+    from: 1.7.3
 targets:
   LearningReader:
     type: application
@@ -46,6 +49,8 @@ targets:
         product: AICore
       - package: LearningCore
         product: StudyLibrary
+      - package: SwiftMath
+        product: SwiftMath
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: chatgpt.nice114514.MathLearning

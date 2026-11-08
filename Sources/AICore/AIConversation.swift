@@ -19,6 +19,7 @@ public final class AIConversation:ObservableObject,Identifiable {
     private var currentIndex:Int? {if let selectedVersionID {return record.versions.firstIndex{$0.id==selectedVersionID}};return record.versions.indices.last}
     private var current:StudyVersion? {currentIndex.map{record.versions[$0]}}
     public var onUpdate:((StudyRecord)->Void)?
+    public var onUsage:((AIUsage,StudyVersion)->Void)?
     private let client:AIClient
     private let key:String
     private var task:Task<Void,Never>?
@@ -45,7 +46,7 @@ public final class AIConversation:ObservableObject,Identifiable {
         let request=AIRequest(profile:profile,key:key,system:record.system,messages:[record.initial]+input)
         task=Task { [weak self,client] in
             do {
-                try await client.generate(request,onThinking:{ [weak self] in
+                let usage = try await client.generate(request,onThinking:{ [weak self] in
                     guard let target=self else {return}
                     await MainActor.run {
                         guard target.generation==token,!target.thoughtCompleted else {return}
@@ -60,7 +61,9 @@ public final class AIConversation:ObservableObject,Identifiable {
                     }
                 }
                 guard let self,self.generation==token else { return }
+                self.record.versions[self.record.versions.count-1].usage=usage
                 self.record.versions[self.record.versions.count-1].status = .complete
+                if let usage { self.onUsage?(usage,self.record.versions[self.record.versions.count-1]) }
                 self.task=nil;self.publish()
             } catch {
                 guard let self,self.generation==token else { return }

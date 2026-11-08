@@ -50,6 +50,16 @@ struct LearningJournalStore {
         guard archive.events.last.map({$0.kind == .opened && $0.source==source && date.timeIntervalSince($0.date)<60}) != true else{return}
         var next=archive;next.events.append(LearningEvent(deviceID:archive.deviceID,kind:.opened,source:source,date:date));try save(next)
     }
+    mutating func merge(_ incoming:LearningArchive)throws {
+        var next=archive
+        var events=Dictionary(uniqueKeysWithValues:next.events.map{($0.id,$0)})
+        for event in incoming.events {events[event.id]=event}
+        next.events=events.values.sorted{$0.date<$1.date}
+        var chapters=Dictionary(uniqueKeysWithValues:next.chapters.map{($0.id,$0)})
+        for chapter in incoming.chapters {if let old=chapters[chapter.id],old.updatedAt>chapter.updatedAt{continue};chapters[chapter.id]=chapter}
+        next.chapters=chapters.values.sorted{$0.due<$1.due}
+        try save(next)
+    }
     mutating func complete(_ id:UUID,at date:Date)throws {
         guard let chapter=archive.chapters.first(where:{$0.id==id}) else{throw CocoaError(.fileNoSuchFile)}
         var next=archive;next.chapters.removeAll{$0.id==id};next.events.append(LearningEvent(deviceID:archive.deviceID,kind:.chapterReviewed,source:chapter.source,date:date));try save(next)
@@ -67,5 +77,6 @@ struct LearningJournalStore {
     func record(_ source:LearningLocation){perform{try $0.record(source,at:Date())}}
     func schedule(_ source:LearningLocation,date:Date){perform{try $0.schedule(source,date:date)}}
     func complete(_ id:UUID){perform{try $0.complete(id,at:Date())}}
+    func merge(_ archive:LearningArchive){perform{try $0.merge(archive)}}
     private func perform(_ action:(inout LearningJournalStore)throws->Void){do{guard var next=store else{throw CocoaError(.fileReadUnknown)};try action(&next);store=next;archive=next.archive;issue=nil}catch{issue=error.localizedDescription}}
 }

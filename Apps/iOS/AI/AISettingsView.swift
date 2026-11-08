@@ -8,6 +8,13 @@ struct AISettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("OpenCode Go") {
+                    NavigationLink("添加 OpenCode Go") { OpenCodeProfileEditor() }
+                    NavigationLink("查看 Go 额度") { OpenCodeQuotaView() }
+                }
+                Section("用量") {
+                    Text(String(format:"本机本月已用 $%.4f", workspace.monthlyUsage())).font(.callout)
+                }
                 Section("服务") {
                     ForEach(workspace.settings.profiles) { profile in
                         NavigationLink { AIProfileEditor(profile: profile) } label: {

@@ -29,13 +29,14 @@ struct ExerciseExportView:View {
                         Text("标准").tag("medium")
                         Text("更多").tag("large")
                     }
-                    Toggle("Latin Modern／宋体（TeX 风格）",isOn:$tex)
+                    Toggle("TeX 原生公式重排",isOn:$tex)
                     Stepper("字号 \(Int(fontSize)) pt",value:$fontSize,in:9...18)
                     Stepper("页边距 \(Int(marginMM)) mm",value:$marginMM,in:8...35)
                     Toggle("答案另起页附后",isOn:$answers)
                     Toggle("显示页眉",isOn:$header)
                     Toggle("显示页脚／页码",isOn:$footer)
                     Toggle("保留完整正文",isOn:$fullBody)
+                    Text("公式由原生 TeX 引擎重新排版；不支持的公式会保留浏览器渲染。").font(.caption).foregroundStyle(.secondary)
                 }.disabled(generating)
                 if let issue {Text(issue).foregroundStyle(.red)}
                 if let paper {

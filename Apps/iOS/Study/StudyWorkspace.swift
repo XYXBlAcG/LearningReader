@@ -34,6 +34,9 @@ final class StudyWorkspace:ObservableObject {
         guard let record=try requiredStore().record(id) else { throw CocoaError(.fileNoSuchFile) }
         return record
     }
+    func allRecords() -> [StudyRecord] {
+        records.compactMap { try? requiredStore().record($0.id) }
+    }
     func record(_ id:UUID)->StudyRecord? {
         do {return try requiredStore().record(id)}
         catch {issue=error.localizedDescription;return nil}
@@ -59,6 +62,21 @@ final class StudyWorkspace:ObservableObject {
         }
     }
     func save(_ record:StudyRecord) { perform { try requiredStore().upsert(record,explicit:true) } }
+    func merge(_ incoming:[StudyRecord]) {
+        perform {
+            let store=try requiredStore()
+            for record in incoming {
+                var merged=record
+                if let old=try store.record(record.id) {
+                    var versions=Dictionary(uniqueKeysWithValues: old.versions.map{($0.id,$0)})
+                    for version in record.versions { if versions[version.id] == nil { versions[version.id]=version } }
+                    merged.versions=versions.values.sorted{$0.date<$1.date}
+                    if old.updatedAt>record.updatedAt { merged.title=old.title;merged.titleEdited=old.titleEdited;merged.position=old.position }
+                }
+                try store.upsert(merged,explicit:true)
+            }
+        }
+    }
     func rename(_ id:UUID,title:String) { perform { try requiredStore().rename(id,title:title) } }
     func delete(_ ids:Set<UUID>) {
         perform {

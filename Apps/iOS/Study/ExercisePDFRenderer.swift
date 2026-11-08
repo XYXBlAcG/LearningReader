@@ -41,6 +41,18 @@ final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
         let payload=try JSONSerialization.jsonObject(with:JSONEncoder().encode(paper))
         _=try await web.readerJavaScript("document.body.dataset.personalized='true';document.body.dataset.tex=tex ? 'true':'false';document.body.style.fontSize=fontSize+'pt';return await ReaderPaper.render(payload)",arguments:["payload":payload,"tex":style.tex,"fontSize":min(18,max(9,style.fontSize))],world:.page)
         try Task.checkCancellation()
+        if style.tex {
+            if let raw=try await web.readerJavaScript("return await ReaderPaper.collectFormulas()",world:.page),
+               JSONSerialization.isValidJSONObject(raw) {
+                let requests=try JSONDecoder().decode([TeXFormulaRequest].self,from:JSONSerialization.data(withJSONObject:raw))
+                let images=TeXFormulaRenderer.render(requests)
+                if !images.isEmpty {
+                    let encoded=try JSONSerialization.jsonObject(with:JSONEncoder().encode(images))
+                    _=try await web.readerJavaScript("return await ReaderPaper.applyFormulas(images)",arguments:["images":encoded],world:.page)
+                }
+            }
+            try Task.checkCancellation()
+        }
         let pages=ExercisePageRenderer(title:paper.title,header:header,footer:footer,inset:style.inset)
         pages.addPrintFormatter(web.viewPrintFormatter(),startingAtPageAt:0)
         pages.prepare(forDrawingPages:NSRange(location:0,length:1))

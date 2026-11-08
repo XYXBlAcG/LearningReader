@@ -12,7 +12,8 @@ public final class AIClient: Sendable {
     }
     deinit { if ownsSession { session.invalidateAndCancel() } }
 
-    public func generate(_ request: AIRequest, onThinking: @Sendable () async -> Void = {}, onText: @Sendable (String) async -> Void) async throws {
+    @discardableResult
+    public func generate(_ request: AIRequest, onThinking: @Sendable () async -> Void = {}, onText: @Sendable (String) async -> Void) async throws -> AIUsage? {
         let (bytes, response) = try await session.bytes(for: request.urlRequest())
         guard let http = response as? HTTPURLResponse else { throw AIError.invalidStream }
         guard (200..<300).contains(http.statusCode) else { throw AIError.service(http.statusCode) }
@@ -20,6 +21,7 @@ public final class AIClient: Sendable {
         var parser = SSEParser()
         var line = Data()
         var output = ""
+        var usage: AIUsage?
         var published = Date.distantPast
         var completed = false
         for try await byte in bytes {
@@ -34,6 +36,7 @@ public final class AIClient: Sendable {
                         output += text
                         guard output.count <= 160000 else { throw AIError.outputLimit }
                     case .thinking: await onThinking()
+                    case .usage(let value): usage = usage?.merging(value) ?? value
                     case .completed: completed = true
                     }
                 }
@@ -47,8 +50,12 @@ public final class AIClient: Sendable {
         if !completed {
             for data in try parser.append(line) + parser.finish() {
                 for event in try AIStream.decode(data, api: request.profile.api) {
-                    switch event { case .text(let text): output += text; case .thinking: await onThinking()
-                    case .completed: completed = true }
+                    switch event {
+                    case .text(let text): output += text
+                    case .thinking: await onThinking()
+                    case .usage(let value): usage = usage?.merging(value) ?? value
+                    case .completed: completed = true
+                    }
                 }
             }
         }
@@ -56,6 +63,7 @@ public final class AIClient: Sendable {
         await onText(output)
         guard completed else { throw AIError.incomplete }
         guard !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AIError.empty }
+        return usage
     }
 }
 

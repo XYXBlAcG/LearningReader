@@ -39,3 +39,6 @@ body[data-personalized="true"] h3,body[data-personalized="true"] h4{font-size:1.
 body[data-personalized="true"] table{font-size:.91em}
 @font-face{font-family:"Latin Modern Roman";src:url("vendor/latin-modern/lmroman10-bold.otf") format("opentype");font-weight:700;font-style:normal}
 @font-face{font-family:"Latin Modern Roman";src:url("vendor/latin-modern/lmroman10-italic.otf") format("opentype");font-weight:400;font-style:italic}
+
+.tex-formula { max-width:100%; height:auto; }
+.tex-formula-block { display:block; margin:10pt auto; break-inside:avoid; page-break-inside:avoid; }

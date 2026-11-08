@@ -1,5 +1,9 @@
 import Foundation
 
+public enum AIProvider: String, Codable, CaseIterable, Sendable {
+    case custom, openCodeGo
+}
+
 public enum AIProtocol: String, Codable, CaseIterable, Sendable {
     case chatCompletions, responses, anthropic, gemini
     public var title: String {
@@ -22,15 +26,19 @@ public enum AIProtocol: String, Codable, CaseIterable, Sendable {
 public struct AIProfile: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
+    public var provider: AIProvider?
     public var api: AIProtocol
     public var baseURL: String
     public var model: String
     public var supportsImages: Bool
     public var reasoning: AIReasoning?
     public var maxOutputTokens: Int?
+    public var contextLimit: Int?
+    public var outputLimit: Int?
     public var modelID: String { model.trimmingCharacters(in: .whitespacesAndNewlines) }
-    public init(id: UUID = UUID(), name: String = "", api: AIProtocol = .chatCompletions, baseURL: String = AIProtocol.chatCompletions.defaultURL, model: String = "", supportsImages: Bool = false) {
-        self.id = id; self.name = name; self.api = api; self.baseURL = baseURL; self.model = model; self.supportsImages = supportsImages
+    public var providerKind: AIProvider { provider ?? .custom }
+    public init(id: UUID = UUID(), name: String = "", provider: AIProvider? = nil, api: AIProtocol = .chatCompletions, baseURL: String = AIProtocol.chatCompletions.defaultURL, model: String = "", supportsImages: Bool = false, contextLimit: Int? = nil, outputLimit: Int? = nil) {
+        self.id = id; self.name = name; self.provider = provider; self.api = api; self.baseURL = baseURL; self.model = model; self.supportsImages = supportsImages; self.contextLimit = contextLimit; self.outputLimit = outputLimit
     }
     public func endpoint() throws -> URL {
         guard !modelID.isEmpty, modelID.range(of: "^[A-Za-z0-9_.:/-]+$", options: .regularExpression) != nil,
@@ -70,9 +78,10 @@ public struct AISettings: Codable, Equatable, Sendable {
     public var imagePrompt = AIPrompts.image
     public var teachingRules = AIPrompts.teaching
     public var formulaRules = AIPrompts.formulas
+    public var updatedAt: Date?
     public init() { }
     private enum CodingKeys: String, CodingKey {
-        case autoSaveExplanations, profiles, textProfileID, imageProfileID, textPrompt, actions, askForContext, includeDocumentByDefault, imagePrompt, teachingRules, formulaRules
+        case autoSaveExplanations, profiles, textProfileID, imageProfileID, textPrompt, actions, askForContext, includeDocumentByDefault, imagePrompt, teachingRules, formulaRules, updatedAt
     }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -100,6 +109,7 @@ public struct AISettings: Codable, Equatable, Sendable {
         try values.encode(imagePrompt,forKey:.imagePrompt)
         try values.encode(teachingRules,forKey:.teachingRules)
         try values.encode(formulaRules,forKey:.formulaRules)
+        try values.encodeIfPresent(updatedAt,forKey:.updatedAt)
     }
     public func profile(forImage image: Bool) -> AIProfile? {
         let id = image ? imageProfileID ?? textProfileID : textProfileID

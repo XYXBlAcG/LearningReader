@@ -3,11 +3,14 @@ import SwiftUI
 struct AppSettingsView: View {
     @ObservedObject var model: ReaderModel
     @ObservedObject var reader:ReaderController
+    @ObservedObject var journal:LearningJournal
+    @ObservedObject var classroom:ClassroomWorkspace
     @Environment(\.dismiss) private var dismiss
     @AppStorage("learningBar") private var bar=LearningBarPreference.visible
     @AppStorage("outlineDoubleTap") private var doubleTap=false
     @State private var github = false
     @State private var ai = false
+    @State private var sync = false
     var body: some View {
         NavigationStack {
             Form {
@@ -17,6 +20,7 @@ struct AppSettingsView: View {
                     Toggle("双击页面空白打开本页目录",isOn:$doubleTap)
                 }
                 Section("课程同步") { Button("GitHub 登录与设置") { github = true } }
+                Section("个人数据同步") { Button("同步笔记、讲解、课堂与学习记录") { sync = true } }
                 Section("学习") {NavigationLink("复习与提醒"){PracticeSettingsView()}}
                 Section {
                     Picker("术语自动标注",selection:Binding(get:{reader.state?.glossaryMode ?? "once"},set:{reader.send("glossaryMode",payload:["mode":$0])})) {
@@ -31,6 +35,7 @@ struct AppSettingsView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .sheet(isPresented: $github) { ConnectionView(model: model) }
             .sheet(isPresented: $ai) { AISettingsView() }
+            .sheet(isPresented: $sync) { SyncSettingsView(model: model, journal: journal, classroom: classroom) }
         }
     }
 }

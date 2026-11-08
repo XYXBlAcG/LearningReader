@@ -23,6 +23,12 @@ final class AnnotationWorkspace:ObservableObject {
         do {guard let store else {throw CocoaError(.fileReadUnknown)};try store.delete(item.id);deleted=item;items=store.items;issue=nil;return true}
         catch{issue=error.localizedDescription;return false}
     }
+    func merge(_ incoming:[CourseAnnotation]){
+        for item in incoming {
+            if let old=items.first(where:{$0.id==item.id}),old.updatedAt>item.updatedAt {continue}
+            _=save(item)
+        }
+    }
     func undo(){if let deleted,save(deleted){self.deleted=nil}}
     var canUndo:Bool {deleted != nil}
     func marks(courseID:String)->[[String:String]] {
