@@ -1,6 +1,6 @@
 import Foundation
 
-struct ClassroomAttachment:Codable,Identifiable {
+struct ClassroomAttachment:Codable,Identifiable,Equatable {
     enum Kind:String,Codable {case image,pdf,text,presentation}
     let id:UUID
     let name:String
