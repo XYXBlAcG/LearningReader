@@ -46,7 +46,7 @@ final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
         }
         try Task.checkCancellation()
         let payload=try JSONSerialization.jsonObject(with:JSONEncoder().encode(paper))
-        _=try await web.readerJavaScript("document.body.dataset.personalized='true';document.body.dataset.tex=tex ? 'true':'false';return await ReaderPaper.render(payload)",arguments:["payload":payload,"tex":style.tex],world:.page)
+        _=try await web.readerJavaScript("document.body.dataset.personalized='true';document.body.dataset.tex=tex ? 'true':'false';return await ReaderPaper.render(payload, tex)",arguments:["payload":payload,"tex":style.tex],world:.page)
         try Task.checkCancellation()
         if style.tex {
             formulaFallbackCount=0
