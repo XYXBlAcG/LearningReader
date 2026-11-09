@@ -43,6 +43,7 @@ struct ClassroomEditor:View {
         .sheet(item:$chat){ClassroomChatView(session:$0)}
         .sheet(item:$pagePicker){item in PDFPagePickerView(attachment:item,lessonID:lesson.id,workspace:workspace)}
         .onChange(of:pagePicker){value in if value == nil,let saved=workspace.lessons.first(where:{$0.id==lesson.id}){lesson.attachments=saved.attachments}}
+        .dismissKeyboardToolbar()
     }
     private var editorScreen:some View {
         NavigationStack{editorForm.navigationTitle("课堂记录").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){persist();if workspace.issue==nil {dismiss()}}}}}
@@ -173,6 +174,7 @@ struct ClassroomDraftEditor:View {
             }
         }.sheet(isPresented:Binding(get:{preview != nil},set:{if !$0 {preview=nil}})){if let preview{ClassroomPreview(url:preview)}}
         .fileExporter(isPresented:$exporting,document:document,contentType:.zip,defaultFilename:"知序课堂"){result in if case .failure(let error)=result {workspace.issue=error.localizedDescription}}
+        .dismissKeyboardToolbar()
         .interactiveDismissDisabled()}
     }
     private func save(){guard var lesson=workspace.lessons.first(where:{$0.id==lessonID}),let index=lesson.drafts.firstIndex(where:{$0.id==draft.id}) else{return};lesson.drafts[index]=draft;workspace.save(lesson)}

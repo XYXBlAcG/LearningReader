@@ -31,7 +31,6 @@ struct LearningView: View {
     @State private var reviewID:UUID?
     @State private var chapterSource:LearningLocation?
     @AppStorage("learningBar") private var bar=LearningBarPreference.visible
-    @AppStorage("outlineDoubleTap") private var outlineDoubleTap=false
     @StateObject private var update=UpdateStatus()
     @StateObject private var interaction = AIInteraction()
     @EnvironmentObject private var ai: AIWorkspace
@@ -61,7 +60,7 @@ struct LearningView: View {
         .onChange(of:currentLocation){_,_ in
             if let location=currentLocation {journal.record(location)}
         }
-        .onChange(of:outlineDoubleTap){_,value in reader.marginDoubleTapEnabled=value}
+
     }
     private var rootTabs:some View {
         TabView(selection:$tab){
@@ -210,8 +209,6 @@ struct LearningView: View {
             } message: { Text(model.issue ?? "") }
             .alert("软件更新",isPresented:Binding(get:{update.url != nil},set:{if !$0 {update.url=nil}})){if let url=update.url {Link("下载新版本",destination:url)};Button("稍后",role:.cancel){update.url=nil}}message:{Text(update.message)}
             .task {
-                reader.onOutlineGesture={tools=true}
-                reader.marginDoubleTapEnabled=outlineDoubleTap
                 ai.practice.onOpenQuestion=startReview
                 ai.study.onOpenSource={source in
                     reference=nil;localStudies=false

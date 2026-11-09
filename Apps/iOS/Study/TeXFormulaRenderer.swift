@@ -21,32 +21,20 @@ struct TeXFormulaImage: Encodable {
 enum TeXFormulaRenderer {
     static func render(_ requests: [TeXFormulaRequest]) -> [TeXFormulaImage] {
         requests.compactMap { request in
-            let label = MTMathUILabel()
-            label.latex = normalized(request.source)
-            label.labelMode = request.block ? .display : .text
-            label.textColor = .black
-            label.textAlignment = .left
             let size = CGFloat(max(6, min(72, request.fontSize)))
-            label.fontSize = size
-            label.font = MTFontManager().font(withName: MathFont.latinModernFont.rawValue, size: size)
-            let limit = CGFloat(request.maxWidth ?? 0)
-            let fitted = label.sizeThatFits(CGSize(width: limit > 0 ? limit : .greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
-            print("TEX_FORMULA source=\(normalized(request.source)) error=\(String(describing: label.error)) size=\(fitted) font=\(String(describing: label.font))")
-            guard fitted.width > 0, fitted.height > 0, label.error == nil else { return nil }
-            label.frame = CGRect(origin: .zero, size: fitted)
-            label.setNeedsLayout()
-            label.layoutIfNeeded()
-            label.layoutSubviews()
+            let math = MTMathImage(latex: normalized(request.source), fontSize: size, textColor: .black, labelMode: request.block ? .display : .text, textAlignment: .left)
+            let (error, rendered) = math.asImage()
+            guard error == nil, let rendered else { return nil }
             let format = UIGraphicsImageRendererFormat.default()
             format.scale = 3
             format.opaque = true
-            let image = UIGraphicsImageRenderer(size: fitted, format: format).image { context in
+            let image = UIGraphicsImageRenderer(size: rendered.size, format: format).image { context in
                 UIColor.white.setFill()
-                context.fill(CGRect(origin: .zero, size: fitted))
-                label.layer.render(in: context.cgContext)
+                context.fill(CGRect(origin: .zero, size: rendered.size))
+                rendered.draw(in: CGRect(origin: .zero, size: rendered.size))
             }
             guard let data = image.pngData() else { return nil }
-            return TeXFormulaImage(id: request.id, data: "data:image/png;base64," + data.base64EncodedString(), width: Double(fitted.width), height: Double(fitted.height), block: request.block)
+            return TeXFormulaImage(id: request.id, data: "data:image/png;base64," + data.base64EncodedString(), width: Double(rendered.size.width), height: Double(rendered.size.height), block: request.block)
         }
     }
 

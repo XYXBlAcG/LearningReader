@@ -7,7 +7,6 @@ struct AppSettingsView: View {
     @ObservedObject var classroom:ClassroomWorkspace
     @Environment(\.dismiss) private var dismiss
     @AppStorage("learningBar") private var bar=LearningBarPreference.visible
-    @AppStorage("outlineDoubleTap") private var doubleTap=false
     @State private var github = false
     @State private var ai = false
     @State private var sync = false
@@ -17,7 +16,6 @@ struct AppSettingsView: View {
                 Section("外观") { AppearancePicker() }
                 Section("导航") {
                     Picker("底栏",selection:$bar){ForEach(LearningBarPreference.allCases){value in Text(value.title).tag(value)}}
-                    Toggle("双击页面空白打开本页目录",isOn:$doubleTap)
                 }
                 Section("课程同步") { Button("GitHub 登录与设置") { github = true } }
                 Section("个人数据同步") { Button("同步笔记、讲解、课堂与学习记录") { sync = true } }

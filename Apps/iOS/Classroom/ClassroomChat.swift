@@ -143,6 +143,7 @@ struct ClassroomChatView: View {
                 }
             }
             .onDisappear { session.stop() }
+            .dismissKeyboardToolbar()
         }
     }
 }
