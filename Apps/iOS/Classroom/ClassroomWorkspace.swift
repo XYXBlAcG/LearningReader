@@ -7,11 +7,25 @@ import AICore
     @Published var issue:String?
     @Published private(set) var running:UUID?
     @Published private(set) var status=""
+    @Published private(set) var deletedAttachment:ClassroomAttachment?
+    private var deletedLessonID:UUID?
     private var task:Task<Void,Never>?
     private var store:ClassroomStore?
     init(){do{let root=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("LearningReader/Classroom");let loaded=try ClassroomStore(root:root);store=loaded;lessons=loaded.lessons}catch{issue=error.localizedDescription}}
     @discardableResult func save(_ lesson:ClassroomLesson)->Bool {do{guard let store else{throw CocoaError(.fileReadUnknown)};try store.save(lesson);lessons=store.lessons;issue=nil;return true}catch{issue=error.localizedDescription;return false}}
     func delete(_ id:UUID){do{try store?.delete(id);lessons=store?.lessons ?? []}catch{issue=error.localizedDescription}}
+    func deleteAttachment(_ item:ClassroomAttachment,from lessonID:UUID){
+        guard var lesson=lessons.first(where:{$0.id==lessonID}),lesson.attachments.contains(where:{$0.id==item.id}) else{return}
+        lesson.attachments.removeAll{$0.id==item.id}
+        do{try store?.trash(item)}catch{issue=error.localizedDescription;return}
+        if save(lesson){deletedAttachment=item;deletedLessonID=lessonID}
+    }
+    func undoDeleteAttachment(){
+        guard let item=deletedAttachment,let lessonID=deletedLessonID,var lesson=lessons.first(where:{$0.id==lessonID}) else{return}
+        do{try store?.restore(item)}catch{issue=error.localizedDescription;return}
+        if !lesson.attachments.contains(where:{$0.id==item.id}){lesson.attachments.append(item)}
+        if save(lesson){deletedAttachment=nil;deletedLessonID=nil}
+    }
     func merge(_ incoming:[ClassroomLesson]){
         for lesson in incoming {
             var merged=lesson
@@ -81,7 +95,7 @@ import AICore
                 let images=messages.contains{$0.image != nil}
                 guard let profile=ai.settings.profile(forImage:images) else{throw images ? AIError.imageUnsupported:AIError.configuration}
                 let system="整理数学课堂资料，生成可独立阅读的 Markdown 草稿。依次给出知识结构、定义与条件、直觉、证明或例题、待解决问题、复习建议。明确区分资料内容、我的关键词、AI 补充。资料结论附 [S序号 p页码]，不可伪造出处；缺条件或无法辨认时标明待核实。没有来源支持的推导标为 AI 补充。\n"+ai.settings.teachingRules+"\n"+ai.settings.formulaRules
-                let request=AIRequest(profile:profile,key:try ai.key(for:profile),system:system,messages:messages)
+                let request=AIRequest(profile:profile,key:try ai.key(for:profile),system:system,messages:messages,sessionID:lesson.id.uuidString)
                 status="正在思考…"
                 let buffer=ClassroomOutput()
                 try await AIClient().generate(request,onThinking:{},onText:{value in await buffer.set(value)})

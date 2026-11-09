@@ -32,16 +32,19 @@ struct ClassroomEditor:View {
     @State private var chat:ClassroomChatSession?
     @State private var chapterPicker=false
     @State private var pagePicker:ClassroomAttachment?
+    @State private var notesEditor=false
+    @State private var notesText=""
     init(initial:ClassroomLesson,workspace:ClassroomWorkspace,model:ReaderModel){self.workspace=workspace;self.model=model;_lesson=State(initialValue:initial);_selected=State(initialValue:Set(initial.attachments.filter{$0.kind != .presentation}.map(\.id)))}
     var body:some View {
         editorScreen
         .onChange(of:lesson.keywords){_,_ in persist()}.onChange(of:lesson.title){_,_ in persist()}.onChange(of:lesson.date){_,_ in persist()}.onChange(of:lesson.source){_,_ in persist()}
         .sheet(item:$imageSource){value in AIPhotoFlow(source:value){image in addPhoto(image)}}
         .fileImporter(isPresented:$importFiles,allowedContentTypes:[.pdf,.image,.plainText,.presentation],allowsMultipleSelection:true){result in handleImport(result)}
-        .sheet(isPresented:Binding(get:{preview != nil},set:{if !$0 {preview=nil}})){if let preview {ClassroomPreview(url:preview)}}
+        .sheet(isPresented:Binding(get:{preview != nil},set:{if !$0 {preview=nil}})){if let preview {ClassroomPreviewSheet(url:preview)}}
         .sheet(item:$draft){ClassroomDraftEditor(lessonID:lesson.id,initial:$0,workspace:workspace)}
         .sheet(item:$chat){ClassroomChatView(session:$0)}
         .sheet(item:$pagePicker){item in PDFPagePickerView(attachment:item,lessonID:lesson.id,workspace:workspace)}
+        .sheet(isPresented:$notesEditor){ClassroomNotesEditor(text:$notesText,onDone:{lesson.keywords=notesText;persist()})}
         .onChange(of:pagePicker){value in if value == nil,let saved=workspace.lessons.first(where:{$0.id==lesson.id}){lesson.attachments=saved.attachments}}
         .dismissKeyboardToolbar()
     }
@@ -76,16 +79,24 @@ Form{
                     }
                 }
             }
-            Section("关键词／课堂速记") {TextEditor(text:$lesson.keywords).frame(minHeight:140);Text("关键词与标题自动保存").font(.caption).foregroundStyle(.secondary)}
+            Section("关键词／课堂速记") {
+                if lesson.keywords.isEmpty { Text("尚未记录").foregroundStyle(.secondary) }
+                else { Text(lesson.keywords).lineLimit(6) }
+                Button("编辑速记",systemImage:"square.and.pencil"){notesText=lesson.keywords;notesEditor=true}
+                Text("关键词与标题自动保存").font(.caption).foregroundStyle(.secondary)
+            }
             Section("资料 · 勾选后发送给 AI") {
                 ForEach(lesson.attachments){item in
-                    HStack{Toggle(item.name,isOn:Binding(get:{selected.contains(item.id)},set:{if $0 {selected.insert(item.id)}else{selected.remove(item.id)}}));Spacer();Button("查看"){do{preview=try workspace.file(item)}catch{workspace.issue=error.localizedDescription}}}
+                    HStack {
+                        Toggle("",isOn:Binding(get:{selected.contains(item.id)},set:{if $0 {selected.insert(item.id)}else{selected.remove(item.id)}})).labelsHidden()
+                        Button(item.name){openPreview(item)}.buttonStyle(.plain)
+                        Spacer()
+                        if item.kind == .pdf { Button("选择页"){pagePicker=item} }
+                    }
+                    .swipeActions(edge:.trailing,allowsFullSwipe:true){Button("删除",role:.destructive){delete(item)}}
+                    .contextMenu{Button("删除资料",systemImage:"trash",role:.destructive){delete(item)}}
                     if item.kind == .pdf {
-                        HStack {
-                            Text(pdfPageSummary(item)).font(.caption).foregroundStyle(.secondary)
-                            Spacer()
-                            Button("选择页"){pagePicker=item}
-                        }
+                        Text(pdfPageSummary(item)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Button("拍照收集",systemImage:"camera"){imageSource = .camera}
@@ -106,8 +117,19 @@ Form{
             Section("整理草稿与个人笔记") {
                 ForEach((workspace.lessons.first{$0.id==lesson.id} ?? lesson).drafts.reversed()){item in Button{draft=item}label:{VStack(alignment:.leading){Text(item.confirmed ? "已确认笔记":"待确认草稿");Text(item.date.formatted()).font(.caption).foregroundStyle(.secondary)}}}
             }
+            if workspace.deletedAttachment != nil {
+                Section { Button("撤销删除资料",systemImage:"arrow.uturn.backward"){workspace.undoDeleteAttachment();if let saved=workspace.lessons.first(where:{$0.id==lesson.id}){lesson.attachments=saved.attachments}} }
+            }
             if let issue=workspace.issue {Text(issue).foregroundStyle(.red)}
         }
+    }
+    private func openPreview(_ item:ClassroomAttachment){
+        do{preview=try workspace.file(item)}catch{workspace.issue=error.localizedDescription}
+    }
+    private func delete(_ item:ClassroomAttachment){
+        selected.remove(item.id)
+        workspace.deleteAttachment(item,from:lesson.id)
+        if let saved=workspace.lessons.first(where:{$0.id==lesson.id}){lesson.attachments=saved.attachments}
     }
     private func pdfPageSummary(_ item:ClassroomAttachment)->String {
         guard let document=try? PDFDocument(url:workspace.file(item)) else{return "PDF"}
@@ -163,7 +185,7 @@ struct ClassroomDraftEditor:View {
     var body:some View {
         NavigationStack{VStack{
             Picker("内容模式",selection:$editing){Text("阅读").tag(false);Text("编辑").tag(true)}.pickerStyle(.segmented).padding(.horizontal)
-            if editing {TextEditor(text:$draft.text).padding()}else{MarkdownContentView(markdown:draft.text)}
+            if editing {LongTextEditor(text:$draft.text).frame(maxWidth:.infinity,maxHeight:.infinity)}else{MarkdownContentView(markdown:draft.text)}
             DisclosureGroup("本次使用的来源（与 [S序号 p页码] 对照）") {Text("关键词快照："+draft.keywords).font(.caption);Text("模型："+draft.model).font(.caption);ForEach(Array(draft.sources.enumerated()),id:\.element.id){index,item in Button("S\(index+1) · "+item.name){do{preview=try workspace.file(item)}catch{workspace.issue=error.localizedDescription}}}}.padding()
             if let issue=workspace.issue {Text(issue).foregroundStyle(.red)}
         }.navigationTitle(draft.confirmed ? "个人笔记":"整理草稿").toolbar{
@@ -172,7 +194,7 @@ struct ClassroomDraftEditor:View {
                 Menu { Button("导出课堂压缩包",systemImage:"square.and.arrow.up"){exportArchive()} } label:{Image(systemName:"ellipsis.circle")}
                 Button("确认笔记"){draft.confirmed=true;save();if workspace.issue==nil {dismiss()}}
             }
-        }.sheet(isPresented:Binding(get:{preview != nil},set:{if !$0 {preview=nil}})){if let preview{ClassroomPreview(url:preview)}}
+        }.sheet(isPresented:Binding(get:{preview != nil},set:{if !$0 {preview=nil}})){if let preview{ClassroomPreviewSheet(url:preview)}}
         .fileExporter(isPresented:$exporting,document:document,contentType:.zip,defaultFilename:"知序课堂"){result in if case .failure(let error)=result {workspace.issue=error.localizedDescription}}
         .dismissKeyboardToolbar()
         .interactiveDismissDisabled()}
@@ -182,6 +204,16 @@ struct ClassroomDraftEditor:View {
         guard let lesson=workspace.lessons.first(where:{$0.id==lessonID}) else{return}
         do{document=StudyDataDocument(data:try ClassroomArchive.package(lesson:lesson,draft:draft,file:{try workspace.file($0)}));exporting=true}
         catch{workspace.issue=error.localizedDescription}
+    }
+}
+struct ClassroomPreviewSheet:View {
+    let url:URL
+    @Environment(\.dismiss) private var dismiss
+    var body:some View {
+        NavigationStack {
+            ClassroomPreview(url:url)
+                .toolbar { ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}} }
+        }
     }
 }
 struct ClassroomPreview:UIViewControllerRepresentable {

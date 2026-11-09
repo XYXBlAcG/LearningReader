@@ -36,6 +36,11 @@ public struct AIProfile: Codable, Equatable, Identifiable, Sendable {
     public var contextLimit: Int?
     public var outputLimit: Int?
     public var modelID: String { model.trimmingCharacters(in: .whitespacesAndNewlines) }
+    public var normalizedModelID: String {
+        var value = modelID
+        for prefix in ["opencode-go/", "opencode/"] where value.hasPrefix(prefix) { value = String(value.dropFirst(prefix.count)); break }
+        return value
+    }
     public var providerKind: AIProvider { provider ?? .custom }
     public init(id: UUID = UUID(), name: String = "", provider: AIProvider? = nil, api: AIProtocol = .chatCompletions, baseURL: String = AIProtocol.chatCompletions.defaultURL, model: String = "", supportsImages: Bool = false, contextLimit: Int? = nil, outputLimit: Int? = nil) {
         self.id = id; self.name = name; self.provider = provider; self.api = api; self.baseURL = baseURL; self.model = model; self.supportsImages = supportsImages; self.contextLimit = contextLimit; self.outputLimit = outputLimit
@@ -52,7 +57,7 @@ public struct AIProfile: Codable, Equatable, Identifiable, Sendable {
         case .responses: suffix = "responses"
         case .anthropic: suffix = "messages"
         case .gemini:
-            let name = modelID.hasPrefix("models/") ? String(modelID.dropFirst(7)) : modelID
+            let name = normalizedModelID.hasPrefix("models/") ? String(normalizedModelID.dropFirst(7)) : normalizedModelID
             guard !name.contains("/"), !name.contains(":") else { throw AIError.configuration }
             suffix = "models/\(name):streamGenerateContent"
         }
@@ -131,7 +136,7 @@ public struct AISettingsStore: Sendable {
 }
 
 public enum AIError: LocalizedError, Equatable {
-    case configuration, missingKey, imageUnsupported, invalidStream, incomplete, empty, contextLimit, outputLimit, service(Int), generation(String)
+    case configuration, missingKey, imageUnsupported, invalidStream, incomplete, empty, contextLimit, outputLimit, service(Int), serviceMessage(Int,String), generation(String)
     public var errorDescription: String? {
         switch self {
         case .configuration: return "请检查接口类型、HTTPS API 地址和模型 ID。地址不能包含密钥、账号或额外查询参数。"
@@ -146,6 +151,11 @@ public enum AIError: LocalizedError, Equatable {
             if code == 401 || code == 403 { return "API 授权失败（HTTP \(code)），请检查 Key 和模型权限。" }
             if code == 429 { return "API 请求受限或额度不足（HTTP 429），请稍后重试或检查账户。" }
             return "API 请求失败（HTTP \(code)）。请检查地址、模型、服务输入长度限制及图片支持情况。"
+        case .serviceMessage(let code, let message):
+            if code == 401 || code == 403 { return "API 授权失败（HTTP \(code)）：\(message)" }
+            if code == 402 { return "API 额度不足（HTTP 402）：\(message)" }
+            if code == 429 { return "API 请求受限（HTTP 429）：\(message)" }
+            return "API 请求失败（HTTP \(code)）：\(message)"
         case .generation(let reason): return reason
         }
     }

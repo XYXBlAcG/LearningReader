@@ -38,6 +38,15 @@ final class OpenCodeTests: XCTestCase {
         XCTAssertEqual(quota.monthly.resetsAt?.timeIntervalSince1970 ?? 0, 1792568746, accuracy: 1)
     }
 
+    func testOpenCodeRequestAddsSessionHeaderAndStripsModelPrefix() throws {
+        let profile = AIProfile(name: "OpenCode", provider: .openCodeGo, api: .chatCompletions, baseURL: "https://opencode.ai/zen/go/v1", model: "opencode-go/deepseek-v4.1-flash")
+        let request = try AIRequest(profile: profile, key: "secret", system: "teach", messages: [.init(role: .user, text: "hi")], sessionID: "abc").urlRequest()
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-opencode-session"), "ses_abc")
+        XCTAssertEqual(request.url?.absoluteString, "https://opencode.ai/zen/go/v1/chat/completions")
+        let body = try JSONSerialization.jsonObject(with: request.httpBody!) as? [String: Any]
+        XCTAssertEqual(body?["model"] as? String, "deepseek-v4.1-flash")
+    }
+
     func testOldProfileWithoutProviderDecodesAsCustomAndNewProfileRoundTrips() throws {
         let old = Data(#"{"id":"00000000-0000-0000-0000-000000000001","name":"saved","api":"chatCompletions","baseURL":"https://example.com/v1","model":"m","supportsImages":false}"#.utf8)
         let profile = try JSONDecoder().decode(AIProfile.self, from: old)

@@ -5,9 +5,11 @@ public struct AIRequest: Sendable {
     public let key: String
     public let system: String
     public let messages: [AIMessage]
-    public init(profile: AIProfile, key: String, system: String, messages: [AIMessage]) {
-        self.profile = profile; self.key = key; self.system = system; self.messages = messages
+    public let sessionID: String?
+    public init(profile: AIProfile, key: String, system: String, messages: [AIMessage], sessionID: String? = nil) {
+        self.profile = profile; self.key = key; self.system = system; self.messages = messages; self.sessionID = sessionID
     }
+    private var requestModel: String { profile.normalizedModelID }
     public func urlRequest() throws -> URLRequest {
         guard !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AIError.missingKey }
         guard messages.first?.role == .user, messages.last?.role == .user else { throw AIError.configuration }
@@ -18,6 +20,10 @@ public struct AIRequest: Sendable {
         request.timeoutInterval = 120
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        if profile.providerKind == .openCodeGo || URL(string: profile.baseURL)?.host == "opencode.ai" {
+            let value = sessionID ?? UUID().uuidString
+            request.setValue(value.hasPrefix("ses_") ? value : "ses_" + value, forHTTPHeaderField: "x-opencode-session")
+        }
         var body: [String: Any]
         switch profile.api {
         case .chatCompletions, .responses:
@@ -31,10 +37,10 @@ public struct AIRequest: Sendable {
                     : [["type": "text", "text": message.text], ["type": "image_url", "image_url": ["url": url]]]
                 return ["role": message.role.rawValue, "content": content]
             }
-            if responses { body = ["model": profile.modelID, "instructions": system, "input": input, "stream": true, "store": false] }
+            if responses { body = ["model": requestModel, "instructions": system, "input": input, "stream": true, "store": false] }
             else {
                 input.insert(["role": "system", "content": system], at: 0)
-                body = ["model": profile.modelID, "messages": input, "stream": true]
+                body = ["model": requestModel, "messages": input, "stream": true]
             }
         case .anthropic:
             request.setValue(key, forHTTPHeaderField: "x-api-key")
@@ -44,7 +50,7 @@ public struct AIRequest: Sendable {
                 if let image = message.image { content.append(["type": "image", "source": ["type": "base64", "media_type": image.mimeType, "data": image.data.base64EncodedString()]]) }
                 return ["role": message.role.rawValue, "content": content]
             }
-            body = ["model": profile.modelID, "system": system, "messages": input, "max_tokens": 8192, "stream": true]
+            body = ["model": requestModel, "system": system, "messages": input, "max_tokens": 8192, "stream": true]
         case .gemini:
             request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
             let input: [[String: Any]] = messages.map { message in

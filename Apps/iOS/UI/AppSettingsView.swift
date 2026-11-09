@@ -11,6 +11,7 @@ struct AppSettingsView: View {
     @State private var github = false
     @State private var ai = false
     @State private var sync = false
+    @State private var about = false
     var body: some View {
         NavigationStack {
             Form {
@@ -29,12 +30,14 @@ struct AppSettingsView: View {
                     }.disabled(reader.state?.hasDocument != true)
                 } header:{Text("阅读辅助")} footer:{Text("每篇首次：只标出当前文章中每个术语第一次出现的位置。设置按当前课程保存；关闭标注后仍可查阅术语库。")}
                 Section("讲一讲") { Button("AI 服务与提示词") { ai = true } }
+                Section { Button("关于") { about = true } }
             }
             .navigationTitle("设置")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .sheet(isPresented: $github) { ConnectionView(model: model) }
             .sheet(isPresented: $ai) { AISettingsView() }
             .sheet(isPresented: $sync) { SyncSettingsView(model: model, journal: journal, classroom: classroom) }
+            .sheet(isPresented: $about) { AboutView() }
         }
     }
 }

@@ -65,28 +65,63 @@ struct LearningView: View {
 
     }
     private var rootTabs:some View {
-        TabView(selection:$tab){
-            NavigationStack{LearningHomeView(model:model,reader:reader,journal:journal,layout:homeLayout,onContinue:{reviewID=nil;tab = .study},onReview:startReview,onOpen:openLocation,onSettings:{settings=true},onCourses:{tab = .catalog},onClassroom:{classrooms=true}).toolbar{navigationMenu}}.toolbar(bar.hides(tab) ? .hidden:.visible,for:.tabBar).tabItem{Label("主界面",systemImage:"house")}.tag(LearningTab.home)
-            NavigationStack{courseSidebar.toolbar{navigationMenu}}.toolbar(bar.hides(tab) ? .hidden:.visible,for:.tabBar).tabItem{Label("目录",systemImage:"list.bullet")}.tag(LearningTab.catalog)
-            NavigationStack{
-                ZStack {
-                    readerContent.opacity(reviewID==nil ? 1:0).allowsHitTesting(reviewID==nil).accessibilityHidden(reviewID != nil)
-                    if let reviewID {PracticeDetailView(id:reviewID).toolbar{ToolbarItem(placement:.topBarLeading){Button("回到正文"){self.reviewID=nil}};navigationMenu}}
+        GeometryReader { geometry in
+            VStack(spacing:0) {
+                HStack(spacing:0) {
+                    homeTab.frame(width:geometry.size.width)
+                    catalogTab.frame(width:geometry.size.width)
+                    studyTab.frame(width:geometry.size.width)
                 }
-                .overlay(alignment:.leading) {
-                    Color.clear.frame(width:18).contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance:20).onEnded { value in
-                            if value.translation.width > 50 && abs(value.translation.width) > abs(value.translation.height) { tab = .catalog }
-                        })
-                }
-                .overlay(alignment:.trailing) {
-                    Color.clear.frame(width:18).contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance:20).onEnded { value in
-                            if value.translation.width < -50 && abs(value.translation.width) > abs(value.translation.height) { tab = .catalog }
-                        })
-                }
-            }.toolbar(bar.hides(tab) ? .hidden:.visible,for:.tabBar).tabItem{Label("学习",systemImage:"book")}.tag(LearningTab.study)
+                .frame(width:geometry.size.width,maxHeight:.infinity,alignment:.leading)
+                .offset(x:-CGFloat(tabIndex)*geometry.size.width)
+                .animation(.easeInOut(duration:0.28),value:tab)
+                .clipped()
+                if !bar.hides(tab) { bottomBar }
+            }
         }
+    }
+    private var tabIndex:Int { LearningTab.allCases.firstIndex(of:tab) ?? 0 }
+    private var homeTab:some View {
+        NavigationStack{LearningHomeView(model:model,reader:reader,journal:journal,layout:homeLayout,onContinue:{reviewID=nil;tab = .study},onReview:startReview,onOpen:openLocation,onSettings:{settings=true},onCourses:{tab = .catalog},onClassroom:{classrooms=true}).toolbar{navigationMenu}}
+    }
+    private var catalogTab:some View {
+        NavigationStack{courseSidebar.toolbar{navigationMenu}}
+    }
+    private var studyTab:some View {
+        NavigationStack{
+            ZStack {
+                readerContent.opacity(reviewID==nil ? 1:0).allowsHitTesting(reviewID==nil).accessibilityHidden(reviewID != nil)
+                if let reviewID {PracticeDetailView(id:reviewID).toolbar{ToolbarItem(placement:.topBarLeading){Button("回到正文"){self.reviewID=nil}};navigationMenu}}
+            }
+            .overlay(alignment:.leading) {
+                Color.clear.frame(width:18).contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance:20).onEnded { value in
+                        if value.translation.width > 50 && abs(value.translation.width) > abs(value.translation.height) { withAnimation(.easeInOut(duration:0.28)) { tab = .catalog } }
+                    })
+            }
+            .overlay(alignment:.trailing) {
+                Color.clear.frame(width:18).contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance:20).onEnded { value in
+                        if value.translation.width < -50 && abs(value.translation.width) > abs(value.translation.height) { withAnimation(.easeInOut(duration:0.28)) { tab = .catalog } }
+                    })
+            }
+        }
+    }
+    private var bottomBar:some View {
+        HStack(spacing:0) {
+            ForEach(LearningTab.allCases) { page in
+                Button { withAnimation(.easeInOut(duration:0.28)) { tab=page } } label: {
+                    VStack(spacing:2) {
+                        Image(systemName:page.symbol).font(.system(size:18))
+                        Text(page.title).font(.caption2)
+                    }.frame(maxWidth:.infinity)
+                }
+                .foregroundStyle(tab == page ? Color.accentColor : Color.secondary)
+                .accessibilityLabel(page.title)
+            }
+        }
+        .padding(.vertical,6)
+        .background(.bar)
     }
     @ToolbarContentBuilder private var navigationMenu:some ToolbarContent {
         ToolbarItem(placement:.topBarTrailing){Menu{

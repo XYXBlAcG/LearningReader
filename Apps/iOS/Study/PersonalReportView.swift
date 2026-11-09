@@ -85,7 +85,7 @@ struct PersonalReportView: View {
         Task {
             do {
                 let system = "你是知序的学习诊断助手。请只根据提供的诊断包分析，区分事实、推断和未知；证据不足时先提问，不要从阅读时长推断掌握。\n" + ai.settings.teachingRules + "\n" + ai.settings.formulaRules
-                let request = AIRequest(profile: profile, key: try ai.key(for: profile), system: system, messages: [.init(role: .user, text: report)])
+                let request = AIRequest(profile: profile, key: try ai.key(for: profile), system: system, messages: [.init(role: .user, text: report)], sessionID: UUID().uuidString)
                 _ = try await AIClient().generate(request) { text in await MainActor.run { shareText = text } }
                 await MainActor.run {
                     generating = false

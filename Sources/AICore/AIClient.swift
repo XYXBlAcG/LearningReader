@@ -16,7 +16,15 @@ public final class AIClient: Sendable {
     public func generate(_ request: AIRequest, onThinking: @Sendable () async -> Void = {}, onText: @Sendable (String) async -> Void) async throws -> AIUsage? {
         let (bytes, response) = try await session.bytes(for: request.urlRequest())
         guard let http = response as? HTTPURLResponse else { throw AIError.invalidStream }
-        guard (200..<300).contains(http.statusCode) else { throw AIError.service(http.statusCode) }
+        guard (200..<300).contains(http.statusCode) else {
+            var data = Data()
+            for try await byte in bytes {
+                data.append(byte)
+                if data.count >= 65_536 { break }
+            }
+            if let message = Self.errorMessage(data) { throw AIError.serviceMessage(http.statusCode, message) }
+            throw AIError.service(http.statusCode)
+        }
         guard http.value(forHTTPHeaderField: "Content-Type")?.lowercased().contains("text/event-stream") == true else { throw AIError.invalidStream }
         var parser = SSEParser()
         var line = Data()
@@ -64,6 +72,15 @@ public final class AIClient: Sendable {
         guard completed else { throw AIError.incomplete }
         guard !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AIError.empty }
         return usage
+    }
+
+    private static func errorMessage(_ data: Data) -> String? {
+        if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let error = object["error"] as? [String: Any], let message = error["message"] as? String, !message.isEmpty { return message }
+            if let message = object["message"] as? String, !message.isEmpty { return message }
+        }
+        let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : String(text.prefix(300))
     }
 }
 

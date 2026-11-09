@@ -49,6 +49,21 @@ final class ClassroomStore {
         try FileManager.default.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
         try data.write(to:url,options:.atomic);return item
     }
+    func trash(_ item:ClassroomAttachment)throws {
+        let source=try file(item)
+        let folder=root.appendingPathComponent("trash")
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        let destination=folder.appendingPathComponent(item.filename)
+        if FileManager.default.fileExists(atPath:destination.path){try FileManager.default.removeItem(at:destination)}
+        try FileManager.default.moveItem(at:source,to:destination)
+    }
+    func restore(_ item:ClassroomAttachment)throws {
+        let source=root.appendingPathComponent("trash").appendingPathComponent(item.filename)
+        let destination=try file(item)
+        try FileManager.default.createDirectory(at:destination.deletingLastPathComponent(),withIntermediateDirectories:true)
+        if FileManager.default.fileExists(atPath:destination.path){try FileManager.default.removeItem(at:destination)}
+        try FileManager.default.moveItem(at:source,to:destination)
+    }
     func save(_ lesson:ClassroomLesson)throws {
         var next=archive
         if let i=next.lessons.firstIndex(where:{$0.id==lesson.id}){next.lessons[i]=lesson}else{next.lessons.append(lesson)}

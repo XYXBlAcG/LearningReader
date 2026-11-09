@@ -43,7 +43,7 @@ public final class AIConversation:ObservableObject,Identifiable {
         selectedVersionID=nil
         record.versions.append(.init(input:input,model:profile.modelID,service:profile.name))
         let token=generation
-        let request=AIRequest(profile:profile,key:key,system:record.system,messages:[record.initial]+input)
+        let request=AIRequest(profile:profile,key:key,system:record.system,messages:[record.initial]+input,sessionID:id.uuidString)
         task=Task { [weak self,client] in
             do {
                 let usage = try await client.generate(request,onThinking:{ [weak self] in

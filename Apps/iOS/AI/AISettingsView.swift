@@ -131,7 +131,7 @@ struct AIProfileEditor: View {
                     }
                     picture = AIImage(data: data, mimeType: "image/jpeg")
                 } else { picture = nil }
-                let request = AIRequest(profile: configuration, key: secret, system: "只简短回答用户问题。", messages: [.init(role: .user, text: image ? "请读图中的算式并给出结果。" : "请回复：连接成功。", image: picture)])
+                let request = AIRequest(profile: configuration, key: secret, system: "只简短回答用户问题。", messages: [.init(role: .user, text: image ? "请读图中的算式并给出结果。" : "请回复：连接成功。", image: picture)], sessionID: UUID().uuidString)
                 try await AIClient().generate(request) { text in await MainActor.run { status = text } }
                 status = (image ? "图片请求完成：\n" : "文字请求完成：\n") + (status ?? "")
             } catch { if !Task.isCancelled { status = error.localizedDescription } }

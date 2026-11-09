@@ -66,7 +66,7 @@ final class ClassroomChatSession: ObservableObject, Identifiable {
         issue = nil
         running = true
         thinking = false
-        let request = AIRequest(profile: profile, key: key, system: system, messages: context + messages)
+        let request = AIRequest(profile: profile, key: key, system: system, messages: context + messages, sessionID: id.uuidString)
         task = Task { [weak self] in
             do {
                 let value = try await AIClient().generate(request, onThinking: { [weak self] in
