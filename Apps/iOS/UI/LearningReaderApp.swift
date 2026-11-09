@@ -72,7 +72,8 @@ struct LearningView: View {
                     catalogTab.frame(width:geometry.size.width)
                     studyTab.frame(width:geometry.size.width)
                 }
-                .frame(width:geometry.size.width,maxHeight:.infinity,alignment:.leading)
+                .frame(width:geometry.size.width,alignment:.leading)
+                .frame(maxHeight:.infinity)
                 .offset(x:-CGFloat(tabIndex)*geometry.size.width)
                 .animation(.easeInOut(duration:0.28),value:tab)
                 .clipped()
