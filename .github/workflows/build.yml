@@ -35,6 +35,8 @@ jobs:
         id: validation
         run: python3 -c 'import json,os; value=json.load(open("Config/Validation.json"))["pdfTests"]; open(os.environ["GITHUB_OUTPUT"],"a").write("pdf="+str(value).lower()+"\n")'
       - name: Reader checks
+        env:
+          NPM_CONFIG_REGISTRY: https://registry.npmjs.org
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           node Tools/build_reader_vendor.mjs --check
