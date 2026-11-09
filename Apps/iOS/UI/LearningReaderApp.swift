@@ -26,6 +26,8 @@ struct LearningView: View {
     @StateObject private var reader = ReaderController()
     @StateObject private var journal=LearningJournal()
     @StateObject private var classroom=ClassroomWorkspace()
+    @StateObject private var homeLayout=HomeLayoutStore()
+    @StateObject private var catalogVisibility=CatalogVisibilityStore()
     @State private var classrooms=false
     @State private var tab=LearningTab.home
     @State private var reviewID:UUID?
@@ -64,7 +66,7 @@ struct LearningView: View {
     }
     private var rootTabs:some View {
         TabView(selection:$tab){
-            NavigationStack{LearningHomeView(model:model,reader:reader,journal:journal,onContinue:{reviewID=nil;tab = .study},onReview:startReview,onOpen:openLocation,onSettings:{settings=true},onCourses:{tab = .catalog},onClassroom:{classrooms=true}).toolbar{navigationMenu}}.toolbar(bar.hides(tab) ? .hidden:.visible,for:.tabBar).tabItem{Label("主界面",systemImage:"house")}.tag(LearningTab.home)
+            NavigationStack{LearningHomeView(model:model,reader:reader,journal:journal,layout:homeLayout,onContinue:{reviewID=nil;tab = .study},onReview:startReview,onOpen:openLocation,onSettings:{settings=true},onCourses:{tab = .catalog},onClassroom:{classrooms=true}).toolbar{navigationMenu}}.toolbar(bar.hides(tab) ? .hidden:.visible,for:.tabBar).tabItem{Label("主界面",systemImage:"house")}.tag(LearningTab.home)
             NavigationStack{courseSidebar.toolbar{navigationMenu}}.toolbar(bar.hides(tab) ? .hidden:.visible,for:.tabBar).tabItem{Label("目录",systemImage:"list.bullet")}.tag(LearningTab.catalog)
             NavigationStack{
                 ZStack {
@@ -100,7 +102,7 @@ struct LearningView: View {
     }
     @ViewBuilder private var courseSidebar:some View {
         if let snapshot=model.snapshot {
-            NativeCourseSidebar(snapshot:snapshot,reader:reader,onCourses:{courses=true},onStudies:{localStudies=true},onOpen:open).id(snapshot.id)
+            NativeCourseSidebar(snapshot:snapshot,courseID:model.selected?.id ?? "",reader:reader,visibility:catalogVisibility,onCourses:{courses=true},onStudies:{localStudies=true},onOpen:open).id(snapshot.id)
         } else {
             List {
                 Button("课程仓库",systemImage:"books.vertical") { courses=true }
@@ -202,7 +204,7 @@ struct LearningView: View {
             .sheet(isPresented:$about){AboutView()}
             .sheet(isPresented:$classrooms){ClassroomLibraryView(workspace:classroom,model:model,source:currentLocation)}
             .sheet(item:$chapterSource){source in ChapterReviewEditor(source:source,journal:journal,onRead:{openLocation(source)})}
-            .sheet(isPresented: $settings) { AppSettingsView(model: model,reader:reader,journal:journal,classroom:classroom) }
+            .sheet(isPresented: $settings) { AppSettingsView(model: model,reader:reader,journal:journal,classroom:classroom,homeLayout:homeLayout) }
             .sheet(isPresented: $history) { ReadingHistoryView(reader: reader) }
             .alert("知序", isPresented: Binding(get: { model.issue != nil }, set: { if !$0 { model.issue = nil } })) {
                 Button("知道了") { model.issue = nil }

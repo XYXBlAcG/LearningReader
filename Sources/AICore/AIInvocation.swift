@@ -12,14 +12,15 @@ public final class AIInvocation: ObservableObject, Identifiable {
     @Published public var includeDocument: Bool
     @Published public var conversation: AIConversation?
     private let askForContext: Bool
+    public let autoSave: Bool
     private var reading: Task<Void,Never>?
     private var deadline: Task<Void,Never>?
 
-    public init(action: AISelectionAction, askForContext: Bool, includeDocument: Bool) {
-        self.action=action; self.askForContext=askForContext; self.includeDocument=includeDocument
+    public init(action: AISelectionAction, askForContext: Bool, includeDocument: Bool, autoSave: Bool = true) {
+        self.action=action; self.askForContext=askForContext; self.includeDocument=includeDocument; self.autoSave=autoSave
     }
     public init(conversation:AIConversation) {
-        action=conversation.record.action;askForContext=false;includeDocument=true
+        action=conversation.record.action;askForContext=false;includeDocument=true;autoSave=true
         preparing=false;self.conversation=conversation
     }
     public func prepare(timeoutNanoseconds: UInt64 = 8_000_000_000, load: @escaping @MainActor () async throws -> AIMaterial) {

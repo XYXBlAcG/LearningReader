@@ -20,6 +20,9 @@ public struct CourseNavigationNode:Identifiable,Sendable {
     public let path:String
     public let item:CourseNavigationItem?
     public let children:[CourseNavigationNode]?
+    public init(id:String,label:String,path:String,item:CourseNavigationItem?,children:[CourseNavigationNode]?) {
+        self.id=id;self.label=label;self.path=path;self.item=item;self.children=children
+    }
 }
 
 public struct CourseNavigationIndex:Sendable {

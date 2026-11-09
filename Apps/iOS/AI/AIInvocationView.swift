@@ -42,6 +42,6 @@ struct AIInvocationView: View {
         if !invocation.preparing && !invocation.needsContextChoice && invocation.issue == nil && invocation.conversation == nil { start() }
     }
     private func start() {
-        invocation.start { material,action,include in try workspace.conversation(for:material,action:action,includeDocument:include) }
+        invocation.start { material,action,include in try workspace.conversation(for:material,action:action,includeDocument:include,autoSave:invocation.autoSave) }
     }
 }

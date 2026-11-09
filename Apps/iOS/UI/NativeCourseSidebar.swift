@@ -3,11 +3,14 @@ import LearningCore
 
 struct NativeCourseSidebar:View {
     let snapshot:CourseSnapshot
+    let courseID:String
     @ObservedObject var reader:ReaderController
+    @ObservedObject var visibility:CatalogVisibilityStore
     let onCourses:()->Void
     var onStudies:(()->Void)?=nil
     let onOpen:(ReaderDocumentTarget)->Void
     @State private var index:CourseNavigationIndex?
+    @State private var managing=false
     @State private var expansion=CourseTreeExpansion()
     @State private var query=""
     @State private var results:[ReaderSearchResult]=[]
@@ -26,6 +29,8 @@ struct NativeCourseSidebar:View {
         .listStyle(.sidebar)
         .navigationTitle("课程目录")
         .searchable(text:$query,prompt:"搜索课程正文")
+        .toolbar{ToolbarItem(placement:.primaryAction){Button("管理显示内容",systemImage:"line.3.horizontal.decrease.circle"){managing=true}}}
+        .sheet(isPresented:$managing){CatalogVisibilityView(snapshot:snapshot,courseID:courseID,store:visibility)}
         .task(id:snapshot.id) {
             do {
                 guard let data=snapshot.course.indices["index.json"] else {throw ReaderError.invalidIndex}
@@ -45,14 +50,20 @@ struct NativeCourseSidebar:View {
     }
     @ViewBuilder private var directoryContent:some View {
         if let index {
-            let pinned=index.items.filter{(reader.state?.pinnedKeys ?? []).contains($0.id)}
+            let hidden=visibility.visibility(for:courseID)
+            let pinned=index.items.filter{(reader.state?.pinnedKeys ?? []).contains($0.id) && !isHidden($0.target.path,kind:$0.target.kind.rawValue,hidden:hidden)}
             if !pinned.isEmpty {
                 Section("置顶") {ForEach(pinned) {item in CourseDocumentRow(item:item,reader:reader,onOpen:onOpen)}}
             }
             ForEach(snapshot.course.manifest.sections.indices,id:\.self) {position in
                 let section=snapshot.course.manifest.sections[position]
-                Section(section.title) {
-                    CourseDirectoryRows(nodes:index.tree(kind:section.kind,sectionRoot:section.path),expansion:$expansion,reader:reader,onOpen:onOpen)
+                if !hidden.hiddenSections.contains(section.kind.rawValue+":"+section.path) {
+                    let nodes=filtered(index.tree(kind:section.kind,sectionRoot:section.path),hidden:hidden)
+                    if !nodes.isEmpty {
+                        Section(section.title) {
+                            CourseDirectoryRows(nodes:nodes,expansion:$expansion,reader:reader,onOpen:onOpen)
+                        }
+                    }
                 }
             }
         }else if let issue {Text(issue).foregroundStyle(.secondary)}
@@ -62,13 +73,29 @@ struct NativeCourseSidebar:View {
         else if reader.state?.searchStatus == "error" {Text("搜索索引加载失败，请刷新课程。").foregroundStyle(.secondary)}
         else if reader.state?.searchStatus != "ready" {ProgressView("加载搜索索引")}
         else if results.isEmpty {Text("没有匹配的内容").foregroundStyle(.secondary)}
-        ForEach(results) {result in
+        let hidden=visibility.visibility(for:courseID)
+        ForEach(results.filter{!isHidden($0.target.path,kind:$0.target.kind.rawValue,hidden:hidden)}) {result in
             Button {onOpen(result.target)} label: {
                 VStack(alignment:.leading,spacing:4) {
                     Text(result.title).lineLimit(2)
                     if let snippet=result.snippet {Text(snippet).font(.caption).foregroundStyle(.secondary).lineLimit(3)}
                 }
             }
+        }
+    }
+    private func isHidden(_ path:String,kind:String,hidden:CatalogVisibility)->Bool {
+        if hidden.hiddenSections.contains(kind+":"+path) {return true}
+        return hidden.hiddenPaths.contains{path==$0 || path.hasPrefix($0+"/")}
+    }
+    private func filtered(_ nodes:[CourseNavigationNode],hidden:CatalogVisibility)->[CourseNavigationNode] {
+        nodes.compactMap { node in
+            if isHidden(node.path,kind:node.item?.target.kind.rawValue ?? "note",hidden:hidden) {return nil}
+            if let children=node.children {
+                let kept=filtered(children,hidden:hidden)
+                if kept.isEmpty && node.item == nil {return nil}
+                return CourseNavigationNode(id:node.id,label:node.label,path:node.path,item:node.item,children:kept)
+            }
+            return node
         }
     }
     private func revealCurrent() {
@@ -120,7 +147,6 @@ struct CourseDocumentRow:View {
             Label(item.label,systemImage:item.target.kind == .note ? "doc.text" : "pencil.and.list.clipboard")
                 .lineLimit(2).foregroundStyle(selected ? Color.accentColor : Color.primary)
         }
-        .disabled(reader.state?.hasDocument != true)
         .contextMenu {
             Button((reader.state?.pinnedKeys ?? []).contains(item.id) ? "取消置顶" : "置顶",systemImage:"pin") {
                 reader.send("pinDocument",payload:["kind":item.target.kind.rawValue,"path":item.target.path])

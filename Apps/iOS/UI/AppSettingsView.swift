@@ -5,6 +5,7 @@ struct AppSettingsView: View {
     @ObservedObject var reader:ReaderController
     @ObservedObject var journal:LearningJournal
     @ObservedObject var classroom:ClassroomWorkspace
+    @ObservedObject var homeLayout:HomeLayoutStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage("learningBar") private var bar=LearningBarPreference.visible
     @State private var github = false
@@ -19,7 +20,7 @@ struct AppSettingsView: View {
                 }
                 Section("课程同步") { Button("GitHub 登录与设置") { github = true } }
                 Section("个人数据同步") { Button("同步笔记、讲解、课堂与学习记录") { sync = true } }
-                Section("学习") {NavigationLink("复习与提醒"){PracticeSettingsView()}}
+                Section("学习") {NavigationLink("复习与提醒"){PracticeSettingsView()};NavigationLink("首页模块"){HomeLayoutSettingsView(layout:homeLayout)}}
                 Section {
                     Picker("术语自动标注",selection:Binding(get:{reader.state?.glossaryMode ?? "once"},set:{reader.send("glossaryMode",payload:["mode":$0])})) {
                         Text("每篇首次出现").tag("once")

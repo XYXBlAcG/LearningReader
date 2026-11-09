@@ -9,6 +9,7 @@ public struct AISelectionAction: Codable, Equatable, Identifiable, Sendable {
     public static let explainID = UUID(uuidString:"B5A87E9B-305D-4E48-9241-7B47B4D8EA01")!
     public static var explain: Self { .init(id:explainID,title:"讲一讲",prompt:AIPrompts.text) }
     public static var variation: Self { .init(title:"出一道变式",prompt:"结合提供的材料，为所选题目出一道条件完整、方法相关的变式；先只给题目，暂不展示答案。") }
+    public static var home: Self { .init(title:"问 AI",prompt:"回答用户的问题。若提供了章节上下文，结合上下文回答；不要假装读过未提供的材料。") }
 }
 
 public enum AISelectionError: LocalizedError {

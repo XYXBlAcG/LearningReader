@@ -79,23 +79,23 @@ final class AIWorkspace: ObservableObject {
         } catch { issue = error.localizedDescription }
     }
 
-    func conversation(for material: AIMaterial, action:AISelectionAction = .explain, includeDocument:Bool = true) throws -> AIConversation {
+    func conversation(for material: AIMaterial, action:AISelectionAction = .explain, includeDocument:Bool = true, autoSave:Bool = true) throws -> AIConversation {
         guard let profile = settings.profile(forImage: material.image != nil) else {
             throw material.image == nil ? AIError.configuration : AIError.imageUnsupported
         }
         let session=AIConversation(title:material.title,profile:profile,key:try key(for:profile),system:AIPrompts.system(settings:settings,image:material.image != nil,action:action),initial:try material.message(includeDocument:includeDocument),actionTitle:action.title,material:material,action:action)
-        track(session)
+        track(session,autoSave:autoSave)
         return session
     }
     func resume(_ record:StudyRecord,profile:AIProfile,versionID:UUID?=nil) throws -> AIConversation {
         let session=AIConversation(title:record.title,profile:profile,key:try key(for:profile),system:record.system,initial:record.initial,restored:record,selectedVersionID:versionID)
-        track(session)
+        track(session,autoSave:true)
         return session
     }
-    private func track(_ session:AIConversation) {
+    private func track(_ session:AIConversation,autoSave:Bool = true) {
         session.onUpdate={ [weak self] record in
             guard let self else {return}
-            self.study.receive(record,automatic:self.settings.autoSaveExplanations)
+            self.study.receive(record,automatic:self.settings.autoSaveExplanations && autoSave)
         }
         session.onUsage={ [weak self, weak session] value, version in
             guard let self, let session else {return}
