@@ -31,6 +31,7 @@ enum TeXFormulaRenderer {
             label.font = MTFontManager().font(withName: MathFont.latinModernFont.rawValue, size: size)
             let limit = CGFloat(request.maxWidth ?? 0)
             let fitted = label.sizeThatFits(CGSize(width: limit > 0 ? limit : .greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
+            print("TEX_FORMULA source=\(normalized(request.source)) error=\(String(describing: label.error)) size=\(fitted) font=\(String(describing: label.font))")
             guard fitted.width > 0, fitted.height > 0, label.error == nil else { return nil }
             label.frame = CGRect(origin: .zero, size: fitted)
             label.setNeedsLayout()
