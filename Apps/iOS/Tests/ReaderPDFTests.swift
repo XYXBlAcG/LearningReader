@@ -93,7 +93,6 @@ extension ReaderPDFTests {
         let font=try await renderer.web.readerJavaScript("await document.fonts.ready;return document.fonts.check('14pt \"Latin Modern Roman\"')",arguments:[:],world:.page)
         XCTAssertEqual(font as? Bool,true)
         let formulas=try await renderer.web.readerJavaScript("return {math:document.querySelectorAll('mjx-container').length,tex:document.querySelectorAll('img.tex-formula').length,native:window.ReaderPaperNative,sources:(window.ReaderPaperFormulaSources||[]).length}",world:.page) as? [String:Any]
-        print("TEX_DOM", formulas as Any)
         XCTAssertEqual(formulas?["tex"] as? Int,1)
         XCTAssertEqual(formulas?["math"] as? Int,0)
     }
