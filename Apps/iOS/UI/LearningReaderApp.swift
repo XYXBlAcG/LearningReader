@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import LearningCore
 import AICore
 import PracticeCore
@@ -53,33 +54,45 @@ struct LearningView: View {
     @State private var report=false
     @State private var reference:ReferenceStudy?
     @State private var tools = false
+    @State private var keyboardVisible=false
+    @Namespace private var barSelection
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body:some View {
-        readerDetail
-        .tint(Color(red:0.06,green:0.59,blue:0.46))
+        ZStack {
+            AppBackground()
+            readerDetail
+        }
+        .tint(AppTheme.accent)
         .modifier(AIHost(interaction:interaction))
         .onChange(of:currentLocation){_,_ in
             if let location=currentLocation {journal.record(location)}
         }
-
+        .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillShowNotification)){_ in keyboardVisible=true}
+        .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillHideNotification)){_ in keyboardVisible=false}
     }
     private var rootTabs:some View {
         GeometryReader { geometry in
-            VStack(spacing:0) {
-                HStack(spacing:0) {
-                    homeTab.frame(width:geometry.size.width)
-                    catalogTab.frame(width:geometry.size.width)
-                    studyTab.frame(width:geometry.size.width)
-                }
-                .frame(width:geometry.size.width,alignment:.leading)
-                .frame(maxHeight:.infinity)
-                .offset(x:-CGFloat(tabIndex)*geometry.size.width)
-                .animation(.easeInOut(duration:0.28),value:tab)
-                .clipped()
-                if !bar.hides(tab) { bottomBar }
+            HStack(spacing:0) {
+                homeTab.frame(width:geometry.size.width)
+                catalogTab.frame(width:geometry.size.width)
+                studyTab.frame(width:geometry.size.width)
+            }
+            .frame(width:geometry.size.width,alignment:.leading)
+            .frame(maxHeight:.infinity)
+            .offset(x:-CGFloat(tabIndex)*geometry.size.width)
+            .animation(.easeInOut(duration:0.28),value:tab)
+            .clipped()
+        }
+        .safeAreaInset(edge:.bottom,spacing:0) {
+            if !bar.hides(tab) && !keyboardVisible {
+                bottomBar
+                    .padding(.horizontal,24)
+                    .padding(.bottom,8)
+                    .transition(.move(edge:.bottom).combined(with:.opacity))
             }
         }
+        .animation(.snappy(duration:0.24),value:keyboardVisible)
     }
     private var tabIndex:Int { LearningTab.allCases.firstIndex(of:tab) ?? 0 }
     private var homeTab:some View {
@@ -108,21 +121,40 @@ struct LearningView: View {
             }
         }
     }
-    private var bottomBar:some View {
-        HStack(spacing:0) {
+    private var bottomBarContent:some View {
+        HStack(spacing:6) {
             ForEach(LearningTab.allCases) { page in
-                Button { withAnimation(.easeInOut(duration:0.28)) { tab=page } } label: {
-                    VStack(spacing:2) {
-                        Image(systemName:page.symbol).font(.system(size:18))
-                        Text(page.title).font(.caption2)
-                    }.frame(maxWidth:.infinity)
+                Button { withAnimation(.snappy(duration:0.28)) { tab=page } } label: {
+                    VStack(spacing:3) {
+                        Image(systemName:page.symbol).font(.system(size:18,weight:.semibold))
+                        Text(page.title).font(.caption2.weight(.medium))
+                    }
+                    .frame(maxWidth:.infinity)
+                    .padding(.vertical,8)
+                    .background {
+                        if tab == page {
+                            Capsule().fill(AppTheme.accent.opacity(0.14))
+                                .matchedGeometryEffect(id:"barSelection",in:barSelection)
+                        }
+                    }
+                    .contentShape(Capsule())
                 }
-                .foregroundStyle(tab == page ? Color.accentColor : Color.secondary)
+                .buttonStyle(.plain)
+                .foregroundStyle(tab == page ? AppTheme.accent : Color.secondary)
                 .accessibilityLabel(page.title)
             }
         }
-        .padding(.vertical,6)
-        .background(.bar)
+        .padding(6)
+        .frame(maxWidth:520)
+        .zhixuGlassBar()
+        .shadow(color:.black.opacity(0.12),radius:20,y:10)
+    }
+    @ViewBuilder private var bottomBar:some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing:8) {bottomBarContent}
+        } else {
+            bottomBarContent
+        }
     }
     @ToolbarContentBuilder private var navigationMenu:some ToolbarContent {
         ToolbarItem(placement:.topBarTrailing){Menu{
@@ -144,12 +176,15 @@ struct LearningView: View {
                 Button("课程仓库",systemImage:"books.vertical") { courses=true }
                 Button("本地讲解",systemImage:"tray.full") { localStudies=true }
                 Button("今日复习与错题集",systemImage:"star"){practiceLibrary=true}
-            }.navigationTitle("课程目录")
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.clear)
+            .navigationTitle("课程目录")
         }
     }
     @ViewBuilder private var readerMenu:some View {
         Section("页面"){ForEach(LearningTab.allCases){page in Button(page.title,systemImage:page.symbol){tab=page}}}
-        Button("加入章节回顾",systemImage:"calendar.badge.plus"){chapterSource=currentLocation}.disabled(currentLocation==nil)
+        Button("加入章节回顾",systemImage:"clock.badge.plus"){chapterSource=currentLocation}.disabled(currentLocation==nil)
         Button("搜索", systemImage: "magnifyingglass") { tab = .catalog }
         Button("前进", systemImage: "chevron.right") { reader.send("forward") }.disabled(reader.state?.canForward != true)
         Button("历史记录", systemImage: "clock") { history = true }
@@ -203,14 +238,6 @@ struct LearningView: View {
                     Menu { readerMenu } label: { Image(systemName: "ellipsis.circle") }.help("阅读与同步设置")
                 }
             }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack(spacing: 8) {
-                if model.syncing { ProgressView().controlSize(.small) }
-                Text(model.status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                Spacer(minLength: 0)
-                Button { model.sync() } label: { Image(systemName: "arrow.clockwise") }.disabled(model.syncing || model.selected == nil)
-            }.padding(.horizontal, 14).padding(.vertical, 7).background(.bar)
         }
         .inspector(isPresented:$tools) {
             ReaderToolsView(snapshot:model.snapshot,reader:reader,presented:$tools,onOpen:open)

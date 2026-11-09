@@ -70,6 +70,8 @@ struct AIConversationView: View {
                     } label: { Image(systemName: "ellipsis.circle") }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .dismissKeyboardToolbar()
             .modifier(AIPhotoHost(source: $media, onMaterial: onMaterial))
             .onDisappear { session.stop();library.flush(session.id) }
             .onChange(of:phase){ if phase != .active {library.flush(session.id)} }

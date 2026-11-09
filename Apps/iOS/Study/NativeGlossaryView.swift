@@ -100,7 +100,7 @@ struct NativeTermDetail:View {
                     Text("相关术语").font(.headline)
                     ForEach(catalog.terms.filter{term.related.contains($0.id)}){item in Button(item.term){onRelated(item)}.buttonStyle(.bordered)}
                 }
-                Button(saved ? "已加入复习":"加入知识点复习",systemImage:saved ? "checkmark.circle":"calendar.badge.plus") {
+                Button(saved ? "已加入复习":"加入知识点复习",systemImage:saved ? "checkmark.circle":"clock.badge.plus") {
                     practice.captureKnowledge(id:term.id,title:term.term,body:term.body,courseID:courseID)
                 }.buttonStyle(.borderedProminent).controlSize(.small).disabled(saved)
                 if let issue=practice.issue {Text(issue).foregroundStyle(.red)}

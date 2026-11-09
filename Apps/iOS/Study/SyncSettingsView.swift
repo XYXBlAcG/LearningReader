@@ -56,6 +56,7 @@ struct SyncSettingsView: View {
             .task { loadAccount() }
             .onChange(of: login) { value in if !value { loadAccount() } }
             .sheet(isPresented: $login) { ConnectionView(model: model) }
+            .dismissKeyboardToolbar()
         }
     }
 

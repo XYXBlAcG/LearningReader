@@ -19,7 +19,7 @@ enum HomeModule: String, CaseIterable, Codable, Identifiable {
         case .askAI: return "sparkles"
         case .continueLearning: return "book"
         case .review: return "star"
-        case .chapters: return "calendar.badge.clock"
+        case .chapters: return "clock.arrow.circlepath"
         case .dailyReading: return "clock"
         }
     }
@@ -29,7 +29,6 @@ struct HomeLayout: Codable {
     static let defaultOrder: [HomeModule] = [.classroom, .askAI, .continueLearning, .review, .chapters, .dailyReading]
     var order: [HomeModule] = defaultOrder
     var hidden: Set<HomeModule> = []
-    var showCalendar = true
 }
 
 @MainActor
@@ -58,11 +57,6 @@ final class HomeLayoutStore: ObservableObject {
         save()
     }
 
-    func setCalendarVisible(_ visible: Bool) {
-        layout.showCalendar = visible
-        save()
-    }
-
     func reset() {
         layout = HomeLayout()
         save()
@@ -85,9 +79,6 @@ struct HomeLayoutSettingsView: View {
 
     var body: some View {
         List {
-            Section {
-                Toggle("显示日期与周历", isOn: Binding(get: { layout.layout.showCalendar }, set: { layout.setCalendarVisible($0) }))
-            }
             Section("模块顺序与显示") {
                 ForEach(layout.layout.order) { module in
                     HStack {

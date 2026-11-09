@@ -21,6 +21,39 @@ final class LearningHomeTests:XCTestCase {
         XCTAssertEqual(events.map(\.source.path),["chapter.md","other.md"])
         XCTAssertEqual(events.first?.date,Date(timeIntervalSince1970:1500))
     }
+    func testCatalogVisibilityHidesExactDocumentWithoutHidingSiblings() {
+        var value = CatalogVisibility()
+        value.hiddenDocuments.insert("note:lessons/limits.md")
+        XCTAssertTrue(value.hides(path: "lessons/limits.md", kind: "note"))
+        XCTAssertFalse(value.hides(path: "lessons/derivative.md", kind: "note"))
+        XCTAssertFalse(value.hides(path: "lessons/limits.md", kind: "exercise"))
+    }
+
+    func testCatalogVisibilityHidesSectionPrefixAndFolderPrefix() {
+        var value = CatalogVisibility()
+        value.hiddenSections.insert("note:lessons")
+        XCTAssertTrue(value.hides(path: "lessons/limits.md", kind: "note"))
+        XCTAssertFalse(value.hides(path: "exercises/limits.md", kind: "exercise"))
+        value = CatalogVisibility()
+        value.hiddenPaths.insert("lessons/chapter-1")
+        XCTAssertTrue(value.hides(path: "lessons/chapter-1/limits.md", kind: "note"))
+        XCTAssertFalse(value.hides(path: "lessons/chapter-2/limits.md", kind: "note"))
+    }
+
+    func testCatalogVisibilityDecodesLegacyPayload() throws {
+        let data = Data(#"{"hiddenSections":["note:lessons"],"hiddenPaths":[]}"#.utf8)
+        let value = try JSONDecoder().decode(CatalogVisibility.self, from: data)
+        XCTAssertTrue(value.hiddenDocuments.isEmpty)
+        XCTAssertTrue(value.hides(path: "lessons/limits.md", kind: "note"))
+    }
+
+    func testHomeLayoutDecodesLegacyCalendarKey() throws {
+        let data = Data(#"{"order":["askAI","review"],"hidden":["review"],"showCalendar":false}"#.utf8)
+        let layout = try JSONDecoder().decode(HomeLayout.self, from: data)
+        XCTAssertEqual(layout.order, [.askAI, .review])
+        XCTAssertEqual(layout.hidden, Set([.review]))
+    }
+
     func testJournalRoundTripAndChapterReviewHasOneIdentity() throws {
         let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:url)}

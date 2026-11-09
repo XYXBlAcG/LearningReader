@@ -28,7 +28,7 @@ struct AppSettingsView: View {
                         Text("全部出现位置").tag("all")
                         Text("关闭自动标注").tag("off")
                     }.disabled(reader.state?.hasDocument != true)
-                } header:{Text("阅读辅助")} footer:{Text("每篇首次：只标出当前文章中每个术语第一次出现的位置。设置按当前课程保存；关闭标注后仍可查阅术语库。")}
+                } header:{Text("阅读辅助")}
                 Section("讲一讲") { Button("AI 服务与提示词") { ai = true } }
                 Section { Button("关于") { about = true } }
             }
@@ -38,6 +38,7 @@ struct AppSettingsView: View {
             .sheet(isPresented: $ai) { AISettingsView() }
             .sheet(isPresented: $sync) { SyncSettingsView(model: model, journal: journal, classroom: classroom) }
             .sheet(isPresented: $about) { AboutView() }
+            .dismissKeyboardToolbar()
         }
     }
 }

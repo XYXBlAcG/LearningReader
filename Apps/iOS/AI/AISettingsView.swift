@@ -58,6 +58,7 @@ struct AISettingsView: View {
             .alert("AI 设置", isPresented: Binding(get: { workspace.issue != nil }, set: { if !$0 { workspace.issue = nil } })) {
                 Button("知道了") { workspace.issue = nil }
             } message: { Text(workspace.issue ?? "") }
+            .dismissKeyboardToolbar()
         }
     }
 }

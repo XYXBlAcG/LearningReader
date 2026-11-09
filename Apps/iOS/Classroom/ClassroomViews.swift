@@ -83,9 +83,8 @@ Form{
                 if lesson.keywords.isEmpty { Text("尚未记录").foregroundStyle(.secondary) }
                 else { Text(lesson.keywords).lineLimit(6) }
                 Button("编辑速记",systemImage:"square.and.pencil"){notesText=lesson.keywords;notesEditor=true}
-                Text("关键词与标题自动保存").font(.caption).foregroundStyle(.secondary)
             }
-            Section("资料 · 勾选后发送给 AI") {
+            Section("资料") {
                 ForEach(lesson.attachments){item in
                     HStack {
                         Toggle("",isOn:Binding(get:{selected.contains(item.id)},set:{if $0 {selected.insert(item.id)}else{selected.remove(item.id)}})).labelsHidden()
@@ -102,17 +101,14 @@ Form{
                 Button("拍照收集",systemImage:"camera"){imageSource = .camera}
                 Button("从照片选择",systemImage:"photo"){imageSource = .library}
                 Button("导入课件／文件",systemImage:"doc.badge.plus"){importFiles=true}
-                Text("支持照片、PDF、UTF-8 文本。PPT 可收集查看，整理前需转成 PDF。单文件最多 50 MB。").font(.caption).foregroundStyle(.secondary)
             }
             Section("AI 整理") {
-                Text("每个 PDF 单独选择页面；选中的页面会转成图片发送，每份最多 20 页。").font(.caption).foregroundStyle(.secondary)
                 if workspace.running==lesson.id {ProgressView(workspace.status);Button("取消整理",role:.cancel){workspace.cancel()}}
                 else {
                     Button("生成整理草稿"){workspace.generate(lesson,selected:selected,ai:ai)}.disabled(workspace.running != nil || (lesson.keywords.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && selected.isEmpty))
                     Button("问 AI"){openChat()}.disabled(workspace.running != nil || (selected.isEmpty && courseContext == nil))
                 }
                 if !workspace.status.isEmpty {Text(workspace.status).font(.caption)}
-                Text("问 AI 会使用选中的资料和关联章节原文；可继续追问。").font(.caption).foregroundStyle(.secondary)
             }
             Section("整理草稿与个人笔记") {
                 ForEach((workspace.lessons.first{$0.id==lesson.id} ?? lesson).drafts.reversed()){item in Button{draft=item}label:{VStack(alignment:.leading){Text(item.confirmed ? "已确认笔记":"待确认草稿");Text(item.date.formatted()).font(.caption).foregroundStyle(.secondary)}}}
