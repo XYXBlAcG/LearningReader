@@ -66,6 +66,7 @@ final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
             }
             try Task.checkCancellation()
         }
+        print("TEX_DEBUG styleTex=\(style.tex) fallback=\(formulaFallbackCount)")
         let answersValue=try await web.readerJavaScript("return document.querySelector('.paper-answers') != null",world:.page)
         let hasAnswers=(answersValue as? Bool) ?? ((answersValue as? NSNumber)?.boolValue ?? false)
         let questions=try await renderSection(.questions,paper:paper,header:header,footer:footer,inset:style.inset,fontSize:style.fontSize,columns:1,label:"题目")

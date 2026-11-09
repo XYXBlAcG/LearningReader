@@ -33,7 +33,9 @@ enum TeXFormulaRenderer {
             let fitted = label.sizeThatFits(CGSize(width: limit > 0 ? limit : .greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
             guard fitted.width > 0, fitted.height > 0, label.error == nil else { return nil }
             label.frame = CGRect(origin: .zero, size: fitted)
+            label.setNeedsLayout()
             label.layoutIfNeeded()
+            label.layoutSubviews()
             let format = UIGraphicsImageRendererFormat.default()
             format.scale = 3
             format.opaque = true
