@@ -3,31 +3,17 @@ import UIKit
 
 enum AppTheme {
     static let accent = Color(red: 0.06, green: 0.59, blue: 0.46)
+    static let pageBackground = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+        ? UIColor(red: 0.055, green: 0.075, blue: 0.068, alpha: 1)
+        : UIColor(red: 0.90, green: 0.95, blue: 0.93, alpha: 1)
+    })
 }
 
 struct AppBackground: View {
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        ZStack {
-            Color(uiColor: .systemBackground)
-            LinearGradient(
-                colors: [
-                    AppTheme.accent.opacity(colorScheme == .dark ? 0.24 : 0.16),
-                    Color.clear,
-                    Color.clear
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            RadialGradient(
-                colors: [AppTheme.accent.opacity(colorScheme == .dark ? 0.12 : 0.07), Color.clear],
-                center: .topTrailing,
-                startRadius: 0,
-                endRadius: 520
-            )
-        }
-        .ignoresSafeArea()
+        AppTheme.pageBackground
+            .ignoresSafeArea()
     }
 }
 

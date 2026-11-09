@@ -69,6 +69,8 @@ struct AIProfileEditor: View {
     @State var profile: AIProfile
     @State private var key = ""
     @State private var status: String?
+    @State private var statusIsError = false
+    @State private var lastTestImage: Bool?
     @State private var testing = false
     @State private var task: Task<Void, Never>?
 
@@ -100,7 +102,19 @@ struct AIProfileEditor: View {
                 Button("测试图片输入") { test(image: true) }.disabled(testing || !profile.supportsImages)
                 if testing { Button("停止测试") { task?.cancel(); testing = false } }
                 Text("测试会发送一个小请求，按服务商规则计费。").font(.caption).foregroundStyle(.secondary)
-                if let status { Text(status).font(.callout).textSelection(.enabled) }
+                if let status {
+                    HStack(alignment:.top,spacing:10) {
+                        Text(status)
+                            .font(.callout)
+                            .foregroundStyle(statusIsError ? Color.red : Color.primary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                        if statusIsError, let lastTestImage {
+                            Button("重试"){test(image:lastTestImage)}
+                                .disabled(testing)
+                        }
+                    }
+                }
             }
         }
         .navigationTitle("AI 服务")
@@ -119,7 +133,7 @@ struct AIProfileEditor: View {
     }
 
     private func test(image: Bool) {
-        testing = true; status = nil
+        testing = true; status = nil; statusIsError = false; lastTestImage = image
         let configuration = profile, secret = key
         task = Task {
             do {
@@ -135,7 +149,8 @@ struct AIProfileEditor: View {
                 let request = AIRequest(profile: configuration, key: secret, system: "只简短回答用户问题。", messages: [.init(role: .user, text: image ? "请读图中的算式并给出结果。" : "请回复：连接成功。", image: picture)], sessionID: UUID().uuidString)
                 try await AIClient().generate(request) { text in await MainActor.run { status = text } }
                 status = (image ? "图片请求完成：\n" : "文字请求完成：\n") + (status ?? "")
-            } catch { if !Task.isCancelled { status = error.localizedDescription } }
+                statusIsError = false
+            } catch { if !Task.isCancelled { status = error.localizedDescription; statusIsError = true } }
             testing = false
         }
     }

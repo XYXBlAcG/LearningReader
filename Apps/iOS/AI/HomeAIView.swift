@@ -44,7 +44,22 @@ struct HomeAIView: View {
                                 }
                                 sendButton
                                 if let issue {
-                                    Text(issue).font(.callout).foregroundStyle(.red).textSelection(.enabled)
+                                    HStack(alignment:.top,spacing:10) {
+                                        Image(systemName:"exclamationmark.triangle.fill")
+                                            .font(.caption)
+                                            .foregroundStyle(.orange)
+                                            .padding(.top,2)
+                                        Text(issue)
+                                            .font(.callout)
+                                            .foregroundStyle(.secondary)
+                                            .textSelection(.enabled)
+                                            .frame(maxWidth:.infinity,alignment:.leading)
+                                        Button("重试"){start()}
+                                            .buttonStyle(.bordered)
+                                            .controlSize(.small)
+                                    }
+                                    .padding(12)
+                                    .background(Color.orange.opacity(0.08),in:RoundedRectangle(cornerRadius:16,style:.continuous))
                                     Button("AI 设置") { settings = true }
                                         .buttonStyle(.bordered)
                                 }

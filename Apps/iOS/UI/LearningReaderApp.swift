@@ -178,8 +178,10 @@ struct LearningView: View {
                 Button("今日复习与错题集",systemImage:"star"){practiceLibrary=true}
             }
             .scrollContentBackground(.hidden)
-            .background(Color.clear)
+            .background(AppTheme.pageBackground)
             .navigationTitle("课程目录")
+            .toolbarBackground(AppTheme.pageBackground,for:.navigationBar)
+            .toolbarBackground(.visible,for:.navigationBar)
         }
     }
     @ViewBuilder private var readerMenu:some View {

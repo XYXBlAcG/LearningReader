@@ -51,7 +51,15 @@ struct PersonalReportView: View {
                     Button("生成诊断包并分享") { generateLocal() }
                     Button("让知序 AI 生成报告") { generateAI() }.disabled(generating)
                     if generating { HStack { ProgressView().controlSize(.small); Text("正在生成报告…").font(.caption) } }
-                    if let aiIssue { Text(aiIssue).foregroundStyle(.red) }
+                    if let aiIssue {
+                        HStack(alignment:.top,spacing:10) {
+                            Text(aiIssue)
+                                .foregroundStyle(.red)
+                                .frame(maxWidth:.infinity,alignment:.leading)
+                            Button("重试"){generateAI()}
+                                .disabled(generating)
+                        }
+                    }
                 }
                 Section("保存") {
                     Button("导出 Markdown") { export(.markdown) }

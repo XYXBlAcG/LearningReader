@@ -13,14 +13,22 @@ struct AIInvocationView: View {
                 AIConversationView(session:conversation,onMaterial:onMaterial)
             } else {
                 NavigationStack {
-                    VStack(spacing:20) {
+                    VStack(alignment:.leading,spacing:20) {
                         if invocation.preparing { ProgressView("正在读取选区与文章") }
                         else if let issue=invocation.issue {
-                            Image(systemName:"exclamationmark.triangle").font(.largeTitle)
-                            Text(issue).textSelection(.enabled)
+                            Image(systemName:"exclamationmark.triangle").font(.largeTitle).foregroundStyle(.orange)
+                            HStack(alignment:.top,spacing:12) {
+                                Text(issue)
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth:.infinity,alignment:.leading)
+                                if invocation.material != nil {
+                                    Button("重试") { start() }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+                                }
+                            }
                             Button("复制诊断") { UIPasteboard.general.string=invocation.action.title+"\n"+issue }
                             Button("AI 设置") { settings=true }
-                            if invocation.material != nil { Button("重试") { start() }.buttonStyle(.borderedProminent) }
                         } else if let material=invocation.material {
                             Text(material.title).font(.headline).lineLimit(2)
                             Text(material.text).font(.callout).lineLimit(5).foregroundStyle(.secondary)
@@ -29,7 +37,10 @@ struct AIInvocationView: View {
                         }
                     }
                     .padding(24).frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .background(AppTheme.pageBackground)
                     .navigationTitle(invocation.action.title).navigationBarTitleDisplayMode(.inline)
+                    .toolbarBackground(AppTheme.pageBackground,for:.navigationBar)
+                    .toolbarBackground(.visible,for:.navigationBar)
                     .toolbar { ToolbarItem(placement:.cancellationAction) { Button("取消") { invocation.cancel();dismiss() } } }
                 }
             }

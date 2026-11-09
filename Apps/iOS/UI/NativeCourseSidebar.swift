@@ -28,9 +28,10 @@ struct NativeCourseSidebar:View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.clear)
+        .background(AppTheme.pageBackground)
         .navigationTitle("课程目录")
-        .toolbarBackground(.hidden,for:.navigationBar)
+        .toolbarBackground(AppTheme.pageBackground,for:.navigationBar)
+        .toolbarBackground(.visible,for:.navigationBar)
         .searchable(text:$query,prompt:"搜索课程正文")
         .toolbar{ToolbarItem(placement:.primaryAction){Button("管理显示内容",systemImage:"line.3.horizontal.decrease.circle"){managing=true}}}
         .sheet(isPresented:$managing){CatalogVisibilityView(snapshot:snapshot,courseID:courseID,store:visibility)}

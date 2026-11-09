@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import AICore
 
 struct AIHost: ViewModifier {
@@ -28,36 +29,32 @@ struct AIConversationView: View {
     @State private var question = ""
     @State private var media: AIImageSource?
     @State private var renderingIssue: String?
+
+    private var saved:Bool {library.records.contains(where:{$0.id==session.id})}
+
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                HStack {
-                    Text(session.title).lineLimit(1)
-                    Spacer()
-                    Text(session.profile.model).lineLimit(1)
-                }.font(.caption).foregroundStyle(.secondary).padding(.horizontal).padding(.vertical, 8)
+            VStack(spacing:0) {
+                header
                 StudyComparisonView(question:session.record.question,image:session.record.initial.image) {
                     MarkdownContentView(markdown:transcript,followsOutput:true,onIssue:{renderingIssue=$0})
                 }
-                HStack {
-                    Text(library.saving.contains(session.id) ? "正在保存到本地":library.records.contains(where:{$0.id==session.id}) ? "已保存到本地，后续追问自动更新":"未保存到本地").font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("保存"){library.save(session.record)}.disabled(!session.record.hasAnswer)
-                }.padding(.horizontal)
-                if let issue=library.issue { Text(issue).font(.caption).foregroundStyle(.secondary).textSelection(.enabled).padding(.horizontal) }
-                if session.running { HStack { ProgressView().controlSize(.small); Text(session.thinking ? "正在思考" : session.answer.isEmpty ? "正在等待回答" : session.thoughtCompleted ? "思考已完成 · 正在讲解" : "正在讲解").font(.caption); Spacer(); Button("停止") { session.stop() } }.padding(.horizontal).padding(.vertical, 8) }
-                if !session.running && session.thoughtCompleted {Text("思考已完成").font(.caption).foregroundStyle(.secondary)}
-                if let issue = session.issue { Text(issue).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).padding(.horizontal) }
-                if let renderingIssue { Text(renderingIssue).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).padding(.horizontal) }
-                HStack(alignment: .bottom) {
-                    TextField("继续追问", text: $question, axis: .vertical).lineLimit(1...4)
-                    Button { session.followUp(question); if session.running { question = "" } } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
-                        .disabled(session.running || session.answer.isEmpty || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .accessibilityLabel("发送追问")
-                }.padding()
+                .background(Color(uiColor:.systemBackground))
+                .clipShape(RoundedRectangle(cornerRadius:24,style:.continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius:24,style:.continuous)
+                        .strokeBorder(Color.primary.opacity(0.06),lineWidth:1)
+                }
+                .padding(.horizontal,12)
+                .padding(.top,4)
+                statusArea
+                composer
             }
+            .background(AppTheme.pageBackground)
             .navigationTitle(session.actionTitle)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(AppTheme.pageBackground,for:.navigationBar)
+            .toolbarBackground(.visible,for:.navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("完成") { session.stop(); dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
@@ -77,6 +74,113 @@ struct AIConversationView: View {
             .onChange(of:phase){ if phase != .active {library.flush(session.id)} }
         }
     }
+
+    private var header:some View {
+        HStack(spacing:8) {
+            Image(systemName:"sparkles").font(.caption).foregroundStyle(AppTheme.accent)
+            Text(session.title).font(.subheadline.weight(.medium)).lineLimit(1)
+            Spacer(minLength:0)
+            Text(session.profile.model).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .padding(.horizontal,16)
+        .padding(.vertical,8)
+    }
+
+    private var statusArea:some View {
+        VStack(alignment:.leading,spacing:8) {
+            saveRow
+            if let issue=library.issue {
+                messageRow(issue,icon:"internaldrive",tint:.orange,retry:session.record.hasAnswer ? {library.save(session.record)} : nil)
+            }
+            if session.running { runningRow }
+            if !session.running && session.thoughtCompleted {
+                HStack(spacing:6) {
+                    Image(systemName:"checkmark.circle.fill").font(.caption).foregroundStyle(AppTheme.accent)
+                    Text("思考已完成").font(.caption).foregroundStyle(.secondary)
+                    Spacer(minLength:0)
+                }
+            }
+            if let issue=session.issue {
+                messageRow(issue,icon:"exclamationmark.triangle.fill",tint:.orange,retry:{session.retry()})
+            }
+            if let renderingIssue {
+                messageRow(renderingIssue,icon:"exclamationmark.triangle",tint:.orange)
+            }
+        }
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .padding(.horizontal,16)
+        .padding(.vertical,10)
+    }
+
+    private var saveRow:some View {
+        HStack(spacing:8) {
+            Image(systemName:saved ? "checkmark.circle.fill" : "internaldrive")
+                .font(.caption)
+                .foregroundStyle(saved ? AppTheme.accent : Color.secondary)
+            Text(library.saving.contains(session.id) ? "正在保存到本地" : saved ? "已保存到本地，后续追问自动更新" : "未保存到本地")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer(minLength:0)
+            Button("保存"){library.save(session.record)}
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(!session.record.hasAnswer)
+        }
+    }
+
+    private var runningRow:some View {
+        HStack(spacing:8) {
+            ProgressView().controlSize(.small)
+            Text(session.thinking ? "正在思考" : session.answer.isEmpty ? "正在等待回答" : session.thoughtCompleted ? "思考已完成 · 正在讲解" : "正在讲解")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer(minLength:0)
+            Button("停止"){session.stop()}
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+        }
+    }
+
+    private func messageRow(_ text:String,icon:String,tint:Color,retry:(()->Void)?=nil)->some View {
+        HStack(alignment:.top,spacing:10) {
+            Image(systemName:icon)
+                .font(.caption)
+                .foregroundStyle(tint)
+                .padding(.top,2)
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .frame(maxWidth:.infinity,alignment:.leading)
+            if let retry {
+                Button("重试",action:retry)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
+        }
+        .padding(12)
+        .background(tint.opacity(0.08),in:RoundedRectangle(cornerRadius:16,style:.continuous))
+    }
+
+    private var composer:some View {
+        HStack(alignment:.bottom,spacing:10) {
+            TextField("继续追问",text:$question,axis:.vertical)
+                .lineLimit(1...4)
+                .padding(.horizontal,14)
+                .padding(.vertical,10)
+                .background(Color.primary.opacity(0.05),in:RoundedRectangle(cornerRadius:20,style:.continuous))
+            Button { session.followUp(question); if session.running { question = "" } } label: {
+                Image(systemName:"arrow.up.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(AppTheme.accent)
+            }
+            .disabled(session.running || session.answer.isEmpty || question.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+            .accessibilityLabel("发送追问")
+        }
+        .padding(.horizontal,16)
+        .padding(.vertical,10)
+    }
+
     private var transcript: String {
         session.transcript
     }

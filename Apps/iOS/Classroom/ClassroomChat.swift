@@ -121,7 +121,18 @@ struct ClassroomChatView: View {
                     }.padding(.horizontal).padding(.vertical, 8)
                 }
                 if let issue = session.issue {
-                    Text(issue).font(.caption).foregroundStyle(.secondary).padding(.horizontal)
+                    HStack(alignment:.top,spacing:10) {
+                        Text(issue)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                        Button("重试"){session.retry()}
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(session.running)
+                    }
+                    .padding(.horizontal)
                 }
                 HStack(alignment: .bottom) {
                     TextField("问这一堂课的 AI", text: $question, axis: .vertical).lineLimit(1...4)
