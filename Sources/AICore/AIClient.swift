@@ -17,6 +17,8 @@ public final class AIClient: Sendable {
         let (bytes, response) = try await session.bytes(for: request.urlRequest())
         guard let http = response as? HTTPURLResponse else { throw AIError.invalidStream }
         guard (200..<300).contains(http.statusCode) else {
+            let contentType = http.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
+            guard contentType.contains("application/json") else { throw AIError.service(http.statusCode) }
             var data = Data()
             for try await byte in bytes {
                 data.append(byte)
