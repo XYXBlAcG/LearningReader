@@ -16,7 +16,6 @@ struct QuestionActions:View {
         VStack(spacing:4) {
             HStack(spacing:32) {
                 Button {if record?.favorite==true {save(favorite:false)} else if ask {review=defaultReview;choosing=true}else{review=defaultReview;save(favorite:true)}} label:{Image(systemName:record?.favorite==true ? "star.fill":"star")}.tint(record?.favorite==true ? .orange:.accentColor).accessibilityLabel("收藏题目")
-                Button {practice.editQuestion(question){$0.mistake.toggle();if $0.mistake {$0.scheduled=true}};report("错题集已更新")} label:{Image(systemName:record?.mistake==true ? "exclamationmark.circle.fill":"exclamationmark.circle")}.accessibilityLabel("错题集")
                 Button {practice.editQuestion(question){_ in};if practice.issue==nil {editing=true}} label:{Image(systemName:record?.notes.isEmpty==false ? "note.text":"square.and.pencil")}.accessibilityLabel("题目笔记")
             }.buttonStyle(.borderless).font(.title3).padding(8)
             if !feedback.isEmpty {Text(feedback).font(.caption).foregroundStyle(.secondary)}

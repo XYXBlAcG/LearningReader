@@ -1,5 +1,5 @@
 {
-  "originHash" : "0f83c7fdccb97ba5df34751baf87e4e4d98c5033ca957fc91b91bb31be400c2f",
+  "originHash" : "18f8476b2873d750a2d7238ef546fb5a9918bf228553f43a0a3fcb95da0d5b34",
   "pins" : [
     {
       "identity" : "swift-fsrs",
@@ -7,6 +7,15 @@
       "location" : "https://github.com/open-spaced-repetition/swift-fsrs.git",
       "state" : {
         "revision" : "4fbaf20184d62f82a9f44f343337c61a2c5483e9"
+      }
+    },
+    {
+      "identity" : "swiftmath",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/mgriebling/SwiftMath.git",
+      "state" : {
+        "revision" : "fa8244ed032f4a1ade4cb0571bf87d2f1a9fd2d7",
+        "version" : "1.7.3"
       }
     },
     {

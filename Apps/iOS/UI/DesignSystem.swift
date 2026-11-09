@@ -18,18 +18,13 @@ struct AppBackground: View {
 }
 
 extension View {
-    @ViewBuilder
     func zhixuCard(radius: CGFloat = 28) -> some View {
-        if #available(iOS 26.0, *) {
-            glassEffect(.regular, in: .rect(cornerRadius: radius))
-        } else {
-            background(.regularMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
-                }
-                .shadow(color: .black.opacity(0.06), radius: 18, y: 8)
-        }
+        background(.regularMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
+            }
+            .shadow(color: .black.opacity(0.05), radius: 14, y: 6)
     }
 
     @ViewBuilder

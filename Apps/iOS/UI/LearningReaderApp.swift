@@ -34,7 +34,6 @@ struct LearningView: View {
     @State private var reviewID:UUID?
     @State private var chapterSource:LearningLocation?
     @AppStorage("learningBar") private var bar=LearningBarPreference.visible
-    @StateObject private var update=UpdateStatus()
     @StateObject private var interaction = AIInteraction()
     @EnvironmentObject private var ai: AIWorkspace
     @Environment(\.scenePhase) private var scenePhase
@@ -58,11 +57,13 @@ struct LearningView: View {
     @Namespace private var barSelection
     @Environment(\.horizontalSizeClass) private var sizeClass
 
+    private var pageBackground:Color {tab == .study ? Color(uiColor:.systemBackground) : AppTheme.pageBackground}
     var body:some View {
         ZStack {
-            AppBackground()
+            pageBackground.ignoresSafeArea()
             readerDetail
         }
+        .animation(.easeInOut(duration:0.25),value:tab)
         .tint(AppTheme.accent)
         .modifier(AIHost(interaction:interaction))
         .onChange(of:currentLocation){_,_ in
@@ -88,7 +89,14 @@ struct LearningView: View {
             if !bar.hides(tab) && !keyboardVisible {
                 bottomBar
                     .padding(.horizontal,24)
+                    .padding(.top,8)
                     .padding(.bottom,8)
+                    .frame(maxWidth:.infinity)
+                    .background {
+                        (tab == .study ? Color(uiColor:.systemBackground) : AppTheme.pageBackground)
+                            .ignoresSafeArea(edges:.bottom)
+                            .allowsHitTesting(false)
+                    }
                     .transition(.move(edge:.bottom).combined(with:.opacity))
             }
         }
@@ -99,7 +107,10 @@ struct LearningView: View {
         NavigationStack{LearningHomeView(model:model,reader:reader,journal:journal,layout:homeLayout,onContinue:{reviewID=nil;tab = .study},onReview:startReview,onOpen:openLocation,onSettings:{settings=true},onCourses:{tab = .catalog},onClassroom:{classrooms=true}).toolbar{navigationMenu}}
     }
     private var catalogTab:some View {
-        NavigationStack{courseSidebar.toolbar{navigationMenu}}
+        NavigationStack{courseSidebar.toolbar{
+            ToolbarItem(placement:.topBarLeading){syncButton}
+            navigationMenu
+        }}
     }
     private var studyTab:some View {
         NavigationStack{
@@ -120,6 +131,14 @@ struct LearningView: View {
                     })
             }
         }
+    }
+    private var syncButton:some View {
+        Button {model.sync()} label:{
+            if model.syncing {ProgressView().controlSize(.small)}
+            else {Image(systemName:"arrow.clockwise")}
+        }
+        .disabled(model.syncing || model.selected == nil)
+        .accessibilityLabel("从 GitHub 同步课程")
     }
     private var bottomBarContent:some View {
         HStack(spacing:6) {
@@ -180,13 +199,11 @@ struct LearningView: View {
             .scrollContentBackground(.hidden)
             .background(AppTheme.pageBackground)
             .navigationTitle("课程目录")
-            .toolbarBackground(AppTheme.pageBackground,for:.navigationBar)
-            .toolbarBackground(.visible,for:.navigationBar)
         }
     }
     @ViewBuilder private var readerMenu:some View {
         Section("页面"){ForEach(LearningTab.allCases){page in Button(page.title,systemImage:page.symbol){tab=page}}}
-        Button("加入章节回顾",systemImage:"clock.badge.plus"){chapterSource=currentLocation}.disabled(currentLocation==nil)
+        Button("加入章节回顾",systemImage:"calendar.badge.plus"){chapterSource=currentLocation}.disabled(currentLocation==nil)
         Button("搜索", systemImage: "magnifyingglass") { tab = .catalog }
         Button("前进", systemImage: "chevron.right") { reader.send("forward") }.disabled(reader.state?.canForward != true)
         Button("历史记录", systemImage: "clock") { history = true }
@@ -232,6 +249,7 @@ struct LearningView: View {
                     Button { reader.send("back") } label: { Image(systemName:"arrow.uturn.backward") }
                         .disabled(reader.state?.canBack != true).accessibilityLabel("返回原文")
                 }
+                ToolbarItem(placement:.topBarTrailing) {syncButton}
                 ToolbarItem(placement:.topBarTrailing) {
                     Button { tools.toggle() } label: { Image(systemName:"sidebar.right") }
                         .accessibilityLabel("本页目录与知识关联")
@@ -274,7 +292,6 @@ struct LearningView: View {
             .alert("知序", isPresented: Binding(get: { model.issue != nil }, set: { if !$0 { model.issue = nil } })) {
                 Button("知道了") { model.issue = nil }
             } message: { Text(model.issue ?? "") }
-            .alert("软件更新",isPresented:Binding(get:{update.url != nil},set:{if !$0 {update.url=nil}})){if let url=update.url {Link("下载新版本",destination:url)};Button("稍后",role:.cancel){update.url=nil}}message:{Text(update.message)}
             .task {
                 ai.practice.onOpenQuestion=startReview
                 ai.study.onOpenSource={source in
@@ -305,7 +322,6 @@ struct LearningView: View {
                         glossaryPresentation=GlossaryPresentation(catalog:try JSONDecoder().decode(CourseGlossaryCatalog.self,from:data),courseID:model.selected?.id ?? "",selected:ids)
                     }catch{model.issue=error.localizedDescription}
                 }
-                reader.annotationData={ai.study.annotations(courseID:model.selected?.id ?? "")+ai.annotations.marks(courseID:model.selected?.id ?? "")}
                 reader.onAnnotationStatus={ids in let next=Set(ids);if ai.annotations.unresolved != next {ai.annotations.unresolved=next}}
                 reader.onAnnotation={ids in if ids.count>1 {markChoices=ids;chooseMark=true}else if let id=ids.first {openMark(id)}}
                 reader.onMark={load,note in
@@ -322,8 +338,9 @@ struct LearningView: View {
                 }
                 reader.onSelection = { interaction.begin($0, workspace: ai) }
                 reader.selectionActions=ai.settings.actions
+                reader.annotationData={ai.study.annotations(courseID:model.selected?.id ?? "")+ai.annotations.marks(courseID:model.selected?.id ?? "")}
                 await model.start()
-                await update.check(automatic:true)
+                reader.refreshAnnotations()
             }
             .onReceive(ai.annotations.$items){_ in Task{@MainActor in reader.refreshAnnotations()}}
             .onReceive(ai.study.$records){_ in Task{@MainActor in reader.refreshAnnotations()}}
@@ -331,7 +348,7 @@ struct LearningView: View {
             .onReceive(NotificationCenter.default.publisher(for:UIApplication.significantTimeChangeNotification)){_ in ai.practice.refresh()}
             .onReceive(ai.$settings) { reader.selectionActions=$0.actions }
             .onChange(of: model.library.selectedID) { _ in reader.state = nil }
-            .onChange(of: scenePhase) { value in if value == .active { ai.practice.refresh();model.sync(automatic: true);Task{await update.check(automatic:true)} } else {ai.study.flush()} }
+            .onChange(of: scenePhase) { value in if value == .active { ai.practice.refresh();model.sync(automatic: true) } else {ai.study.flush()} }
     }
     private var currentLocation:LearningLocation? {
         guard let course=model.selected,let state=reader.state,state.hasDocument,let kind=state.documentKind,kind=="note" || kind=="exercise" else{return nil}

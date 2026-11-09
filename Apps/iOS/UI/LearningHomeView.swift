@@ -45,8 +45,6 @@ struct LearningHomeView:View {
         .scrollDismissesKeyboard(.interactively)
         .background(AppTheme.pageBackground)
         .navigationTitle("今天")
-        .toolbarBackground(AppTheme.pageBackground,for:.navigationBar)
-        .toolbarBackground(.visible,for:.navigationBar)
         .toolbar{ToolbarItem(placement:.primaryAction){Button("设置",systemImage:"gearshape",action:onSettings)}}
         .onChange(of:scenePhase){_,phase in if phase == .active {now=Date()}}
         .onReceive(NotificationCenter.default.publisher(for:UIApplication.significantTimeChangeNotification)){_ in now=Date()}

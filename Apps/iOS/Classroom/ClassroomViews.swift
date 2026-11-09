@@ -14,7 +14,7 @@ struct ClassroomLibraryView:View {
         NavigationStack{List{
             if let issue=workspace.issue {Text(issue).foregroundStyle(.red)}
             ForEach(workspace.lessons.sorted{$0.date>$1.date}){lesson in Button{selection=lesson}label:{VStack(alignment:.leading){Text(lesson.title);Text(lesson.date.formatted()+" · \(lesson.attachments.count) 份资料").font(.caption).foregroundStyle(.secondary);if !lesson.drafts.isEmpty {Text(lesson.drafts.last?.confirmed==true ? "笔记已确认":"草稿待确认").font(.caption).foregroundStyle(.secondary)}}}.swipeActions{Button("删除",role:.destructive){workspace.delete(lesson.id)}}}
-        }.navigationTitle("课堂记录").toolbar{ToolbarItem(placement:.cancellationAction){Button("完成"){dismiss()}};ToolbarItem(placement:.primaryAction){Button("新课堂",systemImage:"plus"){let lesson=ClassroomLesson(title:"课堂 "+Date().formatted(date:.abbreviated,time:.omitted),source:source);if workspace.save(lesson){selection=lesson}}}}
+        }.navigationTitle("课堂记录").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}};ToolbarItem(placement:.cancellationAction){Button("添加",systemImage:"plus"){let lesson=ClassroomLesson(title:"课堂 "+Date().formatted(date:.abbreviated,time:.omitted),source:source);if workspace.save(lesson){selection=lesson}}}}
         .sheet(item:$selection){ClassroomEditor(initial:$0,workspace:workspace,model:model)}}
     }
 }
