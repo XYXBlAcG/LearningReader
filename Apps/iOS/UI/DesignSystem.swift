@@ -49,10 +49,15 @@ extension View {
     @ViewBuilder
     func zhixuGlassBar() -> some View {
         if #available(iOS 26.0, *) {
-            glassEffect(.regular.interactive(), in: .capsule)
+            glassEffect(.regular.tint(AppTheme.accent.opacity(0.10)).interactive(), in: .capsule)
         } else {
-            background(.ultraThinMaterial, in: Capsule())
-                .overlay { Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1) }
+            background {
+                ZStack {
+                    Capsule().fill(.ultraThinMaterial)
+                    Capsule().fill(AppTheme.accent.opacity(0.10))
+                }
+            }
+            .overlay { Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1) }
         }
     }
 }

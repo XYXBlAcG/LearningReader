@@ -47,6 +47,17 @@ final class LearningHomeTests:XCTestCase {
         XCTAssertTrue(value.hides(path: "lessons/limits.md", kind: "note"))
     }
 
+    func testCatalogVisibilityFiltersNoteDocumentsAndFolders() throws {
+        let data = Data(#"{"notes":[{"path":"数学笔记/概率论/a.md","label":"A"},{"path":"数学笔记/微积分/b.md","label":"B"}],"exercises":[]}"#.utf8)
+        let tree = try CourseNavigationIndex(data: data).tree(kind: .note, sectionRoot: "数学笔记")
+        var value = CatalogVisibility()
+        value.hiddenDocuments.insert("note:数学笔记/概率论/a.md")
+        XCTAssertEqual(documentPaths(value.filter(tree, kind: .note)), ["数学笔记/微积分/b.md"])
+        value = CatalogVisibility()
+        value.hiddenPaths.insert("数学笔记/概率论")
+        XCTAssertEqual(documentPaths(value.filter(tree, kind: .note)), ["数学笔记/微积分/b.md"])
+    }
+
     func testHomeLayoutDecodesLegacyCalendarKey() throws {
         let data = Data(#"{"order":["askAI","review"],"hidden":["review"],"showCalendar":false}"#.utf8)
         let layout = try JSONDecoder().decode(HomeLayout.self, from: data)
@@ -67,6 +78,12 @@ final class LearningHomeTests:XCTestCase {
         try store.complete(store.archive.chapters[0].id,at:Date(timeIntervalSince1970:400))
         XCTAssertTrue(store.archive.chapters.isEmpty)
         XCTAssertEqual(try LearningJournalStore(url:url).archive.events.count,1)
+    }
+
+    private func documentPaths(_ nodes: [CourseNavigationNode]) -> [String] {
+        nodes.flatMap { node in
+            (node.item.map { [$0.target.path] } ?? []) + documentPaths(node.children ?? [])
+        }
     }
 }
 

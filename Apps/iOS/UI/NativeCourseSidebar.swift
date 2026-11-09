@@ -30,6 +30,7 @@ struct NativeCourseSidebar:View {
         .scrollContentBackground(.hidden)
         .background(Color.clear)
         .navigationTitle("课程目录")
+        .toolbarBackground(.hidden,for:.navigationBar)
         .searchable(text:$query,prompt:"搜索课程正文")
         .toolbar{ToolbarItem(placement:.primaryAction){Button("管理显示内容",systemImage:"line.3.horizontal.decrease.circle"){managing=true}}}
         .sheet(isPresented:$managing){CatalogVisibilityView(snapshot:snapshot,courseID:courseID,store:visibility)}
@@ -60,10 +61,10 @@ struct NativeCourseSidebar:View {
             ForEach(snapshot.course.manifest.sections.indices,id:\.self) {position in
                 let section=snapshot.course.manifest.sections[position]
                 if !hidden.hides(path:section.path,kind:section.kind.rawValue) {
-                    let nodes=filtered(index.tree(kind:section.kind,sectionRoot:section.path),hidden:hidden,kind:section.kind.rawValue)
+                    let nodes=hidden.filter(index.tree(kind:section.kind,sectionRoot:section.path),kind:section.kind)
                     if !nodes.isEmpty {
                         Section(section.title) {
-                            CourseDirectoryRows(nodes:nodes,expansion:$expansion,reader:reader,visibility:visibility,courseID:courseID,onOpen:onOpen)
+                            CourseDirectoryRows(nodes:nodes,expansion:$expansion,reader:reader,visibility:visibility,courseID:courseID,sectionKind:section.kind,sectionRoot:section.path,onOpen:onOpen)
                         }
                     }
                 }
@@ -85,17 +86,6 @@ struct NativeCourseSidebar:View {
             }
         }
     }
-    private func filtered(_ nodes:[CourseNavigationNode],hidden:CatalogVisibility,kind:String)->[CourseNavigationNode] {
-        nodes.compactMap { node in
-            if hidden.hides(path:node.path,kind:node.item?.target.kind.rawValue ?? kind) {return nil}
-            if let children=node.children {
-                let kept=filtered(children,hidden:hidden,kind:kind)
-                if kept.isEmpty && node.item == nil {return nil}
-                return CourseNavigationNode(id:node.id,label:node.label,path:node.path,item:node.item,children:kept)
-            }
-            return node
-        }
-    }
     private func revealCurrent() {
         guard let index,let target=currentTarget else {return}
         for section in snapshot.course.manifest.sections {
@@ -110,10 +100,12 @@ struct CourseDirectoryRows:View {
     @ObservedObject var reader:ReaderController
     @ObservedObject var visibility:CatalogVisibilityStore
     let courseID:String
+    let sectionKind:DocumentKind
+    let sectionRoot:String
     let onOpen:(ReaderDocumentTarget)->Void
     var body:some View {
         ForEach(expansion.rows(nodes)) { row in
-            CourseDirectoryEntry(node:row.node,expanded:expansion.expandedIDs.contains(row.id),reader:reader,visibility:visibility,courseID:courseID,onToggle:{expansion.toggle(row.id)},onOpen:onOpen)
+            CourseDirectoryEntry(node:row.node,expanded:expansion.expandedIDs.contains(row.id),reader:reader,visibility:visibility,courseID:courseID,sectionKind:sectionKind,sectionRoot:sectionRoot,onToggle:{expansion.toggle(row.id)},onOpen:onOpen)
                 .padding(.leading,CGFloat(row.depth)*16)
         }
     }
@@ -125,8 +117,11 @@ struct CourseDirectoryEntry:View {
     @ObservedObject var reader:ReaderController
     @ObservedObject var visibility:CatalogVisibilityStore
     let courseID:String
+    let sectionKind:DocumentKind
+    let sectionRoot:String
     let onToggle:()->Void
     let onOpen:(ReaderDocumentTarget)->Void
+    private var isSectionRoot:Bool {!sectionRoot.isEmpty && sectionRoot != "." && node.path == sectionRoot}
     var body:some View {
         if let item=node.item {
             CourseDocumentRow(item:item,reader:reader,visibility:visibility,courseID:courseID,onOpen:onOpen)
@@ -139,8 +134,9 @@ struct CourseDirectoryEntry:View {
             }
             .accessibilityValue(expanded ? "已展开":"已收起")
             .contextMenu {
-                Button("不显示此文件夹",systemImage:"eye.slash") {
-                    visibility.setPath(node.path,hidden:true,courseID:courseID)
+                Button(isSectionRoot ? "不显示此章节":"不显示此文件夹",systemImage:"eye.slash") {
+                    if isSectionRoot {visibility.setSection(kind:sectionKind,path:sectionRoot,hidden:true,courseID:courseID)}
+                    else {visibility.setPath(node.path,hidden:true,courseID:courseID)}
                 }
             }
         }

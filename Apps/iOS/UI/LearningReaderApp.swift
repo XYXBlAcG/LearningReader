@@ -147,7 +147,7 @@ struct LearningView: View {
         .padding(6)
         .frame(maxWidth:520)
         .zhixuGlassBar()
-        .shadow(color:.black.opacity(0.12),radius:20,y:10)
+        .shadow(color:.black.opacity(0.08),radius:18,y:8)
     }
     @ViewBuilder private var bottomBar:some View {
         if #available(iOS 26.0, *) {

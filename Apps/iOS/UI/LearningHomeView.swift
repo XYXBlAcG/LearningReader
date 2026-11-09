@@ -45,6 +45,7 @@ struct LearningHomeView:View {
         .scrollDismissesKeyboard(.interactively)
         .background(Color.clear)
         .navigationTitle("今天")
+        .toolbarBackground(.hidden,for:.navigationBar)
         .toolbar{ToolbarItem(placement:.primaryAction){Button("设置",systemImage:"gearshape",action:onSettings)}}
         .onChange(of:scenePhase){_,phase in if phase == .active {now=Date()}}
         .onReceive(NotificationCenter.default.publisher(for:UIApplication.significantTimeChangeNotification)){_ in now=Date()}
@@ -73,6 +74,11 @@ struct LearningHomeView:View {
                     .background(AppTheme.accent.opacity(0.12),in:Circle())
                 Text(module.title).font(.headline)
                 Spacer(minLength:0)
+                if module == .askAI || module == .classroom {
+                    Image(systemName:module == .askAI ? "arrow.up.right.circle.fill" : "plus.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(AppTheme.accent)
+                }
             }
             moduleContent(module)
         }
@@ -82,10 +88,8 @@ struct LearningHomeView:View {
     }
     @ViewBuilder private func moduleContent(_ module:HomeModule)->some View {
         switch module {
-        case .classroom:
-            promptRow("新建课堂记录",symbol:"plus.circle.fill")
-        case .askAI:
-            promptRow("输入问题",symbol:"arrow.up.right.circle.fill")
+        case .classroom, .askAI:
+            EmptyView()
         case .continueLearning:
             continueContent
         case .review:
@@ -151,16 +155,6 @@ struct LearningHomeView:View {
         .frame(maxWidth:.infinity)
         .padding(.vertical,10)
         .background(Color.primary.opacity(0.04),in:RoundedRectangle(cornerRadius:16,style:.continuous))
-    }
-    private func promptRow(_ title:String,symbol:String)->some View {
-        HStack(spacing:12) {
-            Text(title).foregroundStyle(.secondary)
-            Spacer(minLength:0)
-            Image(systemName:symbol).font(.title2).foregroundStyle(AppTheme.accent)
-        }
-        .padding(14)
-        .background(Color.primary.opacity(0.04),in:RoundedRectangle(cornerRadius:20,style:.continuous))
-        .contentShape(RoundedRectangle(cornerRadius:20,style:.continuous))
     }
     private func actionRow(_ title:String,subtitle:String?=nil,symbol:String,action:@escaping()->Void)->some View {
         Button(action:action) {
