@@ -73,6 +73,22 @@ public final class AIConversation:ObservableObject,Identifiable {
             }
         }
     }
+    public func generateStudyItems() async throws -> String {
+        guard !running else { throw AIError.generation("请等待当前回答完成。") }
+        let currentAnswer=current?.answer ?? ""
+        guard !currentAnswer.isEmpty else { throw AIError.generation("当前还没有可整理的讲解。") }
+        let instruction="请根据上面的对话生成复习题目和概念闪卡。只输出约定的 JSON。"
+        var messages=[record.initial]+(current?.input ?? [])
+        messages.append(.init(role:.assistant,text:currentAnswer))
+        messages.append(.init(role:.user,text:instruction))
+        try AIInputBudget.validate(messages)
+        let request=AIRequest(profile:profile,key:key,system:record.system+"\n\n"+AIPrompts.studyItems,messages:messages,sessionID:id.uuidString)
+        let buffer=StudyItemBuffer()
+        _ = try await client.generate(request) { text in await buffer.update(text) }
+        let output=await buffer.value()
+        guard !output.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw AIError.empty }
+        return output
+    }
     public func followUp(_ text:String) {
         let value=text.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !running,!value.isEmpty,!answer.isEmpty else { return }
@@ -84,4 +100,11 @@ public final class AIConversation:ObservableObject,Identifiable {
     }
     private func publish() { record.updatedAt=Date();onUpdate?(record) }
     deinit { task?.cancel() }
+}
+
+
+private actor StudyItemBuffer {
+    private var text = ""
+    func update(_ value: String) { text = value }
+    func value() -> String { text }
 }

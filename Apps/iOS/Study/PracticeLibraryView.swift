@@ -12,6 +12,7 @@ struct PracticeLibraryView:View {
     @State private var search = ""
     @State private var course = ""
     @State private var kind = ""
+    init(courseTitles:[String:String]=[:],initialFilter:Int=0){self.courseTitles=courseTitles;_filter=State(initialValue:initialFilter)}
     private var visible:[PracticeItem] {
         practice.items
             .filter { item in
@@ -61,6 +62,7 @@ struct PracticeDetailView:View {
     private let queue: [UUID]?
     @State private var currentID:UUID
     @EnvironmentObject private var practice:PracticeWorkspace
+    @EnvironmentObject private var toast:ToastCenter
     @State private var reveal=false
     @State private var lastReviewed:UUID?
     @State private var finished=false
@@ -100,12 +102,13 @@ struct PracticeDetailView:View {
                 }
                 if let issue=practice.issue {Text(issue).foregroundStyle(.red)}
             }.navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
+            .toastOverlay()
             .toolbar {ToolbarItem(placement:.primaryAction){Menu {
                 Button("题目笔记",systemImage:"square.and.pencil"){notes=true}
                 Button("补充或修改参考答案", systemImage: "text.book.closed") { editingAnswer = true }
                 NavigationLink("历史作答") { ReviewHistoryView(item: item) }
                 if reveal {Button("隐藏答案"){practice.reveal(false);if practice.issue == nil {reveal=false}}}
-                Toggle("收藏",isOn:Binding(get:{item.favorite},set:{value in practice.update(item){$0.favorite=value}}))
+                Toggle("收藏",isOn:Binding(get:{item.favorite},set:{value in practice.update(item){$0.favorite=value};if practice.issue==nil {toast.show(value ? "已收藏":"已取消收藏",icon:value ? "star.fill":"star")}}))
                 Toggle("错题",isOn:Binding(get:{item.mistake},set:{value in practice.update(item){$0.mistake=value}}))
                 Toggle("安排复习",isOn:Binding(get:{item.scheduled},set:{value in practice.update(item){$0.scheduled=value}}))
                 Button("撤销上次评分"){

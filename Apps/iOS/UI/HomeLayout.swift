@@ -26,7 +26,7 @@ enum HomeModule: String, CaseIterable, Codable, Identifiable {
 }
 
 struct HomeLayout: Codable {
-    static let defaultOrder: [HomeModule] = [.classroom, .askAI, .continueLearning, .review, .chapters, .dailyReading]
+    static let defaultOrder: [HomeModule] = [.classroom, .continueLearning, .review, .chapters, .dailyReading]
     var order: [HomeModule] = defaultOrder
     var hidden: Set<HomeModule> = []
 }
@@ -63,6 +63,8 @@ final class HomeLayoutStore: ObservableObject {
     }
 
     private func normalize() {
+        layout.order.removeAll { $0 == .askAI }
+        layout.hidden.remove(.askAI)
         var seen = Set<HomeModule>()
         layout.order = layout.order.filter { seen.insert($0).inserted }
         for module in HomeLayout.defaultOrder where !seen.contains(module) { layout.order.append(module) }

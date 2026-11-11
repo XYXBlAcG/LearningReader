@@ -5,6 +5,7 @@ import PracticeCore
 struct QuestionActions:View {
     let question:StudyQuestion
     @EnvironmentObject private var practice:PracticeWorkspace
+    @EnvironmentObject private var toast:ToastCenter
     @AppStorage("favoriteReview") private var defaultReview=true
     @AppStorage("askFavoriteReview") private var ask=true
     @State private var choosing=false
@@ -23,7 +24,11 @@ struct QuestionActions:View {
         .sheet(isPresented:$choosing){NavigationStack{Form{Toggle("加入复习",isOn:$review);Toggle("收藏时询问",isOn:$ask);Toggle("默认加入复习",isOn:$defaultReview)}.navigationTitle("收藏题目").toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){choosing=false}};ToolbarItem(placement:.confirmationAction){Button("收藏"){save(favorite:true);if practice.issue==nil {choosing=false}}}}}.presentationDetents([.medium])}
         .sheet(isPresented:$editing){if let record {PracticeNoteEditor(item:record)}}
     }
-    private func save(favorite:Bool){practice.editQuestion(question){$0.favorite=favorite;if favorite {$0.scheduled=review}};report(favorite ? (review ? "已收藏 · 已加入复习":"已收藏"):"已取消收藏")}
+    private func save(favorite:Bool){
+        practice.editQuestion(question){$0.favorite=favorite;if favorite {$0.scheduled=review}}
+        report(favorite ? (review ? "已收藏 · 已加入复习":"已收藏"):"已取消收藏")
+        if practice.issue==nil {toast.show(favorite ? "已收藏":"已取消收藏",icon:favorite ? "star.fill":"star")}
+    }
     private func report(_ text:String){feedback=practice.issue ?? text;if practice.issue==nil {UINotificationFeedbackGenerator().notificationOccurred(.success)}}
 }
 

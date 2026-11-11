@@ -2,6 +2,7 @@ import SwiftUI
 import AICore
 
 struct StudyComparisonView<Answer:View>:View {
+    @EnvironmentObject private var toast:ToastCenter
     let question:String
     var image:AIImage?
     @ViewBuilder let answer:()->Answer
@@ -17,21 +18,30 @@ struct StudyComparisonView<Answer:View>:View {
     var body:some View {
         GeometryReader { geometry in
             VStack(spacing:0) {
-                HStack {
+                HStack(spacing:6) {
                     Text("题目／所选内容").font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Button { UIPasteboard.general.string=question } label:{Image(systemName:"doc.on.doc")}.accessibilityLabel("复制题目")
-                    Button { expanded=true } label:{Image(systemName:"arrow.up.left.and.arrow.down.right")}.accessibilityLabel("展开题目")
-                    Button { collapsed.toggle() } label:{Image(systemName:collapsed ? "chevron.down":"chevron.up")}.accessibilityLabel(collapsed ? "显示题目":"收起题目")
-                }.padding(.horizontal).padding(.vertical,6)
+                    Spacer(minLength:8)
+                    Button { UIPasteboard.general.string=question;toast.show("已复制题目",icon:"doc.on.doc") } label:{
+                        Image(systemName:"doc.on.doc").font(.system(size:14,weight:.semibold)).frame(width:30,height:30).contentShape(Rectangle())
+                    }.accessibilityLabel("复制题目")
+                    Button { expanded=true } label:{
+                        Image(systemName:"arrow.up.left.and.arrow.down.right").font(.system(size:14,weight:.semibold)).frame(width:30,height:30).contentShape(Rectangle())
+                    }.accessibilityLabel("展开题目")
+                    Button { collapsed.toggle() } label:{
+                        Image(systemName:collapsed ? "chevron.down":"chevron.up").font(.system(size:14,weight:.semibold)).frame(width:30,height:30).contentShape(Rectangle())
+                    }.accessibilityLabel(collapsed ? "显示题目":"收起题目")
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal)
+                .frame(height:40)
                 GlossaryMarkdownContent(markdown:questionMarkdown)
-                    .frame(height:collapsed ? 0:max(0,(geometry.size.height-49)*share)).clipped()
+                    .frame(height:collapsed ? 0:max(0,(geometry.size.height-54)*share)).clipped()
                     .accessibilityHidden(collapsed)
                 if !collapsed {
                     Capsule().fill(.secondary.opacity(0.3)).frame(width:44,height:4).frame(maxWidth:.infinity).frame(height:14).contentShape(Rectangle())
                         .gesture(DragGesture(coordinateSpace:.named(splitSpace)).onChanged{value in
                             if dragStart==nil {dragStart=share}
-                            share=min(0.65,max(0.15,(dragStart ?? share)+value.translation.height/max(1,geometry.size.height-49)))
+                            share=min(0.65,max(0.15,(dragStart ?? share)+value.translation.height/max(1,geometry.size.height-54)))
                         }.onEnded{_ in dragStart=nil})
                         .accessibilityLabel("调整题目区域高度")
                         .accessibilityAdjustableAction{direction in share=min(0.65,max(0.15,share+(direction == .increment ? 0.05 : -0.05)))}
@@ -98,6 +108,7 @@ struct ReferenceStudyView:View {
                 }
                 .navigationTitle("参考答案").navigationBarTitleDisplayMode(.inline)
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("完成"){dismiss()}}}
+                .toastOverlay()
                 .sheet(isPresented:$saved){StudyLibraryView(courseID:item.source?.courseID,question:item.question,source:item.source)}
             }
         }.modifier(AIHost(interaction:interaction))

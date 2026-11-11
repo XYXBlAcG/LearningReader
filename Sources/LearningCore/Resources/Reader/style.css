@@ -1031,3 +1031,10 @@ body.immersive .prose { max-width: 50rem; }
 @media (prefers-color-scheme:dark){
  body.native-reader .prose blockquote {background:var(--code-bg);border-left-color:var(--line);color:var(--ink)}
 }
+
+
+/* iOS edge-to-edge reader: keep enough scrollable room below the last line. */
+body.native-reader #article { padding-bottom: calc(140px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 860px) {
+  body.native-reader #article { padding-bottom: calc(160px + env(safe-area-inset-bottom, 0px)); }
+}

@@ -6,31 +6,42 @@ struct AppSettingsView: View {
     @ObservedObject var journal:LearningJournal
     @ObservedObject var classroom:ClassroomWorkspace
     @ObservedObject var homeLayout:HomeLayoutStore
+    @ObservedObject var pdfLibrary:LocalPDFLibrary
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("learningBar") private var bar=LearningBarPreference.visible
     @State private var github = false
     @State private var ai = false
     @State private var sync = false
     @State private var about = false
+    @State private var pdfReader = false
     var body: some View {
         NavigationStack {
             Form {
-                Section("外观") { AppearancePicker() }
-                Section("导航") {
-                    Picker("底栏",selection:$bar){ForEach(LearningBarPreference.allCases){value in Text(value.title).tag(value)}}
+                Section("学习") {
+                    NavigationLink("首页模块") { HomeLayoutSettingsView(layout:homeLayout) }
+                    NavigationLink("复习与提醒") { PracticeSettingsView() }
+                    Button("PDF 文件") { pdfReader = true }
                 }
-                Section("课程同步") { Button("GitHub 登录与设置") { github = true } }
-                Section("个人数据同步") { Button("同步笔记、讲解、课堂与学习记录") { sync = true } }
-                Section("学习") {NavigationLink("复习与提醒"){PracticeSettingsView()};NavigationLink("首页模块"){HomeLayoutSettingsView(layout:homeLayout)}}
-                Section {
+                Section("阅读") {
+                    NavigationLink("阅读外观") { ReaderAppearanceSettingsView() }
                     Picker("术语自动标注",selection:Binding(get:{reader.state?.glossaryMode ?? "once"},set:{reader.send("glossaryMode",payload:["mode":$0])})) {
                         Text("每篇首次出现").tag("once")
                         Text("全部出现位置").tag("all")
                         Text("关闭自动标注").tag("off")
                     }.disabled(reader.state?.hasDocument != true)
-                } header:{Text("阅读辅助")}
-                Section("讲一讲") { Button("AI 服务与提示词") { ai = true } }
-                Section { Button("关于") { about = true } }
+                }
+                Section("AI") {
+                    Button("AI 服务与提示词") { ai = true }
+                }
+                Section("同步") {
+                    Button("GitHub 登录与设置") { github = true }
+                    Button("同步笔记、讲解、课堂与学习记录") { sync = true }
+                }
+                Section("外观") {
+                    AppearancePicker()
+                }
+                Section {
+                    Button("关于") { about = true }
+                }
             }
             .navigationTitle("设置")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
@@ -38,6 +49,7 @@ struct AppSettingsView: View {
             .sheet(isPresented: $ai) { AISettingsView() }
             .sheet(isPresented: $sync) { SyncSettingsView(model: model, journal: journal, classroom: classroom) }
             .sheet(isPresented: $about) { AboutView() }
+            .sheet(isPresented: $pdfReader) { PDFLibraryView(library: pdfLibrary) }
             .dismissKeyboardToolbar()
         }
     }

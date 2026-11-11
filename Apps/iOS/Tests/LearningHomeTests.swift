@@ -58,6 +58,21 @@ final class LearningHomeTests:XCTestCase {
         XCTAssertEqual(documentPaths(value.filter(tree, kind: .note)), ["数学笔记/微积分/b.md"])
     }
 
+    func testAIStudyItemValidatorAcceptsValidJSONAndDropsUnverifiedQuote() throws {
+        let raw = #"{"items":[{"kind":"question","title":"极限","question":"求极限","answer":"答案为 1","sourceQuote":"题干"},{"kind":"knowledge","title":"定义","question":"什么是连续？","answer":"连续的定义","sourceQuote":"不存在的原文"}]}"#
+        let items = try AIStudyItemValidator.parse(raw, sourceText: "这是题干和连续的定义")
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items[0].sourceQuote, "题干")
+        XCTAssertNil(items[1].sourceQuote)
+    }
+
+    func testAIStudyItemValidatorRejectsDuplicateAndEmpty() {
+        let duplicate = #"{"items":[{"kind":"question","title":"A","question":"Q","answer":"A"},{"kind":"question","title":"B","question":"Q","answer":"B"}]}"#
+        XCTAssertThrowsError(try AIStudyItemValidator.parse(duplicate, sourceText: ""))
+        let empty = #"{"items":[{"kind":"question","title":"A","question":"","answer":"A"}]}"#
+        XCTAssertThrowsError(try AIStudyItemValidator.parse(empty, sourceText: ""))
+    }
+
     func testHomeLayoutDecodesLegacyCalendarKey() throws {
         let data = Data(#"{"order":["askAI","review"],"hidden":["review"],"showCalendar":false}"#.utf8)
         let layout = try JSONDecoder().decode(HomeLayout.self, from: data)

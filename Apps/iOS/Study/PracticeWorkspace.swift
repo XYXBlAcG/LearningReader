@@ -59,6 +59,15 @@ final class PracticeWorkspace:NSObject,ObservableObject,UNUserNotificationCenter
         try store.update(id,change:change)
     }}
     func update(_ item:PracticeItem,change:(inout PracticeItem)->Void){perform{try store?.update(item.id,change:change)}}
+    func addGenerated(_ items:[AIStudyItemDraft],source:StudySource?) {
+        perform {
+            guard let store else {throw CocoaError(.fileReadUnknown)}
+            for item in items {
+                let id=try store.capture(title:item.title,question:item.question,answer:item.answer,source:source,kind:item.kind)
+                try store.update(id){$0.scheduled=true}
+            }
+        }
+    }
     func grade(_ item:PracticeItem,_ grade:Int){perform{try store?.review(item.id,grade:grade,now:Date(),evidence:session?.evidence)}}
     func begin(_ id: UUID, ids: [UUID]? = nil) {
         guard session?.current != id else { return }

@@ -1,6 +1,7 @@
 import SwiftUI
 import PDFKit
 import AICore
+import UserNotifications
 
 @MainActor final class ClassroomWorkspace:ObservableObject {
     @Published private(set) var lessons:[ClassroomLesson]=[]
@@ -105,7 +106,20 @@ import AICore
                 current.drafts.append(ClassroomDraft(text:output,sources:sources,keywords:lesson.keywords,model:profile.modelID))
                 guard save(current) else{throw CocoaError(.fileWriteUnknown)}
                 status="整理已完成，草稿待确认"
+                notifyCompletion(title:current.title)
             }catch is CancellationError {status="已取消"}catch{issue=error.localizedDescription;status="整理失败，原资料已保留"}
+        }
+    }
+    private func notifyCompletion(title:String) {
+        let center=UNUserNotificationCenter.current()
+        center.requestAuthorization(options:[.alert,.sound]) { granted,_ in
+            guard granted else{return}
+            let content=UNMutableNotificationContent()
+            content.title="课堂笔记整理完成"
+            content.body=title
+            content.sound = .default
+            let trigger=UNTimeIntervalNotificationTrigger(timeInterval:1,repeats:false)
+            center.add(UNNotificationRequest(identifier:"classroom-\(UUID().uuidString)",content:content,trigger:trigger))
         }
     }
 }

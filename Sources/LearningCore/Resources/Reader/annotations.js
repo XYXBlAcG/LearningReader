@@ -21,7 +21,11 @@ function locate(article,quote,prefix="",suffix=""){
   if((!prefix||before.endsWith(prefix))&&(!suffix||after.startsWith(suffix)))candidates.push(offset);
   offset=text.indexOf(quote,offset+1);
  }
- if(candidates.length!==1)return null;const start=candidates[0];
+ if(!candidates.length&&(prefix||suffix)){
+  let offset=text.indexOf(quote);
+  while(offset>=0){candidates.push(offset);offset=text.indexOf(quote,offset+1);}
+ }
+ if(!candidates.length)return null;const start=candidates[0];
  const first=points[start],last=points[start+quote.length-1];if(!first||!last)return null;
  const range=article.ownerDocument.createRange();range.setStart(first.node,first.offset);range.setEnd(last.node,last.offset+1);return range;
 }
@@ -44,7 +48,9 @@ function mount(article,records,onOpen){
  let style=article.ownerDocument.getElementById('annotation-colors');if(!style){style=article.ownerDocument.createElement('style');style.id='annotation-colors';article.ownerDocument.head.append(style)}style.textContent=styles.join('\n');
  article.onclick=event=>{
   if(!root.getSelection()?.isCollapsed||event.target.closest('a,button,.glossary-term'))return;
-  const caret=article.ownerDocument.caretRangeFromPoint?.(event.clientX,event.clientY);if(!caret)return;
+  let caret=article.ownerDocument.caretRangeFromPoint?.(event.clientX,event.clientY);
+  if(!caret&&article.ownerDocument.caretPositionFromPoint){const position=article.ownerDocument.caretPositionFromPoint(event.clientX,event.clientY);if(position){caret=article.ownerDocument.createRange();caret.setStart(position.offsetNode,position.offset);caret.collapse(true)}}
+  if(!caret)return;
   const found=highlighted.filter(x=>x.range.isPointInRange(caret.startContainer,caret.startOffset));
   if(found.length)onOpen(found.map(x=>x.id));
  };

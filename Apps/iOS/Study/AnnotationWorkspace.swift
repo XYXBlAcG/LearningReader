@@ -32,12 +32,16 @@ final class AnnotationWorkspace:ObservableObject {
     func undo(){if let deleted,save(deleted){self.deleted=nil}}
     var canUndo:Bool {deleted != nil}
     func marks(courseID:String)->[[String:String]] {
-        items.filter{$0.source.courseID==courseID}.map{["id":$0.id.uuidString,"path":$0.source.path,"kind":$0.source.kind,"quote":$0.quote,"color":$0.highlighted ? $0.color:"#C7CDD1","underline":$0.highlighted ? "false":"true","prefix":$0.prefix,"suffix":$0.suffix]}
+        items.filter{$0.source.courseID==courseID && ($0.highlighted || !$0.note.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}.map{["id":$0.id.uuidString,"path":$0.source.path,"kind":$0.source.kind,"quote":$0.quote,"color":$0.highlighted ? $0.color:"#C7CDD1","underline":$0.highlighted ? "false":"true","prefix":$0.prefix,"suffix":$0.suffix]}
+    }
+    func marks(kind:String)->[[String:String]] {
+        items.filter{$0.source.kind==kind && ($0.highlighted || !$0.note.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}.map{["id":$0.id.uuidString,"path":$0.source.path,"kind":$0.source.kind,"quote":$0.quote,"color":$0.highlighted ? $0.color:"#C7CDD1","underline":$0.highlighted ? "false":"true","prefix":$0.prefix,"suffix":$0.suffix,"page":$0.page.map(String.init) ?? "","bounds":$0.bounds ?? ""]}
     }
 }
 
 struct AnnotationEditor:View {
     @EnvironmentObject private var annotations:AnnotationWorkspace
+    @EnvironmentObject private var toast:ToastCenter
     @Environment(\.dismiss) private var dismiss
     @State private var item:CourseAnnotation
     @State private var color:Color
@@ -59,6 +63,17 @@ struct AnnotationEditor:View {
                 Section("高亮") {
                     Toggle("显示颜色高亮",isOn:$item.highlighted)
                     ColorPicker("高亮颜色",selection:$color,supportsOpacity:false)
+                    if item.highlighted {
+                        Button("取消高亮",role:.destructive) {
+                            item.highlighted=false
+                            item.updatedAt=Date()
+                            if item.note.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                                if annotations.delete(item){toast.show("已取消高亮",icon:"highlighter");dismiss()}
+                            } else if annotations.save(item) {
+                                toast.show("已取消高亮，笔记保留",icon:"note.text");dismiss()
+                            }
+                        }
+                    }
                 }
                 if let issue=annotations.issue {Text(issue).foregroundStyle(.red)}
                 if annotations.items.contains(where:{$0.id==item.id}) {Button("删除笔记与标记",role:.destructive){confirmedDelete=true}}
@@ -69,23 +84,31 @@ struct AnnotationEditor:View {
                     var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0
                     guard UIColor(color).getRed(&r,green:&g,blue:&b,alpha:&a) else {annotations.issue="无法读取所选颜色";return}
                     item.color=String(format:"#%02X%02X%02X",Int(min(1,max(0,r))*255),Int(min(1,max(0,g))*255),Int(min(1,max(0,b))*255));item.updatedAt=Date()
-                    if annotations.save(item){dismiss()}
+                    if annotations.save(item){toast.show("笔记与高亮已保存");dismiss()}
                 }}
             }
-            .confirmationDialog("删除这条笔记及其高亮？",isPresented:$confirmedDelete,titleVisibility:.visible){Button("删除",role:.destructive){if annotations.delete(item){dismiss()}}}
+            .confirmationDialog("删除这条笔记及其高亮？",isPresented:$confirmedDelete,titleVisibility:.visible){Button("删除",role:.destructive){if annotations.delete(item){toast.show("已删除笔记与标记",icon:"trash");dismiss()}}}
+            .toastOverlay()
         }
     }
 }
 
 struct AnnotationLibraryView:View {
+    var kind:String?=nil
+    var path:String?=nil
     @EnvironmentObject private var annotations:AnnotationWorkspace
     @Environment(\.dismiss) private var dismiss
     @State private var selected:CourseAnnotation?
+    private var visible:[CourseAnnotation] {
+        annotations.items.filter { item in
+            (kind == nil || item.source.kind == kind) && (path == nil || item.source.path == path)
+        }.sorted { $0.updatedAt > $1.updatedAt }
+    }
     var body:some View {
         NavigationStack {
             List {
                 if annotations.canUndo {Button("撤销删除"){annotations.undo()}}
-                ForEach(annotations.items.sorted{$0.updatedAt>$1.updatedAt}){item in
+                ForEach(visible){item in
                     Button{selected=item}label:{VStack(alignment:.leading,spacing:6){Text(item.quote).lineLimit(2).foregroundStyle(.primary);Text(item.note.isEmpty ? "高亮":item.note).font(.caption).foregroundStyle(.secondary).lineLimit(2);Text(item.source.path).font(.caption2).foregroundStyle(.secondary);if annotations.unresolved.contains(item.id.uuidString){Label("需要重新关联",systemImage:"exclamationmark.circle").font(.caption).foregroundStyle(.orange)}}}
                 }
             }.navigationTitle("笔记与高亮").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}

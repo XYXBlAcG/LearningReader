@@ -102,7 +102,10 @@ final class ReaderModel: ObservableObject {
         syncing = false
         do {
             try library.save(at: libraryURL)
-            if source.localPath == nil { snapshot = try SnapshotStore(directory: sourceDirectory(source)).current() }
+            if source.localPath == nil {
+                let store = SnapshotStore(directory: sourceDirectory(source))
+                snapshot = try await BackgroundWork.run { try store.current() }
+            }
             status = snapshot == nil ? "正在准备课程…" : "离线内容已就绪"
             sync()
         } catch { issue = error.localizedDescription; status = "无法读取课程" }

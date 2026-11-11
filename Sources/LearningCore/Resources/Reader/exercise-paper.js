@@ -53,6 +53,13 @@
      if(skipped!==null)node.remove();
     }
    }
+   const noise=/^(?:反馈(?:入口)?|意见反馈|纠错|报错|提交(?:反馈)?|回到(?:顶部|目录)?|返回(?:目录|首页)?|上一篇|下一篇|上一节|下一节|版权|声明)(?:入口|链接)?$/;
+   for(const section of [body,answers]){
+    for(const node of [...section.children]){
+     const text=node.textContent.trim();
+     if(text&&noise.test(text)&&!node.matches('ol,ul,table,pre')&&!node.querySelector('[data-math-source],img,table,ol,ul,pre'))node.remove();
+    }
+   }
    const children=[...body.children],questions=ReaderExerciseCopy.questionRanges(children,false);
    const first=questions[0]?.listIndex ?? children.findIndex(n=>n.classList.contains('paper-question'));
    let shared=null,omitted=false;

@@ -28,9 +28,12 @@ final class ExplainingWebView: WKWebView {
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with:builder)
         guard builder.system == .context, onAction != nil else { return }
-        let world: WKContentWorld = courseSelection ? .page : .defaultClient
-        let prepare = courseSelection ? "window.MathReaderBridge?.prepareSelection()" : "window.ReaderPageSelection?.material(); undefined"
-        callAsyncJavaScript(prepare,arguments:[:],in:nil,in:world,completionHandler:nil)
+        if courseSelection {
+            callAsyncJavaScript("window.MathReaderBridge?.prepareSelection()",arguments:[:],in:nil,in:.page,completionHandler:nil)
+        } else {
+            callAsyncJavaScript("window.ReaderPageSelection?.material(); undefined",arguments:[:],in:nil,in:.defaultClient,completionHandler:nil)
+            callAsyncJavaScript("window.WebAnnotations?.snapshot(); undefined",arguments:[:],in:nil,in:.page,completionHandler:nil)
+        }
         let expectedURL=url
         let items=actions.filter(\.enabled).map { action in
             UIAction(title:action.title,image:UIImage(systemName:"sparkles")) { [weak self] _ in
@@ -43,7 +46,7 @@ final class ExplainingWebView: WKWebView {
             }
         }
         var menuItems:[UIMenuElement]=[]
-        if courseSelection,onMark != nil {
+        if onMark != nil {
             for (title,note) in [("添加笔记",true),("高亮",false)] {
                 menuItems.append(UIAction(title:title,image:UIImage(systemName:note ? "note.text":"highlighter")){[weak self] _ in
                     guard let self else {return}
@@ -58,11 +61,17 @@ final class ExplainingWebView: WKWebView {
     private func selectedMaterial(expectedURL:URL?) async throws -> AIMaterial {
         guard window != nil, url == expectedURL else { throw AISelectionError.documentChanged }
         if let bootstrapIssue, !courseSelection { throw AIError.generation("加载选区脚本："+bootstrapIssue) }
-        let script = courseSelection
-            ? "if(!window.MathReaderBridge) throw new Error('阅读器桥接未就绪'); return await window.MathReaderBridge.prepareMaterial(window.MathReaderBridge.material())"
-            : "if(!window.ReaderPageSelection) throw new Error('选区脚本未就绪'); return window.ReaderPageSelection.material()"
-        let world:WKContentWorld=courseSelection ? .page : .defaultClient
-        let raw=try await readerJavaScript(script,world:world)
+        var raw:Any?
+        var world:WKContentWorld = .page
+        if courseSelection {
+            raw = try await readerJavaScript("if(!window.MathReaderBridge) throw new Error('阅读器桥接未就绪'); return await window.MathReaderBridge.prepareMaterial(window.MathReaderBridge.material())",world:.page)
+        } else {
+            raw = try await readerJavaScript("return window.WebAnnotations?.material() ?? null",world:.page)
+            if raw == nil || raw is NSNull {
+                world = .defaultClient
+                raw = try await readerJavaScript("if(!window.ReaderPageSelection) throw new Error('选区脚本未就绪'); return window.ReaderPageSelection.material()",world:world)
+            }
+        }
         try Task.checkCancellation()
         guard let raw, !(raw is NSNull) else { throw AISelectionError.noSelection }
         guard let data=raw as? [String:String], let documentID=data["identity"], let document=data["document"], let text=data["text"], !text.isEmpty else { throw AISelectionError.invalidPayload }

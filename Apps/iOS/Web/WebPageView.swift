@@ -18,32 +18,53 @@ struct WebPageView: UIViewControllerRepresentable {
     let state: WebPageState
     var actions:[AISelectionAction] = [.explain]
     var onAction: ((AISelectionCommand) -> Void)? = nil
-    func makeUIViewController(context: Context) -> WebPageController { WebPageController(source: source, state: state, actions:actions, onAction:onAction) }
-    func updateUIViewController(_ controller: WebPageController, context: Context) { controller.update(source:source,actions:actions,onAction:onAction) }
+    var annotationData: (() -> [[String:String]])? = nil
+    var onMark: ((@escaping @MainActor () async throws -> AIMaterial,Bool) -> Void)? = nil
+    var onAnnotation: (([String]) -> Void)? = nil
+    var annotationVersion: Int = 0
+    func makeUIViewController(context: Context) -> WebPageController {
+        WebPageController(source: source, state: state, actions:actions, onAction:onAction, annotationData:annotationData, onMark:onMark, onAnnotation:onAnnotation, annotationVersion:annotationVersion)
+    }
+    func updateUIViewController(_ controller: WebPageController, context: Context) {
+        controller.update(source:source,actions:actions,onAction:onAction,annotationData:annotationData,onMark:onMark,onAnnotation:onAnnotation,annotationVersion:annotationVersion)
+    }
     static func dismantleUIViewController(_ controller: WebPageController, coordinator: ()) { controller.close() }
 }
 
 @MainActor
-final class WebPageController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+final class WebPageController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     private var source: WebPageSource
     private let state: WebPageState
     private var web: ExplainingWebView!
     private var onAction: ((AISelectionCommand) -> Void)?
     private var actions:[AISelectionAction]
+    private var annotationData: (() -> [[String:String]])?
+    private var onMark: ((@escaping @MainActor () async throws -> AIMaterial,Bool) -> Void)?
+    private var onAnnotation: (([String]) -> Void)?
+    private var annotationVersion = 0
     private var observations: [NSKeyValueObservation] = []
     private var cancelDialog: (() -> Void)?
 
-    init(source: WebPageSource, state: WebPageState, actions:[AISelectionAction], onAction: ((AISelectionCommand) -> Void)?) {
+    init(source: WebPageSource, state: WebPageState, actions:[AISelectionAction], onAction: ((AISelectionCommand) -> Void)?, annotationData: (() -> [[String:String]])?, onMark: ((@escaping @MainActor () async throws -> AIMaterial,Bool) -> Void)?, onAnnotation: (([String]) -> Void)?, annotationVersion: Int) {
         self.source = source
         self.state = state
         self.onAction = onAction
         self.actions=actions
+        self.annotationData=annotationData
+        self.onMark=onMark
+        self.onAnnotation=onAnnotation
+        self.annotationVersion=annotationVersion
         super.init(nibName: nil, bundle: nil)
     }
 
-    func update(source: WebPageSource, actions:[AISelectionAction], onAction: ((AISelectionCommand) -> Void)?) {
+    func update(source: WebPageSource, actions:[AISelectionAction], onAction: ((AISelectionCommand) -> Void)?, annotationData: (() -> [[String:String]])?, onMark: ((@escaping @MainActor () async throws -> AIMaterial,Bool) -> Void)?, onAnnotation: (([String]) -> Void)?, annotationVersion: Int) {
         self.onAction=onAction; self.actions=actions
-        web?.onAction=onAction; web?.actions=actions
+        self.annotationData=annotationData; self.onMark=onMark; self.onAnnotation=onAnnotation
+        web?.onAction=onAction; web?.actions=actions; web?.onMark=onMark
+        if self.annotationVersion != annotationVersion {
+            self.annotationVersion=annotationVersion
+            applyAnnotations()
+        }
         guard self.source != source else { return }
         self.source = source
         if isViewLoaded { loadSource() }
@@ -55,8 +76,10 @@ final class WebPageController: UIViewController, WKNavigationDelegate, WKUIDeleg
         let configuration = WKWebViewConfiguration()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: source.storageID)
+        configuration.userContentController.addUserScript(WKUserScript(source: WebAnnotationsScript.source, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        configuration.userContentController.add(self, name: "webAnnotation")
         web = ExplainingWebView(frame: .zero, configuration: configuration)
-        web.onAction=onAction; web.actions=actions
+        web.onAction=onAction; web.actions=actions; web.onMark=onMark
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
@@ -71,10 +94,21 @@ final class WebPageController: UIViewController, WKNavigationDelegate, WKUIDeleg
         loadSource()
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let scroll = web?.scrollView else { return }
+        scroll.contentInsetAdjustmentBehavior = .automatic
+        if scroll.adjustedContentInset.top == 0, view.safeAreaInsets.top > 0 {
+            scroll.contentInset.top = view.safeAreaInsets.top
+            scroll.verticalScrollIndicatorInsets.top = view.safeAreaInsets.top
+        }
+    }
+
     func close() {
         cancelDialog?()
         cancelDialog = nil
         observations.removeAll()
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "webAnnotation")
         web?.stopLoading()
         web?.navigationDelegate = nil
         web?.uiDelegate = nil
@@ -100,6 +134,21 @@ final class WebPageController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { state.issue = nil }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { applyAnnotations() }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "webAnnotation",
+              let body = message.body as? [String: Any],
+              let ids = body["ids"] as? [String] else { return }
+        onAnnotation?(ids)
+    }
+
+    private func applyAnnotations() {
+        guard let web else { return }
+        let records = annotationData?() ?? []
+        web.callAsyncJavaScript("return window.WebAnnotations?.apply(records) ?? []", arguments: ["records": records], in: nil, in: .page, completionHandler: nil)
+    }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         let failure = error as NSError

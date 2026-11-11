@@ -29,11 +29,16 @@ struct LearningView: View {
     @StateObject private var classroom=ClassroomWorkspace()
     @StateObject private var homeLayout=HomeLayoutStore()
     @StateObject private var catalogVisibility=CatalogVisibilityStore()
+    @StateObject private var webWorkspace=WebWorkspaceModel()
+    @StateObject private var pdfLibrary=LocalPDFLibrary()
+    @StateObject private var toast=ToastCenter()
     @State private var classrooms=false
     @State private var tab=LearningTab.home
     @State private var reviewID:UUID?
     @State private var chapterSource:LearningLocation?
-    @AppStorage("learningBar") private var bar=LearningBarPreference.visible
+    @AppStorage("readerFontScale") private var readerFontScale=1.0
+    @AppStorage("readerLineHeight") private var readerLineHeight=1.8
+    @AppStorage("readerWidth") private var readerWidth=46.0
     @StateObject private var interaction = AIInteraction()
     @EnvironmentObject private var ai: AIWorkspace
     @Environment(\.scenePhase) private var scenePhase
@@ -53,135 +58,116 @@ struct LearningView: View {
     @State private var report=false
     @State private var reference:ReferenceStudy?
     @State private var tools = false
-    @State private var keyboardVisible=false
-    @Namespace private var barSelection
+    @State private var globalSearch=false
+    @State private var practiceFilter=0
+    @State private var pdfReader=false
+    @State private var selectedPDF:LocalPDF?
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    private var pageBackground:Color {tab == .study ? Color(uiColor:.systemBackground) : AppTheme.pageBackground}
+    @State private var studyPresented=false
+    @State private var manualSync=false
+    private var pageBackground:Color {AppTheme.pageBackground}
     var body:some View {
         ZStack {
             pageBackground.ignoresSafeArea()
             readerDetail
         }
-        .animation(.easeInOut(duration:0.25),value:tab)
+        .toastOverlay()
+        .environmentObject(toast)
         .tint(AppTheme.accent)
         .modifier(AIHost(interaction:interaction))
+        .modifier(WebWorkspaceHost(model:webWorkspace))
         .onChange(of:currentLocation){_,_ in
             if let location=currentLocation {journal.record(location)}
         }
-        .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillShowNotification)){_ in keyboardVisible=true}
-        .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillHideNotification)){_ in keyboardVisible=false}
-    }
-    private var rootTabs:some View {
-        GeometryReader { geometry in
-            HStack(spacing:0) {
-                homeTab.frame(width:geometry.size.width)
-                catalogTab.frame(width:geometry.size.width)
-                studyTab.frame(width:geometry.size.width)
-            }
-            .frame(width:geometry.size.width,alignment:.leading)
-            .frame(maxHeight:.infinity)
-            .offset(x:-CGFloat(tabIndex)*geometry.size.width)
-            .animation(.easeInOut(duration:0.28),value:tab)
-            .clipped()
+        .onChange(of:model.syncing){old,new in
+            guard manualSync,old,!new else{return}
+            manualSync=false
+            if model.status.hasPrefix("已同步") || model.status.hasPrefix("已是最新") {toast.show("已同步完成",icon:"checkmark.circle.fill")}
+            else {toast.show("同步未完成，离线内容保留",icon:"exclamationmark.triangle")}
         }
-        .safeAreaInset(edge:.bottom,spacing:0) {
-            if !bar.hides(tab) && !keyboardVisible {
-                bottomBar
-                    .padding(.horizontal,24)
-                    .padding(.top,8)
-                    .padding(.bottom,8)
-                    .frame(maxWidth:.infinity)
-                    .background {
-                        (tab == .study ? Color(uiColor:.systemBackground) : AppTheme.pageBackground)
-                            .ignoresSafeArea(edges:.bottom)
-                            .allowsHitTesting(false)
-                    }
-                    .transition(.move(edge:.bottom).combined(with:.opacity))
+        .overlay(alignment:.top){
+            if manualSync && model.syncing {
+                HStack(spacing:8){
+                    ProgressView().controlSize(.small)
+                    Text("正在同步最新内容…").font(.caption.weight(.medium))
+                }
+                .padding(.horizontal,14).padding(.vertical,9)
+                .background(.regularMaterial,in:Capsule())
+                .overlay{Capsule().strokeBorder(Color.primary.opacity(0.06))}
+                .shadow(color:.black.opacity(0.08),radius:12,y:4)
+                .padding(.top,8)
+                .transition(.move(edge:.top).combined(with:.opacity))
             }
         }
-        .animation(.snappy(duration:0.24),value:keyboardVisible)
+        .animation(.snappy(duration:0.24),value:manualSync && model.syncing)
     }
-    private var tabIndex:Int { LearningTab.allCases.firstIndex(of:tab) ?? 0 }
+    private var rootTabView:some View {
+        TabView(selection:$tab) {
+            homeTab
+                .tag(LearningTab.home)
+                .tabItem { Label(LearningTab.home.title, systemImage: LearningTab.home.symbol) }
+            catalogTab
+                .tag(LearningTab.catalog)
+                .tabItem { Label(LearningTab.catalog.title, systemImage: LearningTab.catalog.symbol) }
+        }
+    }
     private var homeTab:some View {
-        NavigationStack{LearningHomeView(model:model,reader:reader,journal:journal,layout:homeLayout,onContinue:{reviewID=nil;tab = .study},onReview:startReview,onOpen:openLocation,onSettings:{settings=true},onCourses:{tab = .catalog},onClassroom:{classrooms=true}).toolbar{navigationMenu}}
+        NavigationStack {
+            LearningHomeView(model:model,reader:reader,journal:journal,layout:homeLayout,onContinue:{openStudy()},onReview:startReview,onOpen:openLocation,onSettings:{settings=true},onCourses:{tab = .catalog},onClassroom:{classrooms=true},onSearch:{globalSearch=true},onPractice:{practiceFilter=$0;practiceLibrary=true},onPDF:{pdfReader=true})
+                .navigationDestination(isPresented:homeStudyBinding) {
+                    StudyScreenLazy(presented:homeStudyBinding,content:{AnyView(studyScreen)})
+                }
+                .toolbar { navigationMenu }
+        }
     }
     private var catalogTab:some View {
-        NavigationStack{courseSidebar.toolbar{
-            ToolbarItem(placement:.topBarLeading){syncButton}
-            navigationMenu
-        }}
-    }
-    private var studyTab:some View {
-        NavigationStack{
-            ZStack {
-                readerContent.opacity(reviewID==nil ? 1:0).allowsHitTesting(reviewID==nil).accessibilityHidden(reviewID != nil)
-                if let reviewID {PracticeDetailView(id:reviewID).toolbar{ToolbarItem(placement:.topBarLeading){Button("回到正文"){self.reviewID=nil}};navigationMenu}}
-            }
-            .overlay(alignment:.leading) {
-                Color.clear.frame(width:18).contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance:20).onEnded { value in
-                        if value.translation.width > 50 && abs(value.translation.width) > abs(value.translation.height) { withAnimation(.easeInOut(duration:0.28)) { tab = .catalog } }
-                    })
-            }
-            .overlay(alignment:.trailing) {
-                Color.clear.frame(width:18).contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance:20).onEnded { value in
-                        if value.translation.width < -50 && abs(value.translation.width) > abs(value.translation.height) { withAnimation(.easeInOut(duration:0.28)) { tab = .catalog } }
-                    })
-            }
+        NavigationStack {
+            courseSidebar
+                .navigationDestination(isPresented:catalogStudyBinding) {
+                    StudyScreenLazy(presented:catalogStudyBinding,content:{AnyView(studyScreen)})
+                }
+                .toolbar {
+                    ToolbarItem(placement:.topBarLeading){syncButton}
+                    navigationMenu
+                }
         }
     }
+    private var homeStudyBinding:Binding<Bool> {
+        Binding(get:{tab == .home && studyPresented},set:{studyPresented=$0})
+    }
+    private var catalogStudyBinding:Binding<Bool> {
+        Binding(get:{tab == .catalog && studyPresented},set:{studyPresented=$0})
+    }
+    private var studyScreen:some View {
+        ZStack {
+            Color(uiColor:.systemBackground).ignoresSafeArea()
+            readerContent.opacity(reviewID==nil ? 1:0).allowsHitTesting(reviewID==nil).accessibilityHidden(reviewID != nil)
+            if let reviewID {
+                PracticeDetailView(id:reviewID)
+                    .toolbar {
+                        ToolbarItem(placement:.topBarLeading){Button("回到正文"){self.reviewID=nil}}
+                        navigationMenu
+                    }
+            }
+        }
+        .toolbar(.hidden, for:.tabBar)
+    }
     private var syncButton:some View {
-        Button {model.sync()} label:{
+        Button {manualSync=true;toast.show("正在同步最新内容…",icon:"arrow.clockwise");model.sync()} label:{
             if model.syncing {ProgressView().controlSize(.small)}
             else {Image(systemName:"arrow.clockwise")}
         }
         .disabled(model.syncing || model.selected == nil)
         .accessibilityLabel("从 GitHub 同步课程")
     }
-    private var bottomBarContent:some View {
-        HStack(spacing:6) {
-            ForEach(LearningTab.allCases) { page in
-                Button { withAnimation(.snappy(duration:0.28)) { tab=page } } label: {
-                    VStack(spacing:3) {
-                        Image(systemName:page.symbol).font(.system(size:18,weight:.semibold))
-                        Text(page.title).font(.caption2.weight(.medium))
-                    }
-                    .frame(maxWidth:.infinity)
-                    .padding(.vertical,8)
-                    .background {
-                        if tab == page {
-                            Capsule().fill(AppTheme.accent.opacity(0.14))
-                                .matchedGeometryEffect(id:"barSelection",in:barSelection)
-                        }
-                    }
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(tab == page ? AppTheme.accent : Color.secondary)
-                .accessibilityLabel(page.title)
-            }
-        }
-        .padding(6)
-        .frame(maxWidth:520)
-        .zhixuGlassBar()
-        .shadow(color:.black.opacity(0.08),radius:18,y:8)
-    }
-    @ViewBuilder private var bottomBar:some View {
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing:8) {bottomBarContent}
-        } else {
-            bottomBarContent
-        }
-    }
     @ToolbarContentBuilder private var navigationMenu:some ToolbarContent {
         ToolbarItem(placement:.topBarTrailing){Menu{
-            Section("页面"){ForEach(LearningTab.allCases){page in Button(page.title,systemImage:page.symbol){tab=page}}}
+            Section("页面"){ForEach(LearningTab.allCases){page in Button(page.title,systemImage:page.symbol){studyPresented=false;tab=page}}}
             Section("学习工具") {
                         Button("本地讲解",systemImage:"tray.full"){localStudies=true}
                         Button("课程术语库",systemImage:"text.book.closed"){reader.send("glossary")}.disabled(reader.state?.hasDocument != true)
-                        Button("今日复习与错题集",systemImage:"star"){practiceLibrary=true}
+                        Button("今日复习与错题集",systemImage:"star"){practiceFilter=0;practiceLibrary=true}
                 Button("课程仓库",systemImage:"books.vertical"){courses=true}
             }
             Button("设置",systemImage:"gearshape"){settings=true}
@@ -189,25 +175,17 @@ struct LearningView: View {
     }
     @ViewBuilder private var courseSidebar:some View {
         if let snapshot=model.snapshot {
-            NativeCourseSidebar(snapshot:snapshot,courseID:model.selected?.id ?? "",reader:reader,visibility:catalogVisibility,onCourses:{courses=true},onStudies:{localStudies=true},onOpen:open).id(snapshot.id)
+            CourseCatalogView(snapshot:snapshot,courseID:model.selected?.id ?? "",reader:reader,visibility:catalogVisibility,html:webWorkspace,pdf:pdfLibrary,onOpenPDF:openPDF,onCourses:{courses=true},onStudies:{localStudies=true},onOpen:open).id(snapshot.id)
         } else {
-            List {
-                Button("课程仓库",systemImage:"books.vertical") { courses=true }
-                Button("本地讲解",systemImage:"tray.full") { localStudies=true }
-                Button("今日复习与错题集",systemImage:"star"){practiceLibrary=true}
-            }
-            .scrollContentBackground(.hidden)
-            .background(AppTheme.pageBackground)
-            .navigationTitle("课程目录")
+            CourseCatalogEmptyView(html:webWorkspace,pdf:pdfLibrary,onOpenPDF:openPDF,onCourses:{courses=true},onStudies:{localStudies=true})
         }
     }
     @ViewBuilder private var readerMenu:some View {
-        Section("页面"){ForEach(LearningTab.allCases){page in Button(page.title,systemImage:page.symbol){tab=page}}}
         Button("加入章节回顾",systemImage:"calendar.badge.plus"){chapterSource=currentLocation}.disabled(currentLocation==nil)
-        Button("搜索", systemImage: "magnifyingglass") { tab = .catalog }
+        Button("搜索", systemImage: "magnifyingglass") { globalSearch = true }
         Button("前进", systemImage: "chevron.right") { reader.send("forward") }.disabled(reader.state?.canForward != true)
         Button("历史记录", systemImage: "clock") { history = true }
-        Button("今日复习与错题集",systemImage:"star"){practiceLibrary=true}
+        Button("今日复习与错题集",systemImage:"star"){practiceFilter=0;practiceLibrary=true}
         Section("讲一讲") {
             Button("拍照提问", systemImage: "camera") { interaction.media = .camera }
             Button("选择图片", systemImage: "photo") { interaction.media = .library }
@@ -217,8 +195,6 @@ struct LearningView: View {
         Button("导出试卷 PDF",systemImage:"printer") {exportPaper=true}
             .disabled(reader.state?.documentKind != "exercise" || reader.state?.hasDocument != true)
         Section("阅读") {
-            Button("放大正文", systemImage: "textformat.size.larger") { reader.send("zoomIn") }
-            Button("缩小正文", systemImage: "textformat.size.smaller") { reader.send("zoomOut") }
             Button(reader.state?.previews == true ? "关闭三维预览" : "开启三维预览", systemImage: "cube") { reader.send("previews") }
         }
         Section {
@@ -230,7 +206,7 @@ struct LearningView: View {
     private var readerContent:some View {
         Group {
             if let snapshot = model.snapshot, let source = model.selected {
-                ReaderSurface(snapshot: snapshot, sourceID: source.id, legacy: model.legacyReadingState, legacyState: model.legacyState, controller: reader, onError: { model.issue = $0 }).id(source.id + snapshot.id)
+                ReaderSurface(snapshot: snapshot, sourceID: source.id, legacy: model.legacyReadingState, legacyState: model.legacyState, controller: reader, onError: { model.issue = $0 }).ignoresSafeArea(edges: [.top, .bottom]).id(source.id + snapshot.id)
             } else {
                 VStack(spacing: 20) {
                     Image(systemName: "book.pages").font(.system(size: 48)).foregroundStyle(.tint)
@@ -264,12 +240,12 @@ struct LearningView: View {
         }
     }
     private var studyPresentations:some View {
-        rootTabs
+        rootTabView
             .fullScreenCover(item:$reference){ReferenceStudyView(study:$0).environment(\.courseGlossary,courseGlossary)}
             .sheet(item:$glossaryPresentation){presentation in NativeGlossaryView(presentation:presentation,onOpen:open)}
             .sheet(isPresented:$exportPaper){ExerciseExportView(reader:reader)}
             .sheet(item:$annotationRecord){record in NavigationStack{SavedStudyView(initial:record,onSource:{source in annotationRecord=nil;ai.study.onOpenSource?(source)})}}
-            .sheet(isPresented:$practiceLibrary){PracticeLibraryView(courseTitles: Dictionary(uniqueKeysWithValues: model.library.sources.map { ($0.id, $0.title) }))}
+            .sheet(isPresented:$practiceLibrary){PracticeLibraryView(courseTitles: Dictionary(uniqueKeysWithValues: model.library.sources.map { ($0.id, $0.title) }),initialFilter:practiceFilter)}
             .sheet(isPresented:$localStudies){StudyLibraryView(courseID:model.selected?.id)}
             .sheet(isPresented:$report){PersonalReportView(courses:model.library.sources,journal:journal,classroom:classroom)}
     }
@@ -287,7 +263,12 @@ struct LearningView: View {
             .sheet(isPresented:$about){AboutView()}
             .sheet(isPresented:$classrooms){ClassroomLibraryView(workspace:classroom,model:model,source:currentLocation)}
             .sheet(item:$chapterSource){source in ChapterReviewEditor(source:source,journal:journal,onRead:{openLocation(source)})}
-            .sheet(isPresented: $settings) { AppSettingsView(model: model,reader:reader,journal:journal,classroom:classroom,homeLayout:homeLayout) }
+            .sheet(isPresented: $settings) { AppSettingsView(model: model,reader:reader,journal:journal,classroom:classroom,homeLayout:homeLayout,pdfLibrary:pdfLibrary) }
+            .sheet(isPresented: $pdfReader) { PDFLibraryView(library:pdfLibrary) }
+            .sheet(item:$selectedPDF) { file in PDFReaderView(title:file.name,url:pdfLibrary.fileURL(for:file),documentID:file.id) }
+            .sheet(isPresented: $globalSearch) {
+                GlobalSearchView(model:model,htmlDocuments:webWorkspace.documents,pdfFiles:pdfLibrary.files,onOpenDocument:{source in globalSearch=false;openLocation(source)},onOpenStudy:{record in globalSearch=false;annotationRecord=ai.study.record(record.id)},onOpenAnnotation:{item in globalSearch=false;personalAnnotation=item},onOpenPractice:{id in globalSearch=false;startReview(id)},onOpenHTML:{document in globalSearch=false;webWorkspace.open(document)},onOpenPDF:{file in globalSearch=false;openPDF(file)})
+            }
             .sheet(isPresented: $history) { ReadingHistoryView(reader: reader) }
             .alert("知序", isPresented: Binding(get: { model.issue != nil }, set: { if !$0 { model.issue = nil } })) {
                 Button("知道了") { model.issue = nil }
@@ -304,9 +285,8 @@ struct LearningView: View {
                             anchor="";model.issue="原文已更新，已打开当前文件；已保存的讲解保留原题快照。"
                         }
                         let target=ReaderDocumentTarget(kind:kind,path:source.path,anchor:anchor)
-                        reader.pendingOpen=(course.id,target)
-                        if reader.webView != nil,reader.loadedSourceID==course.id && reader.state?.hasDocument==true {reader.open(target);reader.pendingOpen=nil}
-                        reviewID=nil;tab = .study
+                        openTarget(target,courseID:course.id)
+                        openStudy()
                     }
                 }
                 reader.onReference={items,document,selectedID in
@@ -314,7 +294,7 @@ struct LearningView: View {
                     for index in questions.indices {questions[index].source?.courseID=model.selected?.id ?? ""}
                     reference=ReferenceStudy(questions:questions,document:document,selectedID:selectedID)
                 }
-                ai.practice.onOpen={practiceLibrary=true}
+                ai.practice.onOpen={practiceFilter=0;practiceLibrary=true}
                 reader.onCheckpointMistake={ai.practice.captureCheckpoint($0,courseID:$1)}
                 reader.onGlossary={ids in
                     do {
@@ -332,7 +312,11 @@ struct LearningView: View {
                             guard source.courseID==model.selected?.id else {throw AISelectionError.documentChanged}
                             var item=CourseAnnotation(source:source,quote:material.text,prefix:material.selectionPrefix,suffix:material.selectionSuffix)
                             item.highlighted = !note
-                            personalAnnotation=item
+                            if note {
+                                personalAnnotation=item
+                            } else if ai.annotations.save(item) {
+                                toast.show("已高亮",icon:"highlighter")
+                            }
                         }catch{model.issue=error.localizedDescription}
                     }
                 }
@@ -348,22 +332,39 @@ struct LearningView: View {
             .onReceive(NotificationCenter.default.publisher(for:UIApplication.significantTimeChangeNotification)){_ in ai.practice.refresh()}
             .onReceive(ai.$settings) { reader.selectionActions=$0.actions }
             .onChange(of: model.library.selectedID) { _ in reader.state = nil }
+            .onChange(of: readerFontScale) { _, _ in reader.applyAppearance() }
+            .onChange(of: readerLineHeight) { _, _ in reader.applyAppearance() }
+            .onChange(of: readerWidth) { _, _ in reader.applyAppearance() }
             .onChange(of: scenePhase) { value in if value == .active { ai.practice.refresh();model.sync(automatic: true) } else {ai.study.flush()} }
     }
     private var currentLocation:LearningLocation? {
         guard let course=model.selected,let state=reader.state,state.hasDocument,let kind=state.documentKind,kind=="note" || kind=="exercise" else{return nil}
         return LearningLocation(course:course,kind:kind,path:state.path,title:state.title)
     }
-    private func startReview(_ id:UUID){tools=false;reviewID=id;tab = .study}
+    private func openTarget(_ target:ReaderDocumentTarget,courseID:String) {
+        reader.pendingOpen=(courseID,target)
+        if reader.webView != nil,reader.loadedSourceID==courseID,reader.state?.hasDocument==true {
+            reader.open(target)
+            reader.pendingOpen=nil
+        }
+    }
+    private func openStudy(reviewID:UUID?=nil){
+        self.reviewID=reviewID
+        studyPresented=true
+    }
+    private func startReview(_ id:UUID){tools=false;openStudy(reviewID:id)}
+    private func openPDF(_ file:LocalPDF){
+        pdfLibrary.markOpened(file)
+        selectedPDF=pdfLibrary.files.first(where:{$0.id==file.id}) ?? file
+    }
     private func openLocation(_ source:LearningLocation){
         guard let course=model.library.sources.first(where:{$0.id==source.courseID || LearningLocation(course:$0,kind:source.kind,path:source.path,title:source.title).courseKey==source.courseKey}),let kind=DocumentKind(rawValue:source.kind) else{model.issue="原课程已移除，请重新添加对应课程。";return}
         Task{@MainActor in
             if model.selected?.id != course.id {await model.select(course)}
             guard model.selected?.id==course.id,model.snapshot?.course.documents.contains(where:{$0.kind==kind && $0.path==source.path})==true else{model.issue="原章节已移动或不在当前课程中，请从目录重新选择。";return}
             let target=ReaderDocumentTarget(kind:kind,path:source.path)
-            reader.pendingOpen=(course.id,target)
-            if reader.webView != nil,reader.loadedSourceID==course.id && reader.state?.hasDocument==true {reader.open(target);reader.pendingOpen=nil}
-            reviewID=nil;tab = .study
+            openTarget(target,courseID:course.id)
+            openStudy()
         }
     }
     private func openMark(_ value:String){
@@ -379,10 +380,19 @@ struct LearningView: View {
         }
     }
     private func open(_ target:ReaderDocumentTarget) {
-        reviewID=nil;tab = .study
-        if let course=model.selected {reader.pendingOpen=(course.id,target)}
-        if reader.webView != nil,reader.loadedSourceID==model.selected?.id,reader.state?.hasDocument==true {reader.open(target);reader.pendingOpen=nil}
+        openStudy()
+        if let course=model.selected {openTarget(target,courseID:course.id)}
         if sizeClass == .compact { tools=false }
     }
 
+}
+
+
+private struct StudyScreenLazy: View {
+    @Binding var presented: Bool
+    let content: () -> AnyView
+
+    var body: some View {
+        if presented { content() } else { EmptyView() }
+    }
 }

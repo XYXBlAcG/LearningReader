@@ -100,6 +100,7 @@ final class ClassroomChatSession: ObservableObject, Identifiable {
 
 struct ClassroomChatView: View {
     @ObservedObject var session: ClassroomChatSession
+    @EnvironmentObject private var toast:ToastCenter
     @Environment(\.dismiss) private var dismiss
     @State private var question = ""
     @State private var height: Double = 1
@@ -149,12 +150,13 @@ struct ClassroomChatView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button("重新回答", systemImage: "arrow.clockwise") { session.retry() }.disabled(session.running)
-                        Button("复制对话", systemImage: "doc.on.doc") { UIPasteboard.general.string = session.transcript }
+                        Button("复制对话", systemImage: "doc.on.doc") { UIPasteboard.general.string = session.transcript;toast.show("已复制对话",icon:"doc.on.doc") }
                     } label: { Image(systemName: "ellipsis.circle") }
                 }
             }
             .onDisappear { session.stop() }
             .dismissKeyboardToolbar()
+            .toastOverlay()
         }
     }
 }

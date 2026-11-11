@@ -21,20 +21,26 @@ struct TeXFormulaImage: Encodable {
 enum TeXFormulaRenderer {
     static func render(_ requests: [TeXFormulaRequest]) -> [TeXFormulaImage] {
         requests.compactMap { request in
-            let size = CGFloat(max(6, min(72, request.fontSize)))
-            let math = MTMathImage(latex: normalized(request.source), fontSize: size, textColor: .black, labelMode: request.block ? .display : .text, textAlignment: .left)
-            let (error, rendered) = math.asImage()
-            guard error == nil, let rendered else { return nil }
-            let format = UIGraphicsImageRendererFormat.default()
-            format.scale = 3
-            format.opaque = true
-            let image = UIGraphicsImageRenderer(size: rendered.size, format: format).image { context in
-                UIColor.white.setFill()
-                context.fill(CGRect(origin: .zero, size: rendered.size))
-                rendered.draw(in: CGRect(origin: .zero, size: rendered.size))
-            }
-            guard let data = image.pngData() else { return nil }
+            guard let rendered = image(latex: request.source, fontSize: request.fontSize, block: request.block, textColor: .black, background: .white) else { return nil }
+            guard let data = rendered.pngData() else { return nil }
             return TeXFormulaImage(id: request.id, data: "data:image/png;base64," + data.base64EncodedString(), width: Double(rendered.size.width), height: Double(rendered.size.height), block: request.block)
+        }
+    }
+
+    static func image(latex: String, fontSize: Double, block: Bool, textColor: UIColor, background: UIColor? = nil) -> UIImage? {
+        let size = CGFloat(max(6, min(96, fontSize)))
+        let math = MTMathImage(latex: normalized(latex), fontSize: size, textColor: textColor, labelMode: block ? .display : .text, textAlignment: .left)
+        let (error, rendered) = math.asImage()
+        guard error == nil, let rendered else { return nil }
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 3
+        format.opaque = background != nil
+        return UIGraphicsImageRenderer(size: rendered.size, format: format).image { context in
+            if let background {
+                background.setFill()
+                context.fill(CGRect(origin: .zero, size: rendered.size))
+            }
+            rendered.draw(in: CGRect(origin: .zero, size: rendered.size))
         }
     }
 

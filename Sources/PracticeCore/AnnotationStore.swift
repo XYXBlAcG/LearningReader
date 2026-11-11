@@ -11,14 +11,16 @@ public struct CourseAnnotation:Codable,Identifiable,Sendable {
     public var color:String
     public var highlighted=true
     public var updatedAt=Date()
-    public init(source:StudySource,quote:String,color:String="#FFD166",prefix:String="",suffix:String="") {
-        self.source=source;self.quote=quote;self.color=color;self.prefix=prefix;self.suffix=suffix
+    public var page:Int?
+    public var bounds:String?
+    public init(source:StudySource,quote:String,color:String="#FFD166",prefix:String="",suffix:String="",page:Int?=nil,bounds:String?=nil) {
+        self.source=source;self.quote=quote;self.color=color;self.prefix=prefix;self.suffix=suffix;self.page=page;self.bounds=bounds
     }
 }
 public enum AnnotationError:LocalizedError {
     case invalidColor,emptyQuote,missingCourse,invalidSource
     public var errorDescription:String? {
-        switch self {case .invalidColor:return "请选择有效的高亮颜色。";case .emptyQuote:return "关联选文不能为空。";case .missingCourse:return "无法确定笔记所属课程，请重新选择文字。";case .invalidSource:return "高亮仅支持课程笔记与练习。"}
+        switch self {case .invalidColor:return "请选择有效的高亮颜色。";case .emptyQuote:return "关联选文不能为空。";case .missingCourse:return "无法确定笔记所属课程，请重新选择文字。";case .invalidSource:return "高亮仅支持课程、网页与 PDF。"}
     }
 }
 public final class AnnotationStore {
@@ -35,7 +37,7 @@ public final class AnnotationStore {
         guard item.color.range(of:"^#[0-9A-Fa-f]{6}$",options:.regularExpression) != nil else {throw AnnotationError.invalidColor}
         guard !item.quote.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {throw AnnotationError.emptyQuote}
         guard !item.source.courseID.isEmpty else {throw AnnotationError.missingCourse}
-        guard ["note","exercise"].contains(item.source.kind),!item.source.path.isEmpty else {throw AnnotationError.invalidSource}
+        guard ["note","exercise","html","pdf"].contains(item.source.kind),!item.source.path.isEmpty else {throw AnnotationError.invalidSource}
         var next=archive
         if let index=next.items.firstIndex(where:{$0.id==item.id}) {next.items[index]=item}else{next.items.append(item)}
         try JSONEncoder().encode(next).write(to:preparedURL(),options:.atomic);archive=next

@@ -15,6 +15,9 @@ struct LearningHomeView:View {
     let onSettings:()->Void
     let onCourses:()->Void
     let onClassroom:()->Void
+    let onSearch:()->Void
+    let onPractice:(Int)->Void
+    let onPDF:()->Void
     @State private var now=Date()
     @State private var chapter:ChapterReview?
     @State private var askAI=false
@@ -32,58 +35,88 @@ struct LearningHomeView:View {
     var body:some View {
         ScrollView {
             LazyVStack(spacing:16) {
+                hero
+                quickActions
                 ForEach(layout.visibleModules){module in moduleCard(module)}
                 if let issue=journal.issue {Text(issue).foregroundStyle(.red).frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,4)}
             }
             .padding(.horizontal,16)
-            .padding(.top,6)
-            .padding(.bottom,24)
+            .padding(.top,8)
+            .padding(.bottom,110)
             .frame(maxWidth:720)
             .frame(maxWidth:.infinity)
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .background(AppTheme.pageBackground)
-        .navigationTitle("今天")
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar{ToolbarItem(placement:.primaryAction){Button("设置",systemImage:"gearshape",action:onSettings)}}
         .onChange(of:scenePhase){_,phase in if phase == .active {now=Date()}}
         .onReceive(NotificationCenter.default.publisher(for:UIApplication.significantTimeChangeNotification)){_ in now=Date()}
         .sheet(item:$chapter){item in ChapterReviewEditor(source:item.source,existing:item,journal:journal,onRead:{onOpen(item.source)})}
         .fullScreenCover(isPresented:$askAI){HomeAIView(context:currentContext)}
     }
-    @ViewBuilder private func moduleCard(_ module:HomeModule)->some View {
-        switch module {
-        case .askAI:
-            Button { askAI=true } label: { cardBody(module) }
-                .buttonStyle(.plain)
-        case .classroom:
-            Button(action:onClassroom) { cardBody(module) }
-                .buttonStyle(.plain)
-        default:
-            cardBody(module)
-        }
-    }
-    private func cardBody(_ module:HomeModule)->some View {
+    private var hero: some View {
         VStack(alignment:.leading,spacing:14) {
-            HStack(spacing:10) {
-                Image(systemName:module.symbol)
-                    .font(.system(size:15,weight:.semibold))
-                    .foregroundStyle(AppTheme.accent)
-                    .frame(width:32,height:32)
-                    .background(AppTheme.accent.opacity(0.12),in:Circle())
-                Text(module.title).font(.headline)
-                Spacer(minLength:0)
-                if module == .askAI || module == .classroom {
-                    Image(systemName:module == .askAI ? "arrow.up.right.circle.fill" : "plus.circle.fill")
-                        .font(.title3)
-                        .foregroundStyle(AppTheme.accent)
-                }
+            Text("今天")
+                .font(.system(size:34,weight:.bold,design:.rounded))
+            Text(now, format:.dateTime.month().day().weekday(.wide))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            HStack(spacing:8) {
+                homeStat("\(due.count) 项待复习", symbol:"star", tint:.orange)
+                homeStat("\(reviewed) 项已完成", symbol:"checkmark.circle", tint:AppTheme.accent)
             }
-            moduleContent(module)
+            if let state=reader.state,state.hasDocument {
+                CatalogRow(title:state.title, subtitle:"继续阅读", symbol:"play.fill", tint:AppTheme.accent, action:onContinue)
+            }
         }
         .frame(maxWidth:.infinity,alignment:.leading)
-        .padding(18)
-        .zhixuCard()
+        .padding(20)
+        .background(alignment:.topLeading) {
+            Circle()
+                .fill(AppTheme.accent.opacity(0.16))
+                .frame(width:200,height:200)
+                .blur(radius:50)
+                .offset(x:-70,y:-90)
+                .allowsHitTesting(false)
+        }
+        .catalogCard(radius:30)
+        .catalogReveal()
+    }
+    private var quickActions:some View {
+        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:12),count:2),spacing:12) {
+            CatalogActionTile(title:"搜索",subtitle:"全局搜索",symbol:"magnifyingglass",tint:AppTheme.accent,action:onSearch)
+            CatalogActionTile(title:"错题本",subtitle:"待复习",symbol:"exclamationmark.circle",tint:.orange,action:{onPractice(2)})
+            CatalogActionTile(title:"问 AI",subtitle:"新对话",symbol:"sparkles",tint:.purple,action:{askAI=true})
+            CatalogActionTile(title:"PDF",subtitle:"本地文件",symbol:"doc.richtext",tint:.red,action:onPDF)
+        }
+        .catalogReveal()
+    }
+    @ViewBuilder private func moduleCard(_ module:HomeModule)->some View {
+        switch module {
+        case .classroom:
+            CatalogCard(title:module.title,icon:module.symbol,subtitle:"资料与 AI 整理",tint:AppTheme.accent,accessory:AnyView(
+                Button(action:onClassroom) {
+                    Image(systemName:"plus.circle.fill").font(.title3).foregroundStyle(AppTheme.accent)
+                }.buttonStyle(.plain).accessibilityLabel("打开课堂记录")
+            )) {
+                CatalogRow(title:"打开课堂记录",subtitle:"照片、PDF 与 AI 整理",symbol:"arrow.up.right",action:onClassroom)
+            }
+            .catalogReveal()
+        case .askAI:
+            CatalogCard(title:module.title,icon:module.symbol,subtitle:"新对话",tint:.purple) {
+                CatalogRow(title:"打开问 AI",subtitle:"基于当前阅读提问",symbol:"arrow.up.right",tint:.purple,action:{askAI=true})
+            }
+            .catalogReveal()
+        default:
+            CatalogCard(title:module.title,icon:module.symbol,subtitle:moduleSubtitle(module),tint:moduleTint(module)) {
+                moduleContent(module)
+            }
+            .catalogReveal()
+        }
     }
     @ViewBuilder private func moduleContent(_ module:HomeModule)->some View {
         switch module {
@@ -101,26 +134,26 @@ struct LearningHomeView:View {
     }
     @ViewBuilder private var continueContent:some View {
         if let state=reader.state,state.hasDocument {
-            actionRow(state.title,subtitle:model.selected?.title,symbol:"play.circle.fill",action:onContinue)
+            CatalogRow(title:state.title,subtitle:model.selected?.title,symbol:"play.fill",action:onContinue)
         } else if let course=model.selected {
-            actionRow("继续“\(course.title)”",symbol:"play.circle.fill",action:onContinue)
+            CatalogRow(title:"继续“\(course.title)”",subtitle:"打开最近课程",symbol:"play.fill",action:onContinue)
         } else {
-            actionRow("选择课程内容",symbol:"chevron.right",action:onCourses)
+            CatalogRow(title:"选择课程内容",subtitle:"添加或切换课程",symbol:"books.vertical",action:onCourses)
         }
     }
     @ViewBuilder private var reviewContent:some View {
         let items=due
         let questions=items.filter{$0.kind=="question"}.count
         if !items.isEmpty {
-            HStack(spacing:10) {
-                metric("\(questions)","题目")
-                metric("\(items.count-questions)","知识点")
+            HStack(spacing:8) {
+                homeStat("\(questions) 题目",symbol:"questionmark.circle",tint:.orange)
+                homeStat("\(items.count-questions) 知识点",symbol:"lightbulb",tint:.purple)
             }
         }
         if let current=practice.session?.current {
-            actionRow("继续本轮",subtitle:items.isEmpty ? nil : "到期 \(items.count) 项",symbol:"play.circle.fill"){onReview(current)}
+            CatalogRow(title:"继续本轮",subtitle:items.isEmpty ? nil : "到期 \(items.count) 项",symbol:"play.fill",action:{onReview(current)})
         } else if let first=items.first {
-            actionRow("开始今日复习",subtitle:"到期 \(items.count) 项",symbol:"play.circle.fill"){onReview(first.id)}
+            CatalogRow(title:"开始今日复习",subtitle:"到期 \(items.count) 项",symbol:"play.fill",action:{onReview(first.id)})
         } else {
             Label("今日没有到期复习",systemImage:"checkmark.circle.fill").foregroundStyle(.secondary)
         }
@@ -132,7 +165,7 @@ struct LearningHomeView:View {
             Label("暂无待回顾章节",systemImage:"checkmark.circle").foregroundStyle(.secondary)
         } else {
             ForEach(items){item in
-                actionRow(item.source.title,subtitle:item.due.formatted(date:.abbreviated,time:.omitted),symbol:"chevron.right"){chapter=item}
+                CatalogRow(title:item.source.title,subtitle:item.due.formatted(date:.abbreviated,time:.omitted),symbol:"clock.arrow.circlepath",tint:.purple,action:{chapter=item})
             }
         }
     }
@@ -142,34 +175,37 @@ struct LearningHomeView:View {
             Label("今天还没有阅读记录",systemImage:"book.closed").foregroundStyle(.secondary)
         } else {
             ForEach(events){event in
-                actionRow(event.source.title,subtitle:event.date.formatted(date:.omitted,time:.shortened),symbol:"chevron.right"){onOpen(event.source)}
+                CatalogRow(title:event.source.title,subtitle:event.date.formatted(date:.omitted,time:.shortened),symbol:"book.closed",tint:.teal,action:{onOpen(event.source)})
             }
         }
     }
-    private func metric(_ value:String,_ title:String)->some View {
-        VStack(spacing:3) {
-            Text(value).font(.title3.bold())
-            Text(title).font(.caption).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth:.infinity)
-        .padding(.vertical,10)
-        .background(Color.primary.opacity(0.04),in:RoundedRectangle(cornerRadius:16,style:.continuous))
+    private func homeStat(_ title:String,symbol:String,tint:Color)->some View {
+        Label(title,systemImage:symbol)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(tint)
+            .padding(.horizontal,10)
+            .padding(.vertical,6)
+            .background(tint.opacity(0.11),in:Capsule())
     }
-    private func actionRow(_ title:String,subtitle:String?=nil,symbol:String,action:@escaping()->Void)->some View {
-        Button(action:action) {
-            HStack(spacing:12) {
-                VStack(alignment:.leading,spacing:3) {
-                    Text(title).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
-                    if let subtitle,!subtitle.isEmpty {Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)}
-                }
-                Spacer(minLength:0)
-                Image(systemName:symbol).font(.title3).foregroundStyle(AppTheme.accent)
-            }
-            .padding(14)
-            .background(Color.primary.opacity(0.04),in:RoundedRectangle(cornerRadius:20,style:.continuous))
-            .contentShape(RoundedRectangle(cornerRadius:20,style:.continuous))
+    private func moduleSubtitle(_ module:HomeModule)->String {
+        switch module {
+        case .continueLearning:return "最近阅读"
+        case .review:return "到期与复习"
+        case .chapters:return "章节回顾"
+        case .dailyReading:return "今天读过"
+        case .classroom:return "资料与 AI 整理"
+        case .askAI:return "新对话"
         }
-        .buttonStyle(.plain)
+    }
+    private func moduleTint(_ module:HomeModule)->Color {
+        switch module {
+        case .classroom:return AppTheme.accent
+        case .askAI:return .purple
+        case .continueLearning:return .blue
+        case .review:return .orange
+        case .chapters:return .purple
+        case .dailyReading:return .teal
+        }
     }
 }
 

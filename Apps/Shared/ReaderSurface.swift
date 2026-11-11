@@ -26,6 +26,21 @@ final class ReaderController: ObservableObject {
     func refreshAnnotations(){
         webView?.callAsyncJavaScript("window.ReaderSavedAnnotations=records;return window.refreshAnnotations?.() ?? []",arguments:["records":annotationData?() ?? []],in:nil,in:.page){[weak self] result in if case .success(let value)=result,let missing=value as? [String] {self?.onAnnotationStatus?(missing)}}
     }
+    func applyAppearance(){
+        let defaults=UserDefaults.standard
+        let scale=defaults.object(forKey:"readerFontScale") as? Double ?? 1
+        let lineHeight=defaults.object(forKey:"readerLineHeight") as? Double ?? 1.8
+        let width=defaults.object(forKey:"readerWidth") as? Double ?? 46
+        let fontSize=17*scale
+        let script="""
+        (() => {
+          let style = document.getElementById('reader-appearance');
+          if (!style) { style = document.createElement('style'); style.id = 'reader-appearance'; document.head.appendChild(style); }
+          style.textContent = ':root{--fs:\(fontSize)px!important}.prose{max-width:\(width)rem!important;line-height:\(lineHeight)!important}';
+        })();
+        """
+        webView?.evaluateJavaScript(script)
+    }
     var onReference:(([StudyQuestion],String,String)->Void)?
     var onMark:((@escaping @MainActor () async throws -> AIMaterial,Bool)->Void)?
     var onSelection: ((AISelectionCommand) -> Void)?
@@ -44,12 +59,6 @@ final class ReaderController: ObservableObject {
     }
     func open(_ target:ReaderDocumentTarget) {
         send("openDocument",payload:["kind":target.kind.rawValue,"path":target.path,"anchor":target.anchor])
-    }
-    func searchNative(_ query:String) async throws -> [ReaderSearchResult] {
-        guard let webView else { throw ReaderError.missingContent }
-        let raw=try await webView.readerJavaScript("return window.MathReaderBridge.search(query)",arguments:["query":query],world:.page)
-        guard let raw else { throw ReaderError.invalidIndex }
-        return try JSONDecoder().decode([ReaderSearchResult].self,from:JSONSerialization.data(withJSONObject:raw))
     }
 }
 
@@ -107,7 +116,7 @@ struct ReaderSurface: PlatformReaderView {
         web.isOpaque = false
         web.backgroundColor = .systemBackground
         web.scrollView.backgroundColor = .systemBackground
-        web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.scrollView.contentInsetAdjustmentBehavior = .automatic
         #else
         web.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
         #endif
@@ -205,6 +214,7 @@ struct ReaderSurface: PlatformReaderView {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard webView === controller.webView else { return }
             webView.evaluateJavaScript("window.MathReaderBridge?.connect()")
+            controller.applyAppearance()
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

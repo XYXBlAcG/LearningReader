@@ -25,10 +25,14 @@ struct AIConversationView: View {
     let onMaterial: (AIMaterial) -> Void
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var library:StudyWorkspace
+    @EnvironmentObject private var toast:ToastCenter
     @Environment(\.scenePhase) private var phase
     @State private var question = ""
     @State private var media: AIImageSource?
     @State private var renderingIssue: String?
+    @State private var generatingStudyItems=false
+    @State private var generatedStudyItems:[AIStudyItemDraft]?
+    @State private var studyItemIssue:String?
 
     private var saved:Bool {library.records.contains(where:{$0.id==session.id})}
 
@@ -59,9 +63,11 @@ struct AIConversationView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("完成") { session.stop(); dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
-                        Button("保存到本地",systemImage:"square.and.arrow.down"){library.save(session.record)}.disabled(!session.record.hasAnswer)
-                        Button("复制回答", systemImage: "doc.on.doc") { UIPasteboard.general.string = session.answer }.disabled(session.answer.isEmpty)
+                        Button("保存到本地",systemImage:"square.and.arrow.down"){save()}.disabled(!session.record.hasAnswer)
+                        Button("复制回答", systemImage: "doc.on.doc") { UIPasteboard.general.string = session.answer;toast.show("已复制回答",icon:"doc.on.doc") }.disabled(session.answer.isEmpty)
                         Button("重新讲解", systemImage: "arrow.clockwise") { session.retry() }.disabled(session.running)
+                        Button("生成闪卡与题目", systemImage: "rectangle.stack.badge.plus") { generateStudyItems() }
+                            .disabled(session.running || session.answer.isEmpty || generatingStudyItems)
                         Button("拍照提问", systemImage: "camera") { session.stop(); media = .camera }
                         Button("选择图片", systemImage: "photo") { session.stop(); media = .library }
                     } label: { Image(systemName: "ellipsis.circle") }
@@ -69,7 +75,11 @@ struct AIConversationView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardToolbar()
+            .toastOverlay()
             .modifier(AIPhotoHost(source: $media, onMaterial: onMaterial))
+            .sheet(isPresented: Binding(get: { generatedStudyItems != nil }, set: { if !$0 { generatedStudyItems = nil } })) {
+                if let generatedStudyItems { GeneratedStudyItemsView(items: generatedStudyItems, source: session.record.source) }
+            }
             .onDisappear { session.stop();library.flush(session.id) }
             .onChange(of:phase){ if phase != .active {library.flush(session.id)} }
         }
@@ -100,6 +110,16 @@ struct AIConversationView: View {
                     Spacer(minLength:0)
                 }
             }
+            if generatingStudyItems {
+                HStack(spacing:8) {
+                    ProgressView().controlSize(.small)
+                    Text("正在整理闪卡与题目…").font(.caption).foregroundStyle(.secondary)
+                    Spacer(minLength:0)
+                }
+            }
+            if let studyItemIssue {
+                messageRow(studyItemIssue,icon:"exclamationmark.triangle",tint:.orange,retry:{generateStudyItems()})
+            }
             if let issue=session.issue {
                 messageRow(issue,icon:"exclamationmark.triangle.fill",tint:.orange,retry:{session.retry()})
             }
@@ -121,7 +141,7 @@ struct AIConversationView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer(minLength:0)
-            Button("保存"){library.save(session.record)}
+            Button("保存"){save()}
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(!session.record.hasAnswer)
@@ -179,6 +199,27 @@ struct AIConversationView: View {
         }
         .padding(.horizontal,16)
         .padding(.vertical,10)
+    }
+
+    private func save() {
+        library.save(session.record)
+        if library.issue == nil {toast.show("已保存到本地")}
+    }
+
+    private func generateStudyItems() {
+        guard !generatingStudyItems else { return }
+        generatingStudyItems = true
+        studyItemIssue = nil
+        Task { @MainActor in
+            do {
+                let raw = try await session.generateStudyItems()
+                let sourceText = ([session.record.initial.text] + [session.transcript]).joined(separator: "\n")
+                generatedStudyItems = try AIStudyItemValidator.parse(raw, sourceText: sourceText)
+            } catch {
+                studyItemIssue = error.localizedDescription
+            }
+            generatingStudyItems = false
+        }
     }
 
     private var transcript: String {
