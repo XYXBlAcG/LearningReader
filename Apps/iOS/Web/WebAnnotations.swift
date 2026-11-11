@@ -33,11 +33,12 @@ enum WebAnnotationsScript {
        if((!prefix||before.endsWith(prefix))&&(!suffix||after.startsWith(suffix)))candidates.push(offset);
        offset=text.indexOf(quote,offset+1);
       }
-      if(!candidates.length&&(prefix||suffix)){
-       offset=text.indexOf(quote);
-       while(offset>=0){candidates.push(offset);offset=text.indexOf(quote,offset+1)}
+      if(!candidates.length){
+       let count=0,first=-1;offset=text.indexOf(quote);
+       while(offset>=0){count+=1;first=offset;offset=text.indexOf(quote,offset+1)}
+       if(count===1)candidates.push(first);
       }
-      if(!candidates.length)return null;
+      if(candidates.length!==1)return null;
       const start=candidates[0],first=points[start],last=points[start+quote.length-1];
       if(!first||!last)return null;
       const range=document.createRange();range.setStart(first.node,first.offset);range.setEnd(last.node,last.offset+1);return range;
