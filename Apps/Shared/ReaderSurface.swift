@@ -214,7 +214,9 @@ struct ReaderSurface: PlatformReaderView {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard webView === controller.webView else { return }
             webView.evaluateJavaScript("window.MathReaderBridge?.connect()")
+            #if os(iOS)
             controller.applyAppearance()
+            #endif
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
