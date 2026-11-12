@@ -1,0 +1,54 @@
+import XCTest
+@testable import AICore
+
+final class AgentContextTests:XCTestCase {
+    func testTwelveLargeReadsStayWithinBudgetAndKeepGoalAndReferences()throws {
+        var context=AgentContext(command:"根据学习记录创建一致连续的五道难题与答案")
+        for index in 0..<12 {
+            context.append(tool:"read_file",arguments:["path":"lesson-\(index).md","offset":"0"],output:"{\"content\":\""+String(repeating:"一致连续",count:4000)+"\",\"nextOffset\":12000}")
+            let messages=try context.messages(system:"system",maximumBytes:16000)
+            XCTAssertLessThanOrEqual(messages.reduce(6){$0+$1.text.utf8.count},16000)
+            XCTAssertEqual(messages.first?.role,.user)
+            XCTAssertEqual(messages.last?.role,.user)
+            XCTAssertTrue(messages.first?.text.contains("五道难题")==true)
+        }
+        let messages=try context.messages(system:"system",maximumBytes:16000)
+        XCTAssertTrue(messages.map(\.text).joined().contains("lesson-0.md"))
+        XCTAssertEqual(context.exchanges.count,12)
+        XCTAssertTrue(try context.readResult(id:context.exchanges[0].id,offset:12000,limit:100).contains("一致连续"))
+    }
+    func testCheckpointRetainsCreatedIDAndDoesNotReplayWritingArguments()throws {
+        var context=AgentContext(command:"创建习题")
+        context.append(tool:"create_exercise",arguments:["title":"难题","question":String(repeating:"题目",count:5000),"answer":"答案"],output:#"{"id":"created-uuid","verification":"unverified"}"#)
+        for i in 0..<12{context.append(tool:"list_files",arguments:[:],output:"{\"total\":\(i)}")}
+        let text=try context.messages(system:"",maximumBytes:10000).map(\.text).joined()
+        XCTAssertTrue(text.contains("created-uuid"));XCTAssertFalse(text.contains(String(repeating:"题目",count:100)))
+        let restored=try JSONDecoder().decode(AgentContext.self,from:JSONEncoder().encode(context))
+        XCTAssertEqual(restored.id,context.id);XCTAssertEqual(restored.exchanges.count,13)
+    }
+    func testGoalTooLargeFailsInsteadOfSilentlyDiscardingIt(){
+        XCTAssertThrowsError(try AgentContext(command:String(repeating:"目标",count:10000)).messages(system:"system",maximumBytes:1000))
+    }
+    func testRequestSessionHeaderIsStableWhenSerializedAgain()throws {
+        let profile=AIProfile(name:"OpenCode",provider:.openCodeGo,baseURL:"https://opencode.ai/zen/go/v1",model:"deepseek-flash-1017")
+        let request=AIRequest(profile:profile,key:"fixture",system:"",messages:[.init(role:.user,text:"hi")])
+        XCTAssertEqual(try request.urlRequest().value(forHTTPHeaderField:"x-opencode-session"),try request.urlRequest().value(forHTTPHeaderField:"x-opencode-session"))
+        XCTAssertTrue(try request.urlRequest().value(forHTTPHeaderField:"User-Agent")?.hasPrefix("Zhixu/")==true)
+    }
+}
+
+extension AgentContextTests {
+    func testToolRegistryRejectsInvalidPaginationAndKeepsRequiredArguments(){
+        XCTAssertThrowsError(try AgentToolDefinition.validate(name:"read_file",arguments:[:]))
+        XCTAssertThrowsError(try AgentToolDefinition.validate(name:"list_files",arguments:["offset":"-1"]))
+        XCTAssertThrowsError(try AgentToolDefinition.validate(name:"create_exercise",arguments:["title":"题目"]))
+        XCTAssertNoThrow(try AgentToolDefinition.validate(name:"read_file",arguments:["path":"a.md","offset":"2000"]))
+    }
+    func testRetryIsLimitedAndDoesNotRetryAuthorizationOrCancellation(){
+        XCTAssertTrue(AgentRetryPolicy.permits(URLError(.timedOut),attempt:0))
+        XCTAssertFalse(AgentRetryPolicy.permits(URLError(.timedOut),attempt:1))
+        XCTAssertFalse(AgentRetryPolicy.permits(URLError(.cancelled),attempt:0))
+        XCTAssertFalse(AgentRetryPolicy.permits(AIError.service(401),attempt:0))
+        XCTAssertFalse(AgentRetryPolicy.permits(AIError.service(429),attempt:0))
+    }
+}

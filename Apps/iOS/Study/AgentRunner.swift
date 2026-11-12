@@ -1,0 +1,282 @@
+import Foundation
+import SwiftUI
+import AICore
+
+private actor AgentTextBuffer {
+    private var text=""
+    func update(_ value:String){text=value}
+    func value()->String{text}
+}
+
+@MainActor private final class AgentRunState {
+    var created=0
+    var deleted=0
+    var bulkApproved=false
+}
+
+struct AgentRequestDiagnostic:Codable,Identifiable {
+    var id=UUID()
+    let step:Int
+    let attempt:Int
+    let model:String
+    let inputBytes:Int
+    let startedAt:Date
+    var firstThinkingAfter:TimeInterval?
+    var firstTextAfter:TimeInterval?
+    var lastKeepAliveAfter:TimeInterval?
+    var connectedAfter:TimeInterval?
+    var status:Int?
+    var requestID:String?
+    var elapsed:TimeInterval?
+    var errorCode:Int?
+}
+
+private struct AgentCheckpoint:Codable {
+    var context:AgentContext
+    let profileID:UUID
+    let system:String
+    var result:String?
+    var diagnostics:[AgentRequestDiagnostic]=[]
+}
+
+@MainActor final class AgentRunner:ObservableObject {
+    @Published private(set) var running=false
+    @Published private(set) var steps:[AgentStep]=[]
+    @Published private(set) var result:String?
+    @Published private(set) var phase:AgentPhase = .idle
+    @Published private(set) var elapsed:TimeInterval=0
+    @Published private(set) var requestElapsed:TimeInterval=0
+    @Published private(set) var command=""
+    @Published private(set) var diagnostics:[AgentRequestDiagnostic]=[]
+    @Published var issue:String?
+    private let client:AIClient
+    private let checkpointURL:URL
+    private var checkpoint:AgentCheckpoint?
+    private var task:Task<Void,Never>?
+    private var clock:Task<Void,Never>?
+    private var generation=UUID()
+    private var requestStartedAt=Date()
+
+    init(client:AIClient=AIClient(),checkpointURL:URL?=nil){
+        self.client=client
+        self.checkpointURL=checkpointURL ?? FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("LearningReader/AgentRuns/latest.json")
+        if FileManager.default.fileExists(atPath:self.checkpointURL.path) {
+            do{
+                let saved=try JSONDecoder().decode(AgentCheckpoint.self,from:Data(contentsOf:self.checkpointURL))
+                checkpoint=saved;command=saved.context.command;result=saved.result;diagnostics=saved.diagnostics
+                steps=saved.context.exchanges.map{.init(kind:$0.succeeded ? .tool:.error,title:$0.tool,detail:$0.output,arguments:$0.arguments,summary:$0.summary)}
+                if saved.result != nil {phase = .completed}
+                else {issue="上次任务已暂停，可以从断点继续。";phase = .failed(issue!)}
+            }catch{issue="任务检查点读取失败，原文件已保留："+error.localizedDescription;phase = .failed(issue!)}
+        }
+    }
+    func run(command:String,notes:AgentNoteStore,ai:AIWorkspace,resume:Bool=false){
+        guard !running else{return}
+        do{
+            guard let profile=ai.settings.profile(forImage:false) else{throw AIError.configuration}
+            start(command:command,notes:notes,profile:profile,key:try ai.key(for:profile),resume:resume,rules:ai.settings.teachingRules+"\n"+ai.settings.formulaRules)
+        }catch{issue=error.localizedDescription;phase = .failed(issue!)}
+    }
+    func start(command:String,notes:AgentNoteStore,profile:AIProfile,key:String,resume:Bool=false,rules:String=""){
+        guard !running,!command.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}
+        if resume {
+            guard let checkpoint,checkpoint.profileID==profile.id,checkpoint.result==nil else{issue="请使用原模型配置恢复未完成的任务。";phase = .failed(issue!);return}
+        }else{
+            checkpoint=AgentCheckpoint(context:AgentContext(command:command),profileID:profile.id,system:AgentPrompts.system+"\n"+rules)
+            steps=[];diagnostics=[]
+        }
+        guard let saved=checkpoint else{return}
+        self.command=saved.context.command;result=nil;issue=nil;running=true;phase = .preparing;elapsed=0;requestElapsed=0
+        generation=UUID();let token=generation,startedAt=Date()
+        clock=Task{@MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self,self.generation==token else{return}
+                self.elapsed=Date().timeIntervalSince(startedAt);self.requestElapsed=Date().timeIntervalSince(self.requestStartedAt)
+                try? await Task.sleep(for:.milliseconds(500))
+            }
+        }
+        task=Task{@MainActor in
+            defer{if generation==token{running=false;task=nil;clock?.cancel();clock=nil}}
+            do{
+                try persist()
+                let state=AgentRunState()
+                state.created=saved.context.exchanges.filter{$0.tool=="create_note" && $0.succeeded}.count
+                state.deleted=saved.context.exchanges.filter{$0.tool=="delete_note" && $0.succeeded}.count
+                while let context=checkpoint?.context,context.exchanges.count<24 {
+                    try Task.checkCancellation()
+                    let step=context.exchanges.count+1
+                    let messages=try context.messages(system:saved.system,maximumBytes:AgentContext.inputBudget(profile:profile))
+                    let request=AIRequest(profile:profile,key:key,system:saved.system,messages:messages,sessionID:context.id.uuidString)
+                    let output=try await generate(request,step:step,token:token)
+                    try Task.checkCancellation();guard generation==token else{return}
+                    phase = .parsing(step)
+                    guard let action=AgentAction.parse(output) else{throw AIError.generation("Agent 返回格式无法解析；可从断点继续。")}
+                    if let thought=action.thought,!thought.isEmpty{steps.append(.init(kind:.plan,title:"思考",detail:thought))}
+                    if action.done==true {
+                        let message=action.message ?? "已完成"
+                        checkpoint?.result=message;try persist();result=message;phase = .completed;return
+                    }
+                    guard let tool=action.tool else{throw AIError.generation("Agent 未选择工具")}
+                    let arguments=action.arguments ?? [:]
+                    phase = .tool(tool)
+                    let observation:String
+                    do{
+                        try AgentToolDefinition.validate(name:tool,arguments:arguments)
+                        if tool=="read_tool_result" {observation=try context.readResult(id:arguments["id"] ?? "",offset:Int(arguments["offset"] ?? "0") ?? 0,limit:Int(arguments["limit"] ?? "4000") ?? 4000)}
+                        else{observation=await execute(tool:tool,arguments:arguments,notes:notes,state:state)}
+                    }catch{observation="工具失败："+error.localizedDescription}
+                    guard generation==token else{return}
+                    checkpoint?.context.append(tool:tool,arguments:arguments,output:observation)
+                    guard let exchange=checkpoint?.context.exchanges.last else{throw AIError.configuration}
+                    steps.append(.init(kind:exchange.succeeded ? .tool:.error,title:tool,detail:observation,arguments:arguments,summary:exchange.summary))
+                    try persist()
+                    try Task.checkCancellation();guard generation==token else{return}
+                    phase=exchange.succeeded ? .toolDone(tool):.toolFailed(tool,observation)
+                }
+                throw AIError.generation("已达到 24 次工具调用上限，任务记录已保留。")
+            }catch{
+                guard generation==token else{return}
+                if Task.isCancelled || error is CancellationError {(phase,issue)=(.cancelled,nil)}
+                else{
+                    var message=friendly(error)
+                    do{try persist()}catch{message+="\n任务记录保存失败："+error.localizedDescription}
+                    issue=message;phase = .failed(message)
+                }
+            }
+        }
+    }
+    private func generate(_ request:AIRequest,step:Int,token:UUID)async throws->String {
+        for attempt in 0...1 {
+            try Task.checkCancellation()
+            requestStartedAt=Date();requestElapsed=0
+            phase=attempt==0 ? .connecting(step):.retrying(step)
+            let index=diagnostics.count
+            diagnostics.append(.init(step:step,attempt:attempt+1,model:request.profile.modelID,inputBytes:request.system.utf8.count+request.messages.reduce(0){$0+$1.text.utf8.count},startedAt:requestStartedAt))
+            let buffer=AgentTextBuffer()
+            do{
+                _=try await client.generate(request,onThinking:{await MainActor.run{[weak self] in guard let self,self.generation==token else{return};self.diagnostics[index].firstThinkingAfter=self.diagnostics[index].firstThinkingAfter ?? Date().timeIntervalSince(self.requestStartedAt);self.phase = .thinking(step)}},onConnection:{event in
+                    await MainActor.run{[weak self] in
+                        guard let self,self.generation==token else{return}
+                        switch event {
+                        case .connected(let status,let requestID):
+                            self.diagnostics[index].status=status;self.diagnostics[index].requestID=requestID
+                            self.diagnostics[index].connectedAfter=Date().timeIntervalSince(self.requestStartedAt)
+                            self.phase = .waiting(step)
+                        case .keepAlive:self.diagnostics[index].lastKeepAliveAfter=Date().timeIntervalSince(self.requestStartedAt)
+                        }
+                    }
+                },onText:{text in
+                    await buffer.update(text)
+                    if !text.isEmpty{await MainActor.run{[weak self] in guard let self,self.generation==token else{return};self.diagnostics[index].firstTextAfter=self.diagnostics[index].firstTextAfter ?? Date().timeIntervalSince(self.requestStartedAt);self.phase = .receiving(step)}}
+                })
+                guard generation==token else{throw CancellationError()}
+                diagnostics[index].elapsed=Date().timeIntervalSince(requestStartedAt)
+                return await buffer.value()
+            }catch{
+                guard generation==token else{throw CancellationError()}
+                diagnostics[index].elapsed=Date().timeIntervalSince(requestStartedAt);diagnostics[index].errorCode=(error as NSError).code
+                guard AgentRetryPolicy.permits(error,attempt:attempt) else{throw error}
+                phase = .retrying(step)
+                try await Task.sleep(for:.seconds(2))
+            }
+        }
+        throw AIError.incomplete
+    }
+    private func persist()throws {
+        try FileManager.default.createDirectory(at:checkpointURL.deletingLastPathComponent(),withIntermediateDirectories:true)
+        guard var saved=checkpoint else{return}
+        saved.diagnostics=diagnostics
+        let data=try JSONEncoder().encode(saved)
+        try data.write(to:checkpointURL.deletingLastPathComponent().appendingPathComponent(saved.context.id.uuidString+".json"),options:.atomic)
+        try data.write(to:checkpointURL,options:.atomic)
+    }
+    func stop(){generation=UUID();task?.cancel();task=nil;clock?.cancel();clock=nil;running=false;phase = .cancelled}
+    private func friendly(_ error: Error) -> String {
+        if let url = error as? URLError {
+            switch url.code {
+            case .timedOut: return "网络请求超时，请检查网络或 API 地址后重试。"
+            case .notConnectedToInternet: return "当前没有网络连接，请连接网络后重试。"
+            case .cannotConnectToHost, .cannotFindHost: return "无法连接 AI 服务，请检查 API 地址和网络。"
+            case .networkConnectionLost: return "网络连接中断，请重试。"
+            default: return "网络错误：\(url.localizedDescription)"
+            }
+        }
+        if let ai = error as? AIError { return ai.errorDescription ?? ai.localizedDescription }
+        return error.localizedDescription
+    }
+
+    private func execute(tool: String, arguments: [String: String], notes: AgentNoteStore, state: AgentRunState) async -> String {
+        if let result=await AgentToolWorkspace.shared.execute(tool:tool,arguments:arguments){return result}
+        switch tool {
+        case "list_notes","search_notes":
+            if let issue=notes.issue{return "读取失败："+issue}
+            let items=tool=="search_notes" ? notes.search(arguments["query"] ?? ""):notes.notes
+            let offset=Int(arguments["offset"] ?? "0") ?? 0,limit=min(50,Int(arguments["limit"] ?? "20") ?? 20)
+            return json(["total":items.count,"items":items.dropFirst(offset).prefix(limit).map{["id":$0.id.uuidString,"title":$0.title]},"nextOffset":offset+limit<items.count ? offset+limit:NSNull()])
+        case "read_note":
+            guard let note = notes.find(arguments["id"] ?? "") else { return "未找到笔记。" }
+            let offset=min(Int(arguments["offset"] ?? "0") ?? 0,note.body.count),limit=min(8000,Int(arguments["limit"] ?? "4000") ?? 4000)
+            return json(["id":note.id.uuidString,"title":note.title,"totalCharacters":note.body.count,"offset":offset,"nextOffset":offset+limit<note.body.count ? offset+limit:NSNull(),"content":String(note.body.dropFirst(offset).prefix(limit))])
+        case "create_note":
+            if state.created >= 5 && !state.bulkApproved {
+                phase = .approval("批量创建笔记")
+                let approved = await ApprovalCenter.shared.request(.init(kind: .bulkCreate, title: "批量创建笔记", detail: "本轮已创建 \(state.created) 条笔记，是否继续创建更多？", count: state.created + 1))
+                guard !Task.isCancelled else{return "工具失败：任务已取消"}
+            guard approved else {
+                    phase = .toolFailed("批量创建笔记", "用户拒绝继续创建。")
+                    return "用户拒绝继续创建笔记。"
+                }
+                state.bulkApproved = true
+            }
+            phase = .tool("创建笔记")
+            guard let note = notes.create(title: arguments["title"] ?? "未命名笔记", body: arguments["body"] ?? "") else{return "保存失败："+(notes.issue ?? "未知原因")}
+            state.created += 1
+            return json(["id":note.id.uuidString,"title":note.title,"operation":"created"])
+        case "update_note":
+            guard let note = notes.find(arguments["id"] ?? "") else { return "未找到笔记。" }
+            let detail = "笔记：\(note.title)\n" + String((arguments["body"] ?? arguments["title"] ?? "").prefix(500))
+            phase = .approval("修改笔记")
+            let approved = await ApprovalCenter.shared.request(.init(kind: .modify, title: "修改笔记", detail: detail, count: 1))
+            guard !Task.isCancelled else{return "工具失败：任务已取消"}
+            guard approved else {
+                phase = .toolFailed("修改笔记", "用户拒绝修改。")
+                return "用户拒绝修改。"
+            }
+            phase = .tool("修改笔记")
+            guard let updated = notes.update(id: note.id, title: arguments["title"], body: arguments["body"]) else { return "更新失败。" }
+            return json(["id":updated.id.uuidString,"title":updated.title,"operation":"updated"])
+        case "append_note":
+            guard let note = notes.find(arguments["id"] ?? "") else { return "未找到笔记。" }
+            let detail = "笔记：\(note.title)\n追加：\(String((arguments["text"] ?? "").prefix(500)))"
+            phase = .approval("追加笔记")
+            let approved = await ApprovalCenter.shared.request(.init(kind: .modify, title: "追加笔记", detail: detail, count: 1))
+            guard !Task.isCancelled else{return "工具失败：任务已取消"}
+            guard approved else {
+                phase = .toolFailed("追加笔记", "用户拒绝追加。")
+                return "用户拒绝追加。"
+            }
+            phase = .tool("追加笔记")
+            guard let updated = notes.append(id: note.id, text: arguments["text"] ?? "") else { return "追加失败。" }
+            return json(["id":updated.id.uuidString,"title":updated.title,"operation":"appended"])
+        case "delete_note":
+            guard let note = notes.find(arguments["id"] ?? "") else { return "未找到笔记。" }
+            phase = .approval("删除笔记")
+            let approved = await ApprovalCenter.shared.request(.init(kind: .delete, title: "删除笔记", detail: note.title, count: state.deleted + 1))
+            guard !Task.isCancelled else{return "工具失败：任务已取消"}
+            guard approved else {
+                phase = .toolFailed("删除笔记", "用户拒绝删除。")
+                return "用户拒绝删除。"
+            }
+            phase = .tool("删除笔记")
+            guard notes.delete(note) else{return "删除失败："+(notes.issue ?? "未知原因")}
+            state.deleted += 1
+            return json(["id":note.id.uuidString,"title":note.title,"operation":"deleted"])
+        default:
+            return "未知工具：\(tool)"
+        }
+    }
+    private func json(_ value:Any)->String {
+        do{return String(decoding:try JSONSerialization.data(withJSONObject:value,options:[.sortedKeys]),as:UTF8.self)}
+        catch{return "工具失败："+error.localizedDescription}
+    }
+}

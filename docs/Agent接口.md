@@ -89,7 +89,8 @@ Application Support/LearningReader/Approvals/log.jsonl
 - URL Scheme 路由：`Apps/iOS/UI/LearningReaderApp.swift`
 - App Intents：`Apps/iOS/Study/ZhixuIntents.swift`
 - AI 笔记存储：`Apps/iOS/Study/AgentNotes.swift`
-- Agent Runtime：`Apps/iOS/Study/AgentNotes.swift`
+- Agent Runtime：[AgentRunner](../Apps/iOS/Study/AgentRunner.swift)
+- 工具定义、参数校验与上下文：[AgentContext](../Sources/AICore/AgentContext.swift)
 
 ## 学习资料工具
 
@@ -98,3 +99,13 @@ Application Support/LearningReader/Approvals/log.jsonl
 创建习题／闪卡保存为未核验本地草稿，不改课程文件、不自动安排复习；在 Agent 的“习题草稿”中查看并人工确认加入复习。创建内容由现有批准模式控制。新工具调用最多 24 步，分页结果不代表整库总量。
 
 Agent 笔记读取失败禁止覆盖；写盘成功后才发布新状态，失败通过错误提示保留用户输入。原生回归入口：[AgentReliabilityTests](../Apps/iOS/Tests/AgentReliabilityTests.swift)。
+
+## 多步任务
+
+工具详情默认折叠，展开查看参数与完整结果。模型收到结构化调用／结果对，参数定义与验证共用工具注册表；完整结果由任务记录保存，模型可使用 `read_tool_result` 分页重读。
+
+上下文按模型容量、输出预留与保守字节预算组织，旧结果转为包含调用 ID、来源、分页及创建记录 ID 的检查点；检查点不是课程原文。用户目标不截断，超预算时明确停止。
+
+同一任务及断点恢复保持 OpenCode 会话 ID，复用网络客户端。临时网络失败最多自动重试一次模型请求，不重放已完成的工具；授权和额度错误不自动重试。失败后使用“从断点继续”；应用重开可恢复最近任务，使用原服务配置。
+
+任务原始结果保存在 Application Support/LearningReader/AgentRuns。连接诊断可在错误卡片导出，仅含步骤、模型、输入字节数、HTTP 状态、请求 ID 和耗时，不含 Key 或课程正文。测试入口：[AgentRuntimeTests](../Apps/iOS/Tests/AgentRuntimeTests.swift)、[AgentContextTests](../Tests/AICoreTests/AgentContextTests.swift)。界面及真实服务的端到端验收由用户操作。

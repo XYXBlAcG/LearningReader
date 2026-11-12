@@ -23,8 +23,7 @@ struct AgentExerciseDraft:Codable,Identifiable {
     private let draftsURL=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("LearningReader/AgentNotes/exercises.json")
     func connect(model:ReaderModel,ai:AIWorkspace,classroom:ClassroomWorkspace,journal:LearningJournal,pdfs:LocalPDFLibrary?=nil){self.model=model;self.ai=ai;self.classroom=classroom;self.journal=journal;self.pdfs=pdfs}
     func execute(tool:String,arguments a:[String:String]) async->String? {
-        let names=["get_library_overview","list_courses","list_files","search_course","read_file","list_user_data","read_user_data","create_exercise","create_flashcard","list_exercises","read_exercise","list_local_pdfs","read_pdf"]
-        guard names.contains(tool) else{return nil}
+        guard AgentToolDefinition.all.first(where:{$0.name==tool})?.scope == .workspace else{return nil}
         do {
             guard let model,let ai,let classroom,let journal else{throw ReaderError.course("资料工作区尚未就绪")}
             let offset=max(0,Int(a["offset"] ?? "0") ?? 0),limit=min(50,max(1,Int(a["limit"] ?? "20") ?? 20))
@@ -86,7 +85,7 @@ struct AgentExerciseDraft:Codable,Identifiable {
                 let existing=try drafts()
                 if let old=existing.first(where:{$0.question==question && $0.answer==answer && $0.source?.courseID==source?.courseID}){return try json(["id":old.id.uuidString,"duplicate":true,"verification":old.verification])}
                 let approved=await ApprovalCenter.shared.request(.init(kind:.create,title:"创建待核验习题",detail:title+"\n"+question+"\n答案："+answer,count:1))
-                guard approved else{return "用户拒绝创建习题"}
+                guard approved,!Task.isCancelled else{return "用户拒绝创建习题"}
                 var items=try drafts()
                 if let old=items.first(where:{$0.question==question && $0.answer==answer && $0.source?.courseID==source?.courseID}){return try json(["id":old.id.uuidString,"duplicate":true,"verification":old.verification])}
                 let item=AgentExerciseDraft(title:title,question:question,answer:answer,source:source,kind:tool=="create_flashcard" ? "knowledge":"question")

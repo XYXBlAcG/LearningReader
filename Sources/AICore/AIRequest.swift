@@ -5,9 +5,9 @@ public struct AIRequest: Sendable {
     public let key: String
     public let system: String
     public let messages: [AIMessage]
-    public let sessionID: String?
+    public let sessionID: String
     public init(profile: AIProfile, key: String, system: String, messages: [AIMessage], sessionID: String? = nil) {
-        self.profile = profile; self.key = key; self.system = system; self.messages = messages; self.sessionID = sessionID
+        self.profile = profile; self.key = key; self.system = system; self.messages = messages; self.sessionID = sessionID ?? UUID().uuidString
     }
     private var requestModel: String { profile.normalizedModelID }
     public func urlRequest() throws -> URLRequest {
@@ -18,10 +18,11 @@ public struct AIRequest: Sendable {
         var request = URLRequest(url: try profile.endpoint())
         request.httpMethod = "POST"
         request.timeoutInterval = 120
+        request.setValue("Zhixu/" + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1"), forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         if profile.providerKind == .openCodeGo || URL(string: profile.baseURL)?.host == "opencode.ai" {
-            let value = sessionID ?? UUID().uuidString
+            let value = sessionID
             request.setValue(value.hasPrefix("ses_") ? value : "ses_" + value, forHTTPHeaderField: "x-opencode-session")
         }
         var body: [String: Any]

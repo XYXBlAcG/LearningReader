@@ -1,5 +1,10 @@
 import Foundation
 
+public enum AIConnectionEvent:Sendable {
+    case connected(status:Int,requestID:String?)
+    case keepAlive
+}
+
 public final class AIClient: Sendable {
     private let session: URLSession
     private let ownsSession: Bool
@@ -13,9 +18,10 @@ public final class AIClient: Sendable {
     deinit { if ownsSession { session.invalidateAndCancel() } }
 
     @discardableResult
-    public func generate(_ request: AIRequest, onThinking: @Sendable () async -> Void = {}, onText: @Sendable (String) async -> Void) async throws -> AIUsage? {
+    public func generate(_ request: AIRequest, onThinking: @Sendable () async -> Void = {}, onConnection: @Sendable (AIConnectionEvent) async -> Void = { _ in }, onText: @Sendable (String) async -> Void) async throws -> AIUsage? {
         let (bytes, response) = try await session.bytes(for: request.urlRequest())
         guard let http = response as? HTTPURLResponse else { throw AIError.invalidStream }
+        await onConnection(.connected(status:http.statusCode,requestID:http.value(forHTTPHeaderField:"x-request-id") ?? http.value(forHTTPHeaderField:"request-id")))
         guard (200..<300).contains(http.statusCode) else {
             let contentType = http.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
             guard contentType.contains("application/json") else { throw AIError.service(http.statusCode) }
@@ -39,6 +45,7 @@ public final class AIClient: Sendable {
             line.append(byte)
             guard line.count <= 2_000_000 else { throw AIError.invalidStream }
             if byte != 10 { continue }
+            if line.first == 58 {await onConnection(.keepAlive)}
             for data in try parser.append(line) {
                 for event in try AIStream.decode(data, api: request.profile.api) {
                     switch event {
