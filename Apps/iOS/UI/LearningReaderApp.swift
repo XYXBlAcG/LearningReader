@@ -8,7 +8,11 @@ import PracticeCore
 struct LearningReaderApp: App {
     @StateObject private var model = ReaderModel()
     @StateObject private var ai = AIWorkspace()
+    @StateObject private var toast = ToastCenter()
     @AppStorage("appearance") private var appearance = AppearancePreference.system
+    init() {
+        AgentBackgroundTasks.shared.register()
+    }
     var body: some Scene {
         WindowGroup {
             LearningView(model: model)
@@ -16,6 +20,7 @@ struct LearningReaderApp: App {
                 .environmentObject(ai.study)
                 .environmentObject(ai.practice)
                 .environmentObject(ai.annotations)
+                .environmentObject(toast)
                 .frame(minWidth: 320, minHeight: 420)
                 .preferredColorScheme(appearance.scheme)
         }
@@ -31,9 +36,17 @@ struct LearningView: View {
     @StateObject private var catalogVisibility=CatalogVisibilityStore()
     @StateObject private var webWorkspace=WebWorkspaceModel()
     @StateObject private var pdfLibrary=LocalPDFLibrary()
-    @StateObject private var toast=ToastCenter()
+    @StateObject private var handwrittenNotes=HandwrittenNoteStore()
+    @StateObject private var agentNotes=AgentNoteStore.shared
+    @EnvironmentObject private var toast:ToastCenter
     @State private var classrooms=false
     @State private var tab=LearningTab.home
+    @State private var selectedNoteID:UUID?
+    @State private var agentWorkspace=false
+    @State private var pendingAgentCommand=""
+    @State private var pendingAgentNoteID:UUID?
+    @State private var urlCreateDates:[Date]=[]
+    @State private var urlDeleteDates:[Date]=[]
     @State private var reviewID:UUID?
     @State private var chapterSource:LearningLocation?
     @AppStorage("readerFontScale") private var readerFontScale=1.0
@@ -57,7 +70,9 @@ struct LearningView: View {
     @State private var exportPaper=false
     @State private var report=false
     @State private var reference:ReferenceStudy?
-    @State private var tools = false
+    @State private var assistantPanel=false
+    @State private var assistantTab:AssistantTab = .tools
+    @State private var homeAIContext:HomeAIContext?
     @State private var globalSearch=false
     @State private var practiceFilter=0
     @State private var pdfReader=false
@@ -70,15 +85,30 @@ struct LearningView: View {
     var body:some View {
         ZStack {
             pageBackground.ignoresSafeArea()
-            readerDetail
+            assistantHost
         }
-        .toastOverlay()
-        .environmentObject(toast)
         .tint(AppTheme.accent)
         .modifier(AIHost(interaction:interaction))
+        .onChange(of:handwrittenNotes.issue){_,value in if let value{toast.show(value)}}
+        .onChange(of:agentNotes.issue){_,value in if let value{toast.show(value)}}
         .modifier(WebWorkspaceHost(model:webWorkspace))
         .onChange(of:currentLocation){_,_ in
             if let location=currentLocation {journal.record(location)}
+        }
+        .onChange(of:assistantPanel){_,open in
+            if !open {pendingAgentCommand="";pendingAgentNoteID=nil}
+        }
+        .onOpenURL{handleURL($0)}
+        .onReceive(NotificationCenter.default.publisher(for:ZhixuIntentBridge.commandNotification)){notification in
+            guard let command=notification.object as? String else{return}
+            UserDefaults.standard.removeObject(forKey:ZhixuIntentBridge.commandKey)
+            openAgent(command:command)
+        }
+        .task {
+            if let command=UserDefaults.standard.string(forKey:ZhixuIntentBridge.commandKey),!command.isEmpty {
+                UserDefaults.standard.removeObject(forKey:ZhixuIntentBridge.commandKey)
+                openAgent(command:command)
+            }
         }
         .onChange(of:model.syncing){old,new in
             guard manualSync,old,!new else{return}
@@ -112,9 +142,34 @@ struct LearningView: View {
                 .tabItem { Label(LearningTab.catalog.title, systemImage: LearningTab.catalog.symbol) }
         }
     }
+    @ViewBuilder private var rootView:some View {
+        if sizeClass == .regular {
+            NavigationSplitView {
+                courseSidebar
+                    .toolbar {
+                        ToolbarItem(placement:.topBarLeading){syncButton}
+                        navigationMenu
+                    }
+            } detail: {
+                iPadDetail
+            }
+        } else {
+            rootTabView
+        }
+    }
+    @ViewBuilder private var iPadDetail:some View {
+        if let noteID=selectedNoteID {
+            NavigationStack {
+                HandwrittenNoteEditor(noteID:noteID,store:handwrittenNotes,onClose:{selectedNoteID=nil},onDelete:{selectedNoteID=nil})
+                    .id(noteID)
+            }
+        } else {
+            homeTab
+        }
+    }
     private var homeTab:some View {
         NavigationStack {
-            LearningHomeView(model:model,reader:reader,journal:journal,layout:homeLayout,onContinue:{openStudy()},onReview:startReview,onOpen:openLocation,onSettings:{settings=true},onCourses:{tab = .catalog},onClassroom:{classrooms=true},onSearch:{globalSearch=true},onPractice:{practiceFilter=$0;practiceLibrary=true},onPDF:{pdfReader=true})
+            LearningHomeView(model:model,reader:reader,journal:journal,layout:homeLayout,onContinue:{openStudy()},onReview:startReview,onOpen:openLocation,onSettings:{settings=true},onCourses:{if sizeClass == .regular {courses=true}else{tab = .catalog}},onClassroom:{classrooms=true},onSearch:{globalSearch=true},onPractice:{practiceFilter=$0;practiceLibrary=true},onPDF:{pdfReader=true},onAskAI:sizeClass == .regular ? {context in homeAIContext=context;openAssistant(.ask)} : nil)
                 .navigationDestination(isPresented:homeStudyBinding) {
                     StudyScreenLazy(presented:homeStudyBinding,content:{AnyView(studyScreen)})
                 }
@@ -163,8 +218,11 @@ struct LearningView: View {
     }
     @ToolbarContentBuilder private var navigationMenu:some ToolbarContent {
         ToolbarItem(placement:.topBarTrailing){Menu{
-            Section("页面"){ForEach(LearningTab.allCases){page in Button(page.title,systemImage:page.symbol){studyPresented=false;tab=page}}}
+            if sizeClass != .regular {
+                Section("页面"){ForEach(LearningTab.allCases){page in Button(page.title,systemImage:page.symbol){studyPresented=false;tab=page}}}
+            }
             Section("学习工具") {
+                        Button("知序 Agent",systemImage:"sparkles"){openAgent()}
                         Button("本地讲解",systemImage:"tray.full"){localStudies=true}
                         Button("课程术语库",systemImage:"text.book.closed"){reader.send("glossary")}.disabled(reader.state?.hasDocument != true)
                         Button("今日复习与错题集",systemImage:"star"){practiceFilter=0;practiceLibrary=true}
@@ -175,9 +233,9 @@ struct LearningView: View {
     }
     @ViewBuilder private var courseSidebar:some View {
         if let snapshot=model.snapshot {
-            CourseCatalogView(snapshot:snapshot,courseID:model.selected?.id ?? "",reader:reader,visibility:catalogVisibility,html:webWorkspace,pdf:pdfLibrary,onOpenPDF:openPDF,onCourses:{courses=true},onStudies:{localStudies=true},onOpen:open).id(snapshot.id)
+            CourseCatalogView(snapshot:snapshot,courseID:model.selected?.id ?? "",reader:reader,visibility:catalogVisibility,html:webWorkspace,pdf:pdfLibrary,notes:handwrittenNotes,onOpenPDF:openPDF,onCourses:{courses=true},onStudies:{localStudies=true},onAgent:{openAgent()},onOpen:open,showsNotes:sizeClass == .regular,selectedNoteID:selectedNoteID,onCreateNote:createNote,onOpenNote:openNote,onDeleteNote:deleteNote).id(snapshot.id)
         } else {
-            CourseCatalogEmptyView(html:webWorkspace,pdf:pdfLibrary,onOpenPDF:openPDF,onCourses:{courses=true},onStudies:{localStudies=true})
+            CourseCatalogEmptyView(html:webWorkspace,pdf:pdfLibrary,notes:handwrittenNotes,onOpenPDF:openPDF,onCourses:{courses=true},onStudies:{localStudies=true},onAgent:{openAgent()},showsNotes:sizeClass == .regular,selectedNoteID:selectedNoteID,onCreateNote:createNote,onOpenNote:openNote,onDeleteNote:deleteNote)
         }
     }
     @ViewBuilder private var readerMenu:some View {
@@ -227,20 +285,17 @@ struct LearningView: View {
                 }
                 ToolbarItem(placement:.topBarTrailing) {syncButton}
                 ToolbarItem(placement:.topBarTrailing) {
-                    Button { tools.toggle() } label: { Image(systemName:"sidebar.right") }
-                        .accessibilityLabel("本页目录与知识关联")
+                    Button { openAssistant(.tools) } label: { Image(systemName:"sidebar.right") }
+                        .accessibilityLabel("右侧助手面板")
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Menu { readerMenu } label: { Image(systemName: "ellipsis.circle") }.help("阅读与同步设置")
                 }
             }
         }
-        .inspector(isPresented:$tools) {
-            ReaderToolsView(snapshot:model.snapshot,reader:reader,presented:$tools,onOpen:open)
-        }
     }
     private var studyPresentations:some View {
-        rootTabView
+        rootView
             .fullScreenCover(item:$reference){ReferenceStudyView(study:$0).environment(\.courseGlossary,courseGlossary)}
             .sheet(item:$glossaryPresentation){presentation in NativeGlossaryView(presentation:presentation,onOpen:open)}
             .sheet(isPresented:$exportPaper){ExerciseExportView(reader:reader)}
@@ -258,9 +313,22 @@ struct LearningView: View {
                 ForEach(markChoices,id:\.self){id in Button(ai.annotations.items.first(where:{$0.id.uuidString==id})?.quote ?? ai.study.records.first(where:{$0.id.uuidString==id})?.title ?? "查看记录"){openMark(id)}}
             }
     }
+    @ViewBuilder private var assistantHost:some View {
+        if sizeClass == .regular {
+            readerDetail.inspector(isPresented:$assistantPanel) {
+                AssistantPanelView(tab:$assistantTab,presented:$assistantPanel,snapshot:model.snapshot,reader:reader,agentNotes:agentNotes,aiContext:homeAIContext,agentCommand:pendingAgentCommand,agentNoteID:pendingAgentNoteID,onOpen:open)
+            }
+        } else {
+            readerDetail.sheet(isPresented:$assistantPanel) {
+                AssistantPanelView(tab:$assistantTab,presented:$assistantPanel,snapshot:model.snapshot,reader:reader,agentNotes:agentNotes,aiContext:homeAIContext,agentCommand:pendingAgentCommand,agentNoteID:pendingAgentNoteID,onOpen:open)
+                    .presentationDetents([.large])
+            }
+        }
+    }
     private var readerDetail:some View {
         personalPresentations
             .sheet(isPresented:$about){AboutView()}
+            .sheet(isPresented:$agentWorkspace,onDismiss:{pendingAgentCommand="";pendingAgentNoteID=nil}){AgentWorkspaceView(notes:agentNotes,initialCommand:pendingAgentCommand,initialNoteID:pendingAgentNoteID)}
             .sheet(isPresented:$classrooms){ClassroomLibraryView(workspace:classroom,model:model,source:currentLocation)}
             .sheet(item:$chapterSource){source in ChapterReviewEditor(source:source,journal:journal,onRead:{openLocation(source)})}
             .sheet(isPresented: $settings) { AppSettingsView(model: model,reader:reader,journal:journal,classroom:classroom,homeLayout:homeLayout,pdfLibrary:pdfLibrary) }
@@ -274,6 +342,7 @@ struct LearningView: View {
                 Button("知道了") { model.issue = nil }
             } message: { Text(model.issue ?? "") }
             .task {
+                AgentToolWorkspace.shared.connect(model:model,ai:ai,classroom:classroom,journal:journal,pdfs:pdfLibrary)
                 ai.practice.onOpenQuestion=startReview
                 ai.study.onOpenSource={source in
                     reference=nil;localStudies=false
@@ -349,10 +418,11 @@ struct LearningView: View {
         }
     }
     private func openStudy(reviewID:UUID?=nil){
+        selectedNoteID=nil
         self.reviewID=reviewID
         studyPresented=true
     }
-    private func startReview(_ id:UUID){tools=false;openStudy(reviewID:id)}
+    private func startReview(_ id:UUID){openStudy(reviewID:id)}
     private func openPDF(_ file:LocalPDF){
         pdfLibrary.markOpened(file)
         selectedPDF=pdfLibrary.files.first(where:{$0.id==file.id}) ?? file
@@ -367,6 +437,94 @@ struct LearningView: View {
             openStudy()
         }
     }
+    private func handleURL(_ url: URL) {
+        guard let route=ZhixuURLRoute(url) else{return}
+        switch route {
+        case .createNote(let title,let body):
+            createAgentNoteFromURL(title:title,body:body)
+        case .appendNote(let key,let text):
+            guard let note=agentNotes.find(key) else{return}
+            Task { @MainActor in
+                let approved=await ApprovalCenter.shared.request(.init(kind:.modify,title:"通过 URL 追加笔记",detail:"\(note.title)\n\(String(text.prefix(500)))",count:1))
+                guard approved else{return}
+                _=agentNotes.append(id:note.id,text:text)
+                openAgent(noteID:note.id)
+            }
+        case .updateNote(let key,let title,let body):
+            guard let note=agentNotes.find(key) else{return}
+            Task { @MainActor in
+                let detail="\(note.title)\n\(String((body ?? title ?? "").prefix(500)))"
+                let approved=await ApprovalCenter.shared.request(.init(kind:.modify,title:"通过 URL 修改笔记",detail:detail,count:1))
+                guard approved else{return}
+                _=agentNotes.update(id:note.id,title:title,body:body)
+                openAgent(noteID:note.id)
+            }
+        case .deleteNote(let key):
+            guard let note=agentNotes.find(key) else{return}
+            let now=Date()
+            urlDeleteDates=urlDeleteDates.filter{now.timeIntervalSince($0)<60}
+            let count=urlDeleteDates.count+1
+            Task { @MainActor in
+                let approved=await ApprovalCenter.shared.request(.init(kind:.delete,title:"通过 URL 删除笔记",detail:note.title,count:count))
+                guard approved else{return}
+                urlDeleteDates.append(now)
+                agentNotes.delete(note)
+            }
+        case .openNote(let key):
+            guard let note=agentNotes.find(key) else{return}
+            openAgent(noteID:note.id)
+        case .runAgent(let command):
+            openAgent(command:command)
+        case .refreshRepository:
+            model.sync()
+            toast.show("正在刷新课程…",icon:"arrow.clockwise")
+        case .createHandwrittenNote:
+            guard let note=handwrittenNotes.create() else{return}
+            tab = .home
+            studyPresented=false
+            selectedNoteID=note.id
+        }
+    }
+    private func openAssistant(_ tab:AssistantTab) {
+        assistantTab=tab
+        assistantPanel=true
+    }
+    private func openAgent(command:String="",noteID:UUID?=nil) {
+        pendingAgentCommand=command
+        pendingAgentNoteID=noteID
+        if sizeClass == .regular { openAssistant(.agent) }
+        else { agentWorkspace=true }
+    }
+    private func createAgentNoteFromURL(title:String,body:String) {
+        let now=Date()
+        urlCreateDates=urlCreateDates.filter{now.timeIntervalSince($0)<60}
+        if urlCreateDates.count >= 5 {
+            Task { @MainActor in
+                let approved=await ApprovalCenter.shared.request(.init(kind:.bulkCreate,title:"批量创建笔记",detail:"一分钟内已通过 URL 创建 \(urlCreateDates.count) 条笔记，是否继续？",count:urlCreateDates.count+1))
+                guard approved else{return}
+                urlCreateDates=[]
+                if let note=agentNotes.create(title:title,body:body){openAgent(noteID:note.id)}
+            }
+        } else {
+            urlCreateDates.append(now)
+            if let note=agentNotes.create(title:title,body:body){openAgent(noteID:note.id)}
+        }
+    }
+    private func createNote() {
+        guard let note=handwrittenNotes.create() else{return}
+        tab = .home
+        studyPresented=false
+        selectedNoteID=note.id
+    }
+    private func openNote(_ note:HandwrittenNote) {
+        tab = .home
+        studyPresented=false
+        selectedNoteID=note.id
+    }
+    private func deleteNote(_ note:HandwrittenNote) {
+        handwrittenNotes.delete(note)
+        if selectedNoteID==note.id {selectedNoteID=nil}
+    }
     private func openMark(_ value:String){
         guard let id=UUID(uuidString:value) else {return}
         if let item=ai.annotations.items.first(where:{$0.id==id && $0.source.courseID==model.selected?.id}){personalAnnotation=item}
@@ -380,9 +538,9 @@ struct LearningView: View {
         }
     }
     private func open(_ target:ReaderDocumentTarget) {
+        if sizeClass == .regular { tab = .home }
         openStudy()
         if let course=model.selected {openTarget(target,courseID:course.id)}
-        if sizeClass == .compact { tools=false }
     }
 
 }

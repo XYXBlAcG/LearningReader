@@ -80,39 +80,50 @@ struct SyncSettingsView: View {
                 let client = GitHubSyncClient()
                 try await ensureBranch(client: client, repository: target, branch: "zhixu", token: token)
                 let manifestFile = try await client.read(repository: target, path: ".zhixu/manifest.json", branch: "zhixu", token: token)
-                var manifest = manifestFile.flatMap { try? JSONDecoder().decode(SyncManifest.self, from: $0.data) } ?? SyncManifest()
+                var manifest = try SyncDecoding.manifest(manifestFile?.data)
                 let remoteFile = try await client.read(repository: target, path: ".zhixu/data.json", branch: "zhixu", token: token)
                 try validateOwnership(path: ".zhixu/data.json", remote: remoteFile, manifest: manifest)
-                let remote = remoteFile.flatMap { try? JSONDecoder().decode(SyncPayload.self, from: $0.data) } ?? SyncPayload()
+                let remote = try SyncDecoding.payload(remoteFile?.data)
+                guard remote.courseKey.isEmpty || remote.courseKey==courseKey else{throw ReaderError.course("远程数据不属于当前课程，已停止同步")}
+                if let error=annotations.issue ?? study.issue ?? classroom.issue ?? journal.issue {throw ReaderError.course(error)}
+                let baselines=SyncBaselineStore(),baselineKey=StudySource.hash(target.fullName+":"+courseKey)
+                let baseline=try baselines.load(baselineKey)
                 var local = SyncPayload()
                 local.courseKey = courseKey
                 local.annotations = annotations.items
-                local.studies = study.allRecords()
+                local.studies = try study.allRecordsChecked()
                 local.lessons = classroom.lessons
                 local.journal = journal.archive
-                let merged = local.merged(with: remote)
+                let merged = local.recordingDeletions(since:baseline).merged(with: remote)
                 let data = try JSONEncoder().encode(merged)
-                let sha = try await writeWithRetry(client: client, repository: target, path: ".zhixu/data.json", branch: "zhixu", message: "知序同步：\(course.title)", data: data, sha: remoteFile?.sha, token: token)
+                let sha = try await client.write(repository: target, path: ".zhixu/data.json", branch: "zhixu", message: "知序同步：\(course.title)", data: data, sha: remoteFile?.sha, token: token)
                 manifest.files[".zhixu/data.json"] = SyncFileRecord(sha256: StudySource.hash(String(decoding: data, as: UTF8.self)))
                 let targetManifestData = try JSONEncoder().encode(manifest)
-                _ = try await writeWithRetry(client: client, repository: target, path: ".zhixu/manifest.json", branch: "zhixu", message: "知序同步：文件清单", data: targetManifestData, sha: manifestFile?.sha, token: token)
+                _ = try await client.write(repository: target, path: ".zhixu/manifest.json", branch: "zhixu", message: "知序同步：文件清单", data: targetManifestData, sha: manifestFile?.sha, token: token)
                 await MainActor.run {
+                    let deleted=merged.deletedKeys ?? [:]
+                    for item in annotations.items where deleted["annotation:"+item.id.uuidString] != nil {_=annotations.delete(item)}
+                    study.delete(Set(study.records.filter{deleted["study:"+$0.id.uuidString] != nil}.map(\.id)))
+                    for item in classroom.lessons where deleted["lesson:"+item.id.uuidString] != nil {classroom.delete(item.id)}
+                    journal.removeSyncedChapters(Set(journal.archive.chapters.filter{deleted["chapter:"+$0.id.uuidString] != nil}.map(\.id)))
                     annotations.merge(merged.annotations)
                     study.merge(merged.studies)
                     classroom.merge(merged.lessons)
                     journal.merge(merged.journal)
                     if mainRepositoryName.isEmpty { mainRepositoryName = main.fullName }
-                    status = "已同步 · \(sha.prefix(8))"
+                    status = "个人记录已同步，正在同步配置…"
                 }
                 let mainManifestFile = try await client.read(repository: main, path: ".zhixu/manifest.json", branch: "zhixu", token: token)
-                var mainManifest = mainManifestFile.flatMap { try? JSONDecoder().decode(SyncManifest.self, from: $0.data) } ?? SyncManifest()
+                var mainManifest = try SyncDecoding.manifest(mainManifestFile?.data)
                 let configFile = try await client.read(repository: main, path: ".zhixu/config/ai.json", branch: "zhixu", token: token)
                 try validateOwnership(path: ".zhixu/config/ai.json", remote: configFile, manifest: mainManifest)
                 let configData = try await syncSettings(client: client, repository: main, branch: "zhixu", token: token, existing: configFile)
                 mainManifest.files[".zhixu/config/ai.json"] = SyncFileRecord(sha256: StudySource.hash(String(decoding: configData, as: UTF8.self)))
                 let mainManifestData = try JSONEncoder().encode(mainManifest)
-                _ = try await writeWithRetry(client: client, repository: main, path: ".zhixu/manifest.json", branch: "zhixu", message: "知序同步：文件清单", data: mainManifestData, sha: mainManifestFile?.sha, token: token)
-                await MainActor.run { forceOverwrite = false; externalPath = nil; syncing = false }
+                _ = try await client.write(repository: main, path: ".zhixu/manifest.json", branch: "zhixu", message: "知序同步：文件清单", data: mainManifestData, sha: mainManifestFile?.sha, token: token)
+                if let error=annotations.issue ?? study.issue ?? classroom.issue ?? journal.issue {throw ReaderError.course(error)}
+                try baselines.save(merged,key:baselineKey)
+                await MainActor.run { status="已同步 · \(sha.prefix(8))";forceOverwrite = false; externalPath = nil; syncing = false }
             } catch {
                 await MainActor.run {
                     syncing = false
@@ -137,14 +148,6 @@ struct SyncSettingsView: View {
         try await client.createBranch(repository: repository, branch: branch, from: head, token: token)
     }
 
-    private func writeWithRetry(client: GitHubSyncClient, repository: Repository, path: String, branch: String, message: String, data: Data, sha: String?, token: String) async throws -> String {
-        do { return try await client.write(repository: repository, path: path, branch: branch, message: message, data: data, sha: sha, token: token) }
-        catch {
-            let latest = try await client.read(repository: repository, path: path, branch: branch, token: token)
-            return try await client.write(repository: repository, path: path, branch: branch, message: message, data: data, sha: latest?.sha, token: token)
-        }
-    }
-
     private func validateOwnership(path: String, remote: GitHubFile?, manifest: SyncManifest) throws {
         guard let remote, manifest.files[path]?.createdBy != "zhixu", !forceOverwrite else { return }
         throw SyncOwnershipError.external(path)
@@ -152,14 +155,15 @@ struct SyncSettingsView: View {
 
     private func syncSettings(client: GitHubSyncClient, repository: Repository, branch: String, token: String, existing: GitHubFile?) async throws -> Data {
         try await ensureBranch(client: client, repository: repository, branch: branch, token: token)
-        let remote = existing.flatMap { try? JSONDecoder().decode(AISettings.self, from: $0.data) } ?? AISettings()
+        let remote = try existing.map{try JSONDecoder().decode(AISettings.self,from:$0.data)} ?? AISettings()
         if (remote.updatedAt ?? .distantPast) > (ai.settings.updatedAt ?? .distantPast) {
             await MainActor.run { ai.update(remote) }
+            if let issue=ai.issue{throw ReaderError.course(issue)}
         }
         var upload = ai.settings
         upload.updatedAt = Date()
         let data = try JSONEncoder().encode(upload)
-        _ = try await writeWithRetry(client: client, repository: repository, path: ".zhixu/config/ai.json", branch: branch, message: "知序同步：AI 配置", data: data, sha: existing?.sha, token: token)
+        _ = try await client.write(repository: repository, path: ".zhixu/config/ai.json", branch: branch, message: "知序同步：AI 配置", data: data, sha: existing?.sha, token: token)
         return data
     }
 }

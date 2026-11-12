@@ -9,6 +9,7 @@ struct HomeAIContext {
 
 struct HomeAIView: View {
     let context: HomeAIContext?
+    var onClose: (() -> Void)? = nil
     @EnvironmentObject private var workspace: AIWorkspace
     @EnvironmentObject private var library: StudyWorkspace
     @EnvironmentObject private var toast: ToastCenter
@@ -22,6 +23,7 @@ struct HomeAIView: View {
     @State private var media: AIImageSource?
     @State private var renderingIssue: String?
     @State private var transcriptHeight: Double = 1
+    @State private var runStartedAt: Date?
 
     private var saved: Bool {
         guard let conversation else { return false }
@@ -74,7 +76,9 @@ struct HomeAIView: View {
                                 .frame(height: max(1, transcriptHeight))
                                 .background(Color(uiColor: .systemBackground))
                         }
-                        if session.running { loadingRow(session) }
+                        if session.running {
+                            AIProgressRow(startedAt: runStartedAt, thinking: session.thinking, answerEmpty: session.answer.isEmpty, thoughtCompleted: session.thoughtCompleted, onStop: { session.stop() })
+                        }
                     }
                     status(session)
                     Color.clear.frame(height: 1).id("bottom")
@@ -91,6 +95,13 @@ struct HomeAIView: View {
             }
             .onChange(of: session.thinking) { _, _ in
                 withAnimation(.snappy(duration: 0.22)) { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+            .onChange(of: session.running) { _, running in
+                runStartedAt = running ? Date() : nil
+                withAnimation(.snappy(duration: 0.22)) { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+            .onAppear {
+                if session.running, runStartedAt == nil { runStartedAt = Date() }
             }
         }
     }
@@ -201,19 +212,6 @@ struct HomeAIView: View {
         .background(Color(uiColor: .systemBackground))
     }
 
-    private func loadingRow(_ session: AIConversation) -> some View {
-        HStack(spacing: 8) {
-            ProgressView().controlSize(.small)
-            Text(session.thinking ? "正在思考…" : session.answer.isEmpty ? "正在等待回答…" : "正在讲解…")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 0)
-            Button("停止") { session.stop() }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-        }
-    }
-
     private var menu: some View {
         Menu {
             if conversation != nil {
@@ -290,7 +288,7 @@ struct HomeAIView: View {
 
     private func close() {
         stopAndFlush()
-        dismiss()
+        if let onClose { onClose() } else { dismiss() }
     }
 
     private func stopAndFlush() {

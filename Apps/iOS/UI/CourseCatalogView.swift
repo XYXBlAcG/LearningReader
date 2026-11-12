@@ -9,10 +9,17 @@ struct CourseCatalogView: View {
     @ObservedObject var visibility: CatalogVisibilityStore
     @ObservedObject var html: WebWorkspaceModel
     @ObservedObject var pdf: LocalPDFLibrary
+    @ObservedObject var notes: HandwrittenNoteStore
     let onOpenPDF: (LocalPDF) -> Void
     let onCourses: () -> Void
     var onStudies: (() -> Void)?
+    var onAgent: (() -> Void)?
     let onOpen: (ReaderDocumentTarget) -> Void
+    var showsNotes = false
+    var selectedNoteID: UUID?
+    var onCreateNote: () -> Void = {}
+    var onOpenNote: (HandwrittenNote) -> Void = { _ in }
+    var onDeleteNote: (HandwrittenNote) -> Void = { _ in }
     @State private var index: CourseNavigationIndex?
     @State private var managing = false
     @State private var expansion = CourseTreeExpansion()
@@ -40,6 +47,9 @@ struct CourseCatalogView: View {
     var body: some View {
         List {
             if query.isEmpty {
+                if showsNotes {
+                    CatalogNotesSection(store: notes, selectedNoteID: selectedNoteID, onCreate: onCreateNote, onOpen: onOpenNote, onDelete: onDeleteNote)
+                }
                 contentSections
                 CatalogLocalFilesSection(html: html, pdf: pdf, onOpenPDF: onOpenPDF)
                 toolsSection
@@ -137,6 +147,9 @@ struct CourseCatalogView: View {
 
     @ViewBuilder private var toolsSection: some View {
         Section("工具") {
+            if let onAgent {
+                Button("知序 Agent", systemImage: "sparkles", action: onAgent)
+            }
             Button("课程仓库", systemImage: "books.vertical", action: onCourses)
             if let onStudies {
                 Button("本地讲解", systemImage: "tray.full", action: onStudies)
@@ -178,12 +191,22 @@ struct CourseCatalogView: View {
 struct CourseCatalogEmptyView: View {
     @ObservedObject var html: WebWorkspaceModel
     @ObservedObject var pdf: LocalPDFLibrary
+    @ObservedObject var notes: HandwrittenNoteStore
     let onOpenPDF: (LocalPDF) -> Void
     let onCourses: () -> Void
     let onStudies: () -> Void
+    var onAgent: (() -> Void)?
+    var showsNotes = false
+    var selectedNoteID: UUID?
+    var onCreateNote: () -> Void = {}
+    var onOpenNote: (HandwrittenNote) -> Void = { _ in }
+    var onDeleteNote: (HandwrittenNote) -> Void = { _ in }
 
     var body: some View {
         List {
+            if showsNotes {
+                CatalogNotesSection(store: notes, selectedNoteID: selectedNoteID, onCreate: onCreateNote, onOpen: onOpenNote, onDelete: onDeleteNote)
+            }
             Section {
                 ContentUnavailableView {
                     Label("添加课程", systemImage: "books.vertical")
@@ -197,6 +220,9 @@ struct CourseCatalogEmptyView: View {
             }
             CatalogLocalFilesSection(html: html, pdf: pdf, onOpenPDF: onOpenPDF)
             Section("工具") {
+                if let onAgent {
+                    Button("知序 Agent", systemImage: "sparkles", action: onAgent)
+                }
                 Button("课程仓库", systemImage: "books.vertical", action: onCourses)
                 Button("本地讲解", systemImage: "tray.full", action: onStudies)
             }

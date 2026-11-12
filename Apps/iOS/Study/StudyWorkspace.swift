@@ -34,8 +34,11 @@ final class StudyWorkspace:ObservableObject {
         guard let record=try requiredStore().record(id) else { throw CocoaError(.fileNoSuchFile) }
         return record
     }
+    func allRecordsChecked()throws->[StudyRecord] {
+        try records.map{summary in guard let record=try requiredStore().record(summary.id) else{throw CocoaError(.fileReadCorruptFile)};return record}
+    }
     func allRecords() -> [StudyRecord] {
-        records.compactMap { try? requiredStore().record($0.id) }
+        do{return try allRecordsChecked()}catch{issue=error.localizedDescription;return []}
     }
     func record(_ id:UUID)->StudyRecord? {
         do {return try requiredStore().record(id)}
@@ -69,7 +72,7 @@ final class StudyWorkspace:ObservableObject {
                 var merged=record
                 if let old=try store.record(record.id) {
                     var versions=Dictionary(uniqueKeysWithValues: old.versions.map{($0.id,$0)})
-                    for version in record.versions { if versions[version.id] == nil { versions[version.id]=version } }
+                    for version in record.versions { if versions[version.id] == nil || record.updatedAt>=old.updatedAt { versions[version.id]=version } }
                     merged.versions=versions.values.sorted{$0.date<$1.date}
                     if old.updatedAt>record.updatedAt { merged.title=old.title;merged.titleEdited=old.titleEdited;merged.position=old.position }
                 }

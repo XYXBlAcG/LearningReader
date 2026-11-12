@@ -27,4 +27,13 @@ extension AnnotationTests {
         XCTAssertThrowsError(try store.save(empty))
         XCTAssertTrue(store.items.isEmpty)
     }
+
+    func testPDFSourcesCannotBeWrittenAsHighlights() throws {
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:url)}
+        let store=try AnnotationStore(url:url)
+        let pdf=CourseAnnotation(source:.init(courseID:"c",kind:"pdf",path:"lesson.pdf"),quote:"定理")
+        XCTAssertThrowsError(try store.save(pdf))
+        XCTAssertTrue(store.items.isEmpty)
+    }
 }

@@ -14,7 +14,7 @@ struct HTMLReaderScreen: View {
     @State private var editorItem: CourseAnnotation?
     @State private var annotationVersion = 0
     @State private var annotationLibrary = false
-    private var annotationPath:String { state.webView?.url?.absoluteString ?? source.url.absoluteString }
+    private var annotationPath:String { WebAnnotationPath.stable(for: source, url: state.webView?.url ?? source.url) }
 
     var body: some View {
         NavigationStack {
@@ -52,17 +52,18 @@ struct HTMLReaderScreen: View {
         .sheet(item:$editorItem){AnnotationEditor(item:$0)}
         .sheet(isPresented:$annotationLibrary){AnnotationLibraryView(kind:"html",path:annotationPath)}
         .onReceive(annotations.$items){_ in annotationVersion += 1}
+        .task { annotations.migrateLocalHTMLPaths() }
     }
 
     private func addAnnotation(_ load:@escaping @MainActor () async throws -> AIMaterial, _ note:Bool) {
         Task { @MainActor in
             do {
                 let material=try await load()
-                guard var source=material.source,["html","web"].contains(source.kind),!source.path.isEmpty else {throw AISelectionError.invalidPayload}
-                source.kind="html";source.courseID="local-html"
-                var item=CourseAnnotation(source:source,quote:material.text,prefix:material.selectionPrefix,suffix:material.selectionSuffix)
+                guard var materialSource=material.source,["html","web"].contains(materialSource.kind),!materialSource.path.isEmpty else {throw AISelectionError.invalidPayload}
+                materialSource.kind="html";materialSource.courseID="local-html";materialSource.path=annotationPath
+                var item=CourseAnnotation(source:materialSource,quote:material.text,prefix:material.selectionPrefix,suffix:material.selectionSuffix)
                 item.highlighted = !note
-                if note {editorItem=item}
+                if note {DispatchQueue.main.async { editorItem=item }}
                 else if annotations.save(item) {toast.show("已高亮",icon:"highlighter")}
             } catch {state.issue=error.localizedDescription}
         }
@@ -70,6 +71,6 @@ struct HTMLReaderScreen: View {
 
     private func openAnnotation(_ ids:[String]) {
         guard let id=ids.first,let item=annotations.items.first(where:{$0.id.uuidString==id}) else{return}
-        editorItem=item
+        DispatchQueue.main.async { editorItem=item }
     }
 }

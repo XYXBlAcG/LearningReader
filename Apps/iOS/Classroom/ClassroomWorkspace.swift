@@ -13,7 +13,7 @@ import UserNotifications
     private var task:Task<Void,Never>?
     private var store:ClassroomStore?
     init(){do{let root=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("LearningReader/Classroom");let loaded=try ClassroomStore(root:root);store=loaded;lessons=loaded.lessons}catch{issue=error.localizedDescription}}
-    @discardableResult func save(_ lesson:ClassroomLesson)->Bool {do{guard let store else{throw CocoaError(.fileReadUnknown)};try store.save(lesson);lessons=store.lessons;issue=nil;return true}catch{issue=error.localizedDescription;return false}}
+    @discardableResult func save(_ lesson:ClassroomLesson,updateTimestamp:Bool=true)->Bool {var lesson=lesson;if updateTimestamp{lesson.updatedAt=Date()};do{guard let store else{throw CocoaError(.fileReadUnknown)};try store.save(lesson);lessons=store.lessons;issue=nil;return true}catch{issue=error.localizedDescription;return false}}
     func delete(_ id:UUID){do{try store?.delete(id);lessons=store?.lessons ?? []}catch{issue=error.localizedDescription}}
     func deleteAttachment(_ item:ClassroomAttachment,from lessonID:UUID){
         guard var lesson=lessons.first(where:{$0.id==lessonID}),lesson.attachments.contains(where:{$0.id==item.id}) else{return}
@@ -29,17 +29,8 @@ import UserNotifications
     }
     func merge(_ incoming:[ClassroomLesson]){
         for lesson in incoming {
-            var merged=lesson
-            if let old=lessons.first(where:{$0.id==lesson.id}) {
-                var drafts=Dictionary(uniqueKeysWithValues: old.drafts.map{($0.id,$0)})
-                for draft in lesson.drafts { drafts[draft.id]=draft }
-                merged.drafts=drafts.values.sorted{$0.date<$1.date}
-                var attachments=Dictionary(uniqueKeysWithValues: old.attachments.map{($0.id,$0)})
-                for attachment in lesson.attachments { attachments[attachment.id]=attachment }
-                merged.attachments=attachments.values.sorted{$0.name<$1.name}
-                if old.date>lesson.date { merged.title=old.title;merged.keywords=old.keywords;merged.date=old.date }
-            }
-            _=save(merged)
+            let merged=lessons.first(where:{$0.id==lesson.id}).map{lesson.merged(with:$0)} ?? lesson
+            _=save(merged,updateTimestamp:false)
         }
     }
     func file(_ item:ClassroomAttachment)throws->URL {guard let store else{throw CocoaError(.fileReadUnknown)};return try store.file(item)}

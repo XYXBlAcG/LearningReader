@@ -21,6 +21,8 @@ final class ReaderModel: ObservableObject {
     private var generation = UUID()
     private var lastAttempt = Date.distantPast
     private var started = false
+    private var activeLocalURL: URL?
+    private var activeLocalScoped = false
     private(set) var legacyState: [String: String] = [:]
     private var operation: Task<Void, Never>?
     var selected: CourseSource? { library.sources.first { $0.id == library.selectedID } }
@@ -97,10 +99,12 @@ final class ReaderModel: ObservableObject {
     func select(_ source: CourseSource) async {
         operation?.cancel()
         generation = UUID()
-        library.selectedID = source.id
         snapshot = nil
         syncing = false
+        deactivateLocal()
         do {
+            if source.localPath != nil { _ = try activateLocal(source) }
+            library.selectedID = source.id
             try library.save(at: libraryURL)
             if source.localPath == nil {
                 let store = SnapshotStore(directory: sourceDirectory(source))
@@ -122,10 +126,13 @@ final class ReaderModel: ObservableObject {
             do {
                 let prepared: CourseSnapshot
                 let store = SnapshotStore(directory: sourceDirectory(source))
-                if let local = source.localPath {
+                if source.localPath != nil {
                     status = "正在读取本地课程…"
+                    if activeLocalURL == nil { _ = try activateLocal(source) }
+                    guard let root = activeLocalURL else { throw ReaderError.invalidPath }
+                    try CourseLocalAccess.ensureAvailable(root)
                     prepared = try await BackgroundWork.run {
-                        try store.openLocal(root: URL(fileURLWithPath: local), configuration: source.configuration)
+                        try store.openLocal(root: root, configuration: source.configuration)
                     }
                 } else if let repository = source.repository {
                     status = "正在检查课程更新…"
@@ -198,7 +205,11 @@ final class ReaderModel: ObservableObject {
         preparing = true
         defer { preparing = false }
         do {
-            let source = CourseSource.local(url, configuration: .init(root: "", markdown: markdown, excluding: excluding))
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            try CourseLocalAccess.ensureAvailable(url)
+            let bookmark = try? CourseBookmark.make(for: url)
+            let source = CourseSource.local(url, configuration: .init(root: "", markdown: markdown, excluding: excluding), bookmark: bookmark)
             let staging = FileManager.default.temporaryDirectory.appendingPathComponent("course-preview-" + UUID().uuidString)
             var retained = false
             defer { if !retained { try? FileManager.default.removeItem(at: staging) } }
@@ -237,6 +248,7 @@ final class ReaderModel: ObservableObject {
         do {
             let updated = library.sources.filter { $0.id != source.id }
             let removingSelected = library.selectedID == source.id
+            if removingSelected { deactivateLocal() }
             library.sources = updated
             if removingSelected { generation = UUID(); operation?.cancel(); snapshot = nil; library.selectedID = nil }
             try library.save(at: libraryURL)
@@ -258,7 +270,49 @@ final class ReaderModel: ObservableObject {
     }
     #endif
 
+    func agentSnapshot(courseID:String) async throws->CourseSnapshot {
+        guard let source=library.sources.first(where:{$0.id==courseID}) else{throw ReaderError.course("课程不存在，请先列出课程")}
+        if selected?.id==courseID,let snapshot{return snapshot}
+        let store=SnapshotStore(directory:sourceDirectory(source))
+        if let path=source.localPath {
+            let resolved=try source.localBookmark.map{try CourseBookmark.resolve($0).url} ?? URL(fileURLWithPath:path)
+            let access=resolved.startAccessingSecurityScopedResource();defer{if access{resolved.stopAccessingSecurityScopedResource()}}
+            try CourseLocalAccess.ensureAvailable(resolved)
+            return try store.openLocal(root:resolved,configuration:source.configuration)
+        }
+        guard let snapshot=try await BackgroundWork.run({try store.current()}) else{throw ReaderError.course("课程尚未缓存，请先在目录中同步该课程")}
+        return snapshot
+    }
     private func sourceDirectory(_ source: CourseSource) -> URL { directory.appendingPathComponent("courses/" + source.id) }
+
+    private func activateLocal(_ source: CourseSource) throws -> URL? {
+        deactivateLocal()
+        if let data = source.localBookmark {
+            let resolved = try CourseBookmark.resolve(data)
+            let scoped = resolved.url.startAccessingSecurityScopedResource()
+            activeLocalURL = resolved.url
+            activeLocalScoped = scoped
+            if resolved.isStale, let index = library.sources.firstIndex(where: { $0.id == source.id }) {
+                library.sources[index].localBookmark = try? CourseBookmark.make(for: resolved.url)
+                try? library.save(at: libraryURL)
+            }
+            return resolved.url
+        }
+        if let path = source.localPath {
+            let url = URL(fileURLWithPath: path)
+            let scoped = url.startAccessingSecurityScopedResource()
+            activeLocalURL = url
+            activeLocalScoped = scoped
+            return url
+        }
+        return nil
+    }
+
+    private func deactivateLocal() {
+        if activeLocalScoped { activeLocalURL?.stopAccessingSecurityScopedResource() }
+        activeLocalURL = nil
+        activeLocalScoped = false
+    }
 
     func githubAccessToken() async throws -> String {
         guard let token = try await accessToken(required: true) else { throw ReaderError.authorization }

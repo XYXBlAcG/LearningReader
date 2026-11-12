@@ -7,30 +7,41 @@ enum WebAnnotationsScript {
      let saved=null,names=[],clickHandler=null;
      const normalize=value=>String(value||'').replace(/\s+/g,' ').trim();
      function textMap(){
-      const points=[];let text='';
+      const points=[];let text='',lastBlock=null;
+      const blockTags=new Set(['ADDRESS','ARTICLE','ASIDE','BLOCKQUOTE','DD','DIV','DL','DT','FIELDSET','FIGCAPTION','FIGURE','FOOTER','FORM','H1','H2','H3','H4','H5','H6','HEADER','HR','LI','MAIN','NAV','OL','P','PRE','SECTION','TABLE','TBODY','TD','TFOOT','TH','THEAD','TR','UL']);
+      const blockOf=node=>{
+       let element=node.parentElement;
+       while(element&&element!==document.body){
+        if(blockTags.has(element.tagName))return element;
+        element=element.parentElement;
+       }
+       return document.body;
+      };
       const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{acceptNode(node){
        const parent=node.parentElement;
        if(!parent||parent.closest('script,style,noscript,textarea,input,select,button,[hidden],[aria-hidden="true"]'))return NodeFilter.FILTER_REJECT;
        return node.nodeValue&&node.nodeValue.trim()?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_REJECT;
       }});
       while(walker.nextNode()){
-       const node=walker.currentNode;
-       if(text&&!text.endsWith(' ')){text+=' ';points.push(null)}
+       const node=walker.currentNode,block=blockOf(node);
+       if(text&&block!==lastBlock&&!text.endsWith(' ')){text+=' ';points.push(null)}
        for(let i=0;i<node.nodeValue.length;i++){
         const ch=node.nodeValue[i];
         if(/\s/.test(ch)){if(!text.endsWith(' ')){text+=' ';points.push({node,offset:i})}}
         else{text+=ch;points.push({node,offset:i})}
        }
+       lastBlock=block;
       }
       return {text,points};
      }
      function locate(quote,prefix,suffix){
       quote=normalize(quote);if(!quote)return null;
       const {text,points}=textMap(),candidates=[];prefix=normalize(prefix);suffix=normalize(suffix);
+      const compact=value=>value.replace(/\s+/g,'');
       let offset=text.indexOf(quote);
       while(offset>=0){
-       const before=text.slice(0,offset).trimEnd(),after=text.slice(offset+quote.length).trimStart();
-       if((!prefix||before.endsWith(prefix))&&(!suffix||after.startsWith(suffix)))candidates.push(offset);
+       const before=text.slice(0,offset),after=text.slice(offset+quote.length);
+       if((!prefix||compact(before).endsWith(compact(prefix)))&&(!suffix||compact(after).startsWith(compact(suffix))))candidates.push(offset);
        offset=text.indexOf(quote,offset+1);
       }
       if(!candidates.length){
@@ -56,11 +67,12 @@ enum WebAnnotationsScript {
      }
      function snapshot(){saved=capture();return saved}
      function material(){const value=saved||capture();saved=null;return value}
-     function apply(records){
+     function apply(records,path){
       const list=records||[];
       if(!root.CSS?.highlights||!root.Highlight)return [];
       for(const name of names)root.CSS.highlights.delete(name);names=[];
-      const relevant=list.filter(record=>!record.path||normalize(record.path)===normalize(location.href));
+      const current=String(path||location.href).trim();
+      const relevant=list.filter(record=>!record.path||String(record.path).trim()===current);
       const highlights=[];
       for(const record of relevant){
        const range=locate(record.quote,record.prefix,record.suffix);if(!range)continue;
@@ -71,14 +83,14 @@ enum WebAnnotationsScript {
        const name='web-note-'+item.color.slice(1).toLowerCase()+(item.underline?'-line':'');
        if(names.includes(name))continue;names.push(name);
        root.CSS.highlights.set(name,new root.Highlight(...highlights.filter(x=>x.color.toLowerCase()===item.color.toLowerCase()&&x.underline===item.underline).map(x=>x.range)));
-       styles.push('::highlight('+name+'){'+(item.underline?'text-decoration:underline dotted '+item.color:'background-color:'+item.color+'55')+';color:inherit}');
+       styles.push('::highlight('+name+'){'+(item.underline?'text-decoration:underline dotted '+item.color:'background-color:'+item.color+'66')+';color:inherit}');
       }
       let style=document.getElementById('web-annotation-colors');
       if(!style){style=document.createElement('style');style.id='web-annotation-colors';document.head.append(style)}
       style.textContent=styles.join('\n');
       if(clickHandler)document.removeEventListener('click',clickHandler);
       clickHandler=event=>{
-       if(!root.getSelection()?.isCollapsed||event.target.closest('a,button,input,textarea,select'))return;
+       if(event.target.closest('a,button,input,textarea,select'))return;
        let caret=document.caretRangeFromPoint?.(event.clientX,event.clientY);
        if(!caret&&document.caretPositionFromPoint){const position=document.caretPositionFromPoint(event.clientX,event.clientY);if(position){caret=document.createRange();caret.setStart(position.offsetNode,position.offset);caret.collapse(true)}}
        if(!caret)return;

@@ -43,4 +43,23 @@ final class WebPageTests: XCTestCase {
         XCTAssertEqual(source.navigation(to: URL(fileURLWithPath: importedRoot.path + "-other/index.html")), .reject)
         XCTAssertEqual(source.navigation(to: try WebAddress.parse("https://example.org")), .allow)
     }
+
+    func testLocalAnnotationPathsStayStableAcrossContainerMoves() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent("index.html")
+        try Data("<html/>".utf8).write(to: file)
+        let store = LocalHTMLStore(directory: root.appendingPathComponent("store"))
+        let document = try store.accept(store.prepare(source: file), entry: "index.html")
+        let importedRoot = store.rootURL(for: document)
+        let source = WebPageSource.local(document, file: try store.fileURL(for: document), root: importedRoot)
+        let stable = WebAnnotationPath.stable(for: source, url: try store.fileURL(for: document))
+        XCTAssertEqual(stable, "html:\(document.id.uuidString)/index.html")
+        XCTAssertEqual(WebAnnotationPath.normalized(stable), stable)
+
+        let legacy = "file:///var/mobile/Containers/Data/Application/OLD/Library/Application%20Support/LocalHTML/imports/\(document.id.uuidString)/content/index.html"
+        XCTAssertEqual(WebAnnotationPath.normalized(legacy), stable)
+        XCTAssertEqual(WebAnnotationPath.normalized("https://example.org/reader?q=1"), "https://example.org/reader?q=1")
+    }
 }

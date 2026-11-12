@@ -102,7 +102,6 @@ struct PracticeDetailView:View {
                 }
                 if let issue=practice.issue {Text(issue).foregroundStyle(.red)}
             }.navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
-            .toastOverlay()
             .toolbar {ToolbarItem(placement:.primaryAction){Menu {
                 Button("题目笔记",systemImage:"square.and.pencil"){notes=true}
                 Button("补充或修改参考答案", systemImage: "text.book.closed") { editingAnswer = true }

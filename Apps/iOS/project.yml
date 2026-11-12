@@ -32,6 +32,14 @@ targets:
         NSCameraUsageDescription: 拍摄需要讲解的题目，由你选择的 AI 服务分析图片。
         NSAppTransportSecurity:
           NSAllowsArbitraryLoadsInWebContent: true
+        BGTaskSchedulerPermittedIdentifiers:
+          - "$(PRODUCT_BUNDLE_IDENTIFIER).agent"
+        UIBackgroundModes:
+          - processing
+        CFBundleURLTypes:
+          - CFBundleURLName: chatgpt.nice114514.MathLearning.zhixu
+            CFBundleURLSchemes:
+              - zhixu
     sources:
       - path: Localization
       - path: UI

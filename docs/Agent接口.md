@@ -1,0 +1,100 @@
+# 知序 Agent 接口
+
+知序提供两种可由 Shortcuts、Siri、其他 App 或外部 AI 调用的入口：
+
+- URL Scheme：`zhixu://`
+- App Intents：Shortcuts / Siri 可直接发现
+
+## URL Scheme
+
+所有参数使用 URL 编码。动作会打开知序并执行；URL Scheme 不返回结构化结果。
+
+### 笔记
+
+```text
+zhixu://note/create?title=标题&body=Markdown 正文
+zhixu://note/append?id=<笔记 ID 或标题>&text=追加内容
+zhixu://note/update?id=<笔记 ID 或标题>&title=新标题&body=新正文
+zhixu://note/delete?id=<笔记 ID 或标题>
+zhixu://note/open?id=<笔记 ID 或标题>
+```
+
+示例：
+
+```text
+zhixu://note/create?title=极限笔记&body=##%20定义%0A%0A...
+```
+
+### Agent
+
+```text
+zhixu://agent/run?command=把今天的课堂记录整理成极限专题笔记
+```
+
+会打开知序 Agent，并带入命令。
+
+### 课程仓库
+
+```text
+zhixu://repo/refresh
+```
+
+刷新当前本地/iCloud/GitHub 课程。
+
+### 手写笔记
+
+```text
+zhixu://handwritten/create
+```
+
+创建一条新的手写笔记，并在 iPad 右侧打开。
+
+## App Intents
+
+Shortcuts / Siri 可用：
+
+- 创建知序笔记
+- 追加知序笔记
+- 搜索知序笔记
+- 运行知序 Agent
+
+App Intents 可以返回文字结果；创建、追加、搜索会在后台执行，运行 Agent 会打开知序。
+
+## 批准模式
+
+设置 → Agent 权限，或 Agent 面板内“批准方式”：
+
+- 需要批准：修改、删除、批量创建前询问。
+- AI 帮我批准：AI 按安全规则自动批准；删除多条、批量创建超过 20 条等高风险操作仍会询问。
+- 完全批准：所有操作直接执行。
+
+URL Scheme 和 Agent 使用同一套批准策略。创建单条笔记不需要批准；Agent 一轮创建超过 5 条、URL 一分钟内创建超过 5 条会要求批准。App Intents 在需要批准但 App 不在前台时会返回“需要批准，请在知序中操作”。
+
+批准记录写入：
+
+```text
+Application Support/LearningReader/Approvals/log.jsonl
+```
+
+## 能力边界
+
+- 外部入口支持 AI 文本笔记与课程刷新；App 内 Agent 的学习资料能力见下方工具入口。
+- 不执行 shell、不访问任意文件、不修改课程仓库。
+- 修改、删除和批量创建受批准模式约束。
+- Agent 后台运行是 best-effort；iOS 可能暂停任务。
+- 复杂 Agent 任务仍建议在知序前台运行。
+
+## 实现
+
+- URL Scheme 路由：`Apps/iOS/UI/LearningReaderApp.swift`
+- App Intents：`Apps/iOS/Study/ZhixuIntents.swift`
+- AI 笔记存储：`Apps/iOS/Study/AgentNotes.swift`
+- Agent Runtime：`Apps/iOS/Study/AgentNotes.swift`
+
+## 学习资料工具
+
+工具实现与参数的唯一入口：[AgentToolWorkspace](../Apps/iOS/Study/AgentToolWorkspace.swift)。Agent 可列出课程、分页列出/搜索文件、分页读取原文及个人课堂、批注、讲解、复习记录；返回 total 和 nextOffset，未缓存或读取失败明确报错。读取其他课程不切换当前页面，密钥与图片二进制不作为工具文本发送。
+
+创建习题／闪卡保存为未核验本地草稿，不改课程文件、不自动安排复习；在 Agent 的“习题草稿”中查看并人工确认加入复习。创建内容由现有批准模式控制。新工具调用最多 24 步，分页结果不代表整库总量。
+
+Agent 笔记读取失败禁止覆盖；写盘成功后才发布新状态，失败通过错误提示保留用户输入。原生回归入口：[AgentReliabilityTests](../Apps/iOS/Tests/AgentReliabilityTests.swift)。

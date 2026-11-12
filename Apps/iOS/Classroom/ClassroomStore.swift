@@ -22,10 +22,26 @@ struct ClassroomLesson:Codable,Identifiable {
     var title:String
     var source:LearningLocation?
     var date=Date()
+    var updatedAt:Date?
     var keywords=""
     var attachments:[ClassroomAttachment]=[]
     var drafts:[ClassroomDraft]=[]
 }
+extension ClassroomLesson {
+    func merged(with other:ClassroomLesson)->ClassroomLesson {
+        let selfIsNewer=(updatedAt ?? date)>=(other.updatedAt ?? other.date)
+        let newer=selfIsNewer ? self:other
+        var result=newer
+        var draftsByID=Dictionary(uniqueKeysWithValues:other.drafts.map{($0.id,$0)})
+        for draft in drafts where draftsByID[draft.id]==nil || selfIsNewer {draftsByID[draft.id]=draft}
+        result.drafts=draftsByID.values.sorted{$0.date<$1.date}
+        var attachmentsByID=Dictionary(uniqueKeysWithValues:other.attachments.map{($0.id,$0)})
+        for attachment in attachments where attachmentsByID[attachment.id]==nil || selfIsNewer {attachmentsByID[attachment.id]=attachment}
+        result.attachments=attachmentsByID.values.sorted{$0.name<$1.name}
+        return result
+    }
+}
+
 final class ClassroomStore {
     private struct Archive:Codable {var version=1;var lessons:[ClassroomLesson]=[]}
     private var archive:Archive

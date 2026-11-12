@@ -18,6 +18,7 @@ struct LearningHomeView:View {
     let onSearch:()->Void
     let onPractice:(Int)->Void
     let onPDF:()->Void
+    var onAskAI:((HomeAIContext?)->Void)?=nil
     @State private var now=Date()
     @State private var chapter:ChapterReview?
     @State private var askAI=false
@@ -28,6 +29,9 @@ struct LearningHomeView:View {
         return practice.items.filter{$0.scheduled && $0.card.due<day.end}.sorted{$0.card.due<$1.card.due}
     }
     private var reviewed:Int {practice.items.flatMap(\.reviews).filter{($0.date>=day.start && $0.date<day.end)}.count}
+    private func openAI() {
+        if let onAskAI { onAskAI(currentContext) } else { askAI=true }
+    }
     private var currentContext:HomeAIContext? {
         guard let state=reader.state,state.hasDocument,let kind=state.documentKind,let snapshot=model.snapshot,let document=snapshot.course.documents.first(where:{$0.kind.rawValue==kind && $0.path==state.path}) else{return nil}
         return HomeAIContext(title:state.title,document:document.source)
@@ -90,7 +94,7 @@ struct LearningHomeView:View {
         LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:12),count:2),spacing:12) {
             CatalogActionTile(title:"搜索",subtitle:"全局搜索",symbol:"magnifyingglass",tint:AppTheme.accent,action:onSearch)
             CatalogActionTile(title:"错题本",subtitle:"待复习",symbol:"exclamationmark.circle",tint:.orange,action:{onPractice(2)})
-            CatalogActionTile(title:"问 AI",subtitle:"新对话",symbol:"sparkles",tint:.purple,action:{askAI=true})
+            CatalogActionTile(title:"问 AI",subtitle:"新对话",symbol:"sparkles",tint:.purple,action:{openAI()})
             CatalogActionTile(title:"PDF",subtitle:"本地文件",symbol:"doc.richtext",tint:.red,action:onPDF)
         }
         .catalogReveal()
@@ -108,7 +112,7 @@ struct LearningHomeView:View {
             .catalogReveal()
         case .askAI:
             CatalogCard(title:module.title,icon:module.symbol,subtitle:"新对话",tint:.purple) {
-                CatalogRow(title:"打开问 AI",subtitle:"基于当前阅读提问",symbol:"arrow.up.right",tint:.purple,action:{askAI=true})
+                CatalogRow(title:"打开问 AI",subtitle:"基于当前阅读提问",symbol:"arrow.up.right",tint:.purple,action:{openAI()})
             }
             .catalogReveal()
         default:

@@ -13,6 +13,7 @@ struct AppSettingsView: View {
     @State private var sync = false
     @State private var about = false
     @State private var pdfReader = false
+    @AppStorage("agentApprovalMode") private var approvalMode = ApprovalMode.ask.rawValue
     var body: some View {
         NavigationStack {
             Form {
@@ -31,6 +32,16 @@ struct AppSettingsView: View {
                 }
                 Section("AI") {
                     Button("AI 服务与提示词") { ai = true }
+                }
+                Section("Agent 权限") {
+                    Picker("操作批准方式", selection: $approvalMode) {
+                        ForEach(ApprovalMode.allCases) { mode in
+                            Text(mode.title).tag(mode.rawValue)
+                        }
+                    }
+                    Text(ApprovalMode(rawValue: approvalMode)?.detail ?? "")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 Section("同步") {
                     Button("GitHub 登录与设置") { github = true }

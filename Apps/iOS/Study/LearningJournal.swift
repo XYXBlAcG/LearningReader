@@ -58,6 +58,7 @@ struct LearningJournalStore {
         guard archive.events.last.map({$0.kind == .opened && $0.source==source && date.timeIntervalSince($0.date)<60}) != true else{return}
         var next=archive;next.events.append(LearningEvent(deviceID:archive.deviceID,kind:.opened,source:source,date:date));try save(next)
     }
+    mutating func removeSyncedChapters(_ ids:Set<UUID>)throws {var next=archive;next.chapters.removeAll{ids.contains($0.id)};try save(next)}
     mutating func merge(_ incoming:LearningArchive)throws {
         var next=archive
         var events=Dictionary(uniqueKeysWithValues:next.events.map{($0.id,$0)})
@@ -85,6 +86,7 @@ struct LearningJournalStore {
     func record(_ source:LearningLocation){perform{try $0.record(source,at:Date())}}
     func schedule(_ source:LearningLocation,date:Date){perform{try $0.schedule(source,date:date)}}
     func complete(_ id:UUID){perform{try $0.complete(id,at:Date())}}
+    func removeSyncedChapters(_ ids:Set<UUID>){perform{try $0.removeSyncedChapters(ids)}}
     func merge(_ archive:LearningArchive){perform{try $0.merge(archive)}}
     private func perform(_ action:(inout LearningJournalStore)throws->Void){do{guard var next=store else{throw CocoaError(.fileReadUnknown)};try action(&next);store=next;archive=next.archive;issue=nil}catch{issue=error.localizedDescription}}
 }

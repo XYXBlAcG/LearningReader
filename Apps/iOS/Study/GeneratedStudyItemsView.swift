@@ -65,7 +65,6 @@ struct GeneratedStudyItemsView: View {
                     .disabled(selected.isEmpty)
                 }
             }
-            .toastOverlay()
         }
     }
 }

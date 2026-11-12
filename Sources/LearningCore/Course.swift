@@ -53,14 +53,15 @@ public struct CourseSource: Codable, Identifiable, Sendable {
     public let localPath: String?
     public var configuration: ImportConfiguration
     public var isPrivate: Bool
+    public var localBookmark: Data? = nil
 
     public static func remote(repository: Repository, repositoryID: Int, branch: String, configuration: ImportConfiguration, isPrivate: Bool = false) -> Self {
         let identity = "github:\(repositoryID):\(branch):\(configuration.root):\(configuration.markdown):\(configuration.excluding.sorted().joined(separator: "\n"))"
         return .init(id: digest(identity), title: repository.name, repository: repository, repositoryID: repositoryID, branch: branch, localPath: nil, configuration: configuration, isPrivate: isPrivate)
     }
-    public static func local(_ url: URL, configuration: ImportConfiguration) -> Self {
+    public static func local(_ url: URL, configuration: ImportConfiguration, bookmark: Data? = nil) -> Self {
         let path = url.standardizedFileURL.resolvingSymlinksInPath().path
-        return .init(id: digest("local:" + path + ":" + configuration.root + ":" + String(configuration.markdown) + ":" + configuration.excluding.sorted().joined(separator: "\n")), title: url.lastPathComponent, repository: nil, repositoryID: nil, branch: "", localPath: path, configuration: configuration, isPrivate: false)
+        return .init(id: digest("local:" + path + ":" + configuration.root + ":" + String(configuration.markdown) + ":" + configuration.excluding.sorted().joined(separator: "\n")), title: url.lastPathComponent, repository: nil, repositoryID: nil, branch: "", localPath: path, configuration: configuration, isPrivate: false, localBookmark: bookmark)
     }
     private static func digest(_ value: String) -> String { SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined() }
 }

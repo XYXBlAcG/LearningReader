@@ -6,6 +6,7 @@ struct SyncPayload: Codable {
     var schema = 1
     var updatedAt = Date()
     var courseKey = ""
+    var deletedKeys:[String:Date]?
     var annotations: [CourseAnnotation] = []
     var studies: [StudyRecord] = []
     var lessons: [ClassroomLesson] = []
@@ -25,7 +26,7 @@ struct SyncPayload: Codable {
             guard let old = studies[record.id] else { studies[record.id] = record; continue }
             var merged = old.updatedAt > record.updatedAt ? old : record
             var versions = Dictionary(uniqueKeysWithValues: old.versions.map { ($0.id, $0) })
-            for version in record.versions { if versions[version.id] == nil { versions[version.id] = version } }
+            for version in record.versions { if versions[version.id] == nil || record.updatedAt>=old.updatedAt { versions[version.id] = version } }
             merged.versions = versions.values.sorted { $0.date < $1.date }
             studies[record.id] = merged
         }
@@ -34,14 +35,7 @@ struct SyncPayload: Codable {
         var lessons = Dictionary(uniqueKeysWithValues: remote.lessons.map { ($0.id, $0) })
         for lesson in self.lessons {
             guard let old = lessons[lesson.id] else { lessons[lesson.id] = lesson; continue }
-            var merged = old.date > lesson.date ? old : lesson
-            var drafts = Dictionary(uniqueKeysWithValues: old.drafts.map { ($0.id, $0) })
-            for draft in lesson.drafts { drafts[draft.id] = draft }
-            merged.drafts = drafts.values.sorted { $0.date < $1.date }
-            var attachments = Dictionary(uniqueKeysWithValues: old.attachments.map { ($0.id, $0) })
-            for attachment in lesson.attachments { attachments[attachment.id] = attachment }
-            merged.attachments = attachments.values.sorted { $0.name < $1.name }
-            lessons[lesson.id] = merged
+            lessons[lesson.id] = lesson.merged(with:old)
         }
         result.lessons = lessons.values.sorted { $0.date > $1.date }
 
@@ -55,6 +49,13 @@ struct SyncPayload: Codable {
         }
         result.journal.chapters = chapters.values.sorted { $0.due < $1.due }
         result.journal.deviceID = self.journal.deviceID
+        var deleted=remote.deletedKeys ?? [:]
+        for (key,date) in deletedKeys ?? [:] {deleted[key]=max(date,deleted[key] ?? .distantPast)}
+        result.deletedKeys=deleted
+        result.annotations.removeAll{deleted["annotation:"+$0.id.uuidString] != nil}
+        result.studies.removeAll{deleted["study:"+$0.id.uuidString] != nil}
+        result.lessons.removeAll{deleted["lesson:"+$0.id.uuidString] != nil}
+        result.journal.chapters.removeAll{deleted["chapter:"+$0.id.uuidString] != nil}
         result.updatedAt = Date()
         return result
     }

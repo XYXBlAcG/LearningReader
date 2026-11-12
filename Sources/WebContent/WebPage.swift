@@ -62,3 +62,32 @@ public enum WebPageSource: Equatable, Sendable {
         }
     }
 }
+
+public enum WebAnnotationPath {
+    public static func stable(for source: WebPageSource, url: URL) -> String {
+        switch source {
+        case .local(let document, _, let root):
+            let rootPath = root.standardizedFileURL.resolvingSymlinksInPath().path
+            let filePath = url.standardizedFileURL.resolvingSymlinksInPath().path
+            let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+            guard filePath.hasPrefix(prefix) else { return url.absoluteString }
+            return "html:\(document.id.uuidString)/" + String(filePath.dropFirst(prefix.count))
+        case .website:
+            return url.absoluteString
+        }
+    }
+
+    public static func normalized(_ value: String) -> String {
+        guard !value.hasPrefix("html:") else { return value }
+        guard let url = URL(string: value), url.isFileURL else { return value }
+        let marker = "/LocalHTML/imports/"
+        guard let range = url.path.range(of: marker) else { return value }
+        let remainder = url.path[range.upperBound...]
+        let parts = remainder.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2, let documentID = UUID(uuidString: String(parts[0])) else { return value }
+        var relative = String(parts[1])
+        if relative.hasPrefix("content/") { relative.removeFirst("content/".count) }
+        guard !relative.isEmpty else { return value }
+        return "html:\(documentID.uuidString)/\(relative)"
+    }
+}

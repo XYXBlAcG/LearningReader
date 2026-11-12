@@ -1,5 +1,9 @@
 import XCTest
 import LearningCore
+import PencilKit
+import PDFKit
+import SwiftUI
+import UIKit
 @testable import LearningReader
 
 final class LearningHomeTests:XCTestCase {
@@ -103,6 +107,160 @@ final class LearningHomeTests:XCTestCase {
 }
 
 extension LearningHomeTests {
+    @MainActor
+    func testHandwrittenNotesPersistRenameAndDelete() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=HandwrittenNoteStore(directory:root)
+        let note=try XCTUnwrap(store.create())
+        store.rename(note.id,title:"我的手写笔记")
+        let page=try XCTUnwrap(note.pages.first)
+        store.saveDrawing(PKDrawing(),for:note.id,page:page.id)
+        let loaded=HandwrittenNoteStore(directory:root)
+        XCTAssertEqual(loaded.notes.first?.id,note.id)
+        XCTAssertEqual(loaded.notes.first?.title,"我的手写笔记")
+        loaded.delete(try XCTUnwrap(loaded.notes.first))
+        XCTAssertTrue(HandwrittenNoteStore(directory:root).notes.isEmpty)
+    }
+
+    @MainActor
+    func testHandwrittenNotePagesKeepTemplatesAndDrawings() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=HandwrittenNoteStore(directory:root)
+        let note=try XCTUnwrap(store.create(template:.lined,size:.a4,color:.cream))
+        let first=try XCTUnwrap(note.pages.first)
+        let second=try XCTUnwrap(store.addPage(to:note.id,after:first.id,template:.grid,width:first.width,height:first.height,color:.white))
+        store.updatePage(noteID:note.id,pageID:second.id,template:.cornell,color:.dark)
+        store.saveDrawing(PKDrawing(),for:note.id,page:second.id)
+        let loaded=try XCTUnwrap(HandwrittenNoteStore(directory:root).notes.first)
+        XCTAssertEqual(loaded.pages.count,2)
+        XCTAssertEqual(loaded.pages[0].template,.lined)
+        XCTAssertEqual(loaded.pages[0].color,.cream)
+        XCTAssertEqual(loaded.pages[1].template,.cornell)
+        XCTAssertEqual(loaded.pages[1].color,.dark)
+        XCTAssertEqual(loaded.pages[1].width,first.width)
+        XCTAssertEqual(loaded.pages[1].height,first.height)
+    }
+
+    @MainActor
+    func testHandwrittenNoteEditorBuildsCanvas() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=HandwrittenNoteStore(directory:root)
+        let note=try XCTUnwrap(store.create())
+        let controller=UIHostingController(rootView:HandwrittenNoteEditor(noteID:note.id,store:store,onClose:{},onDelete:{}))
+        let window=UIWindow(frame:CGRect(x:0,y:0,width:1024,height:1366))
+        window.rootViewController=controller
+        window.isHidden=false
+        controller.view.frame=window.bounds
+        controller.view.layoutIfNeeded()
+        RunLoop.main.run(until:Date().addingTimeInterval(0.3))
+        XCTAssertNotNil(controller.view)
+        window.isHidden=true
+    }
+
+    @MainActor
+    func testAgentNotesPersistUpdateAppendAndSearch() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=AgentNoteStore(directory:root)
+        let note=try XCTUnwrap(store.create(title:"极限",body:"定义"))
+        store.append(id:note.id,text:"例题")
+        store.update(id:note.id,title:"极限笔记")
+        let loaded=AgentNoteStore(directory:root)
+        XCTAssertEqual(loaded.notes.first?.title,"极限笔记")
+        XCTAssertTrue(loaded.notes.first?.body.contains("例题") == true)
+        XCTAssertEqual(loaded.search("极限").count,1)
+        loaded.delete(try XCTUnwrap(loaded.notes.first))
+        XCTAssertTrue(AgentNoteStore(directory:root).notes.isEmpty)
+    }
+
+    @MainActor
+    func testAgentWorkspaceRenders() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let notes=AgentNoteStore(directory:root)
+        _=notes.create(title:"极限笔记",body:"## 定义")
+        let controller=UIHostingController(rootView:AgentWorkspaceView(notes:notes).environmentObject(AIWorkspace()))
+        let window=UIWindow(frame:CGRect(x:0,y:0,width:1024,height:1366))
+        window.rootViewController=controller
+        window.isHidden=false
+        controller.view.frame=window.bounds
+        controller.view.layoutIfNeeded()
+        RunLoop.main.run(until:Date().addingTimeInterval(0.3))
+        XCTAssertNotNil(controller.view)
+        window.isHidden=true
+    }
+
+    @MainActor
+    func testLocalCoursePreviewCreatesSecurityBookmark() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        try Data("# 本地课程\n\n正文".utf8).write(to:root.appendingPathComponent("lesson.md"))
+        let model=ReaderModel()
+        await model.previewLocal(root,markdown:true,excluding:[])
+        let draft=try XCTUnwrap(model.draft)
+        XCTAssertEqual(draft.source.localPath,root.standardizedFileURL.resolvingSymlinksInPath().path)
+        XCTAssertNotNil(draft.source.localBookmark)
+        model.discardDraft()
+    }
+
+    @MainActor
+    func testHandwrittenNoteExportsPDF() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=HandwrittenNoteStore(directory:root)
+        let note=try XCTUnwrap(store.create(template:.grid,size:.a4,color:.white))
+        let output=try HandwrittenNoteExporter.export(note:note,store:store)
+        let document=try XCTUnwrap(PDFDocument(url:output))
+        XCTAssertEqual(document.pageCount,1)
+        try? FileManager.default.removeItem(at:output)
+    }
+
+    @MainActor
+    func testPDFInkExporterProducesAnnotatedPDF() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let document=PDFDocument()
+        document.insert(PDFPage(),at:0)
+        let store=PDFInkStore(pdfID:UUID(),directory:root)
+        let output=try PDFInkExporter.export(document:document,store:store)
+        let loaded=try XCTUnwrap(PDFDocument(url:output))
+        XCTAssertEqual(loaded.pageCount,1)
+        try? FileManager.default.removeItem(at:output)
+    }
+
+    func testApprovalAIPolicyBoundaries() {
+        XCTAssertTrue(ApprovalAIPolicy.approves(.init(kind:.modify,title:"修改",detail:"",count:1)))
+        XCTAssertTrue(ApprovalAIPolicy.approves(.init(kind:.delete,title:"删除",detail:"",count:1)))
+        XCTAssertFalse(ApprovalAIPolicy.approves(.init(kind:.delete,title:"批量删除",detail:"",count:2)))
+        XCTAssertTrue(ApprovalAIPolicy.approves(.init(kind:.bulkCreate,title:"批量创建",detail:"",count:20)))
+        XCTAssertFalse(ApprovalAIPolicy.approves(.init(kind:.bulkCreate,title:"批量创建",detail:"",count:21)))
+    }
+
+    func testZhixuURLRoutesParseQueries() throws {
+        let create=try XCTUnwrap(ZhixuURLRoute(URL(string:"zhixu://note/create?title=A%20B&body=Hello")!))
+        guard case .createNote(let title,let body)=create else{return XCTFail("create route")}
+        XCTAssertEqual(title,"A B")
+        XCTAssertEqual(body,"Hello")
+        let run=try XCTUnwrap(ZhixuURLRoute(URL(string:"zhixu://agent/run?command=整理笔记")!))
+        guard case .runAgent(let command)=run else{return XCTFail("agent route")}
+        XCTAssertEqual(command,"整理笔记")
+        XCTAssertNil(ZhixuURLRoute(URL(string:"zhixu://note/append")!))
+        XCTAssertNil(ZhixuURLRoute(URL(string:"https://example.org")!))
+    }
+
+    func testAgentActionParsesToolCallAndFinish() {
+        let call=AgentAction.parse("```json\n{\"thought\":\"先搜索\",\"tool\":\"search_notes\",\"arguments\":{\"query\":\"极限\"}}\n```")
+        XCTAssertEqual(call?.tool,"search_notes")
+        XCTAssertEqual(call?.arguments?["query"],"极限")
+        let finish=AgentAction.parse("{\"done\":true,\"message\":\"完成\"}")
+        XCTAssertEqual(finish?.done,true)
+        XCTAssertEqual(finish?.message,"完成")
+    }
+
     func testClassroomRoundTripRetainsSourceAndDraftSnapshot() throws {
         let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:url)}

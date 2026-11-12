@@ -147,7 +147,8 @@ final class WebPageController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private func applyAnnotations() {
         guard let web else { return }
         let records = annotationData?() ?? []
-        web.callAsyncJavaScript("return window.WebAnnotations?.apply(records) ?? []", arguments: ["records": records], in: nil, in: .page, completionHandler: nil)
+        let path = WebAnnotationPath.stable(for: source, url: web.url ?? source.url)
+        web.callAsyncJavaScript("return window.WebAnnotations?.apply(records, path) ?? []", arguments: ["records": records, "path": path], in: nil, in: .page, completionHandler: nil)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

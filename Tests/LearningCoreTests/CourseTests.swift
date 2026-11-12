@@ -118,4 +118,18 @@ final class CourseTests: XCTestCase {
         }
         return root
     }
+
+    func testLocalCourseSourcePersistsSecurityScopedBookmark() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let bookmark = try CourseBookmark.make(for: root)
+        let source = CourseSource.local(root, configuration: .standard, bookmark: bookmark)
+        XCTAssertEqual(source.localBookmark, bookmark)
+        let decoded = try JSONDecoder().decode(CourseSource.self, from: JSONEncoder().encode(source))
+        XCTAssertEqual(decoded.localBookmark, bookmark)
+        let resolved = try CourseBookmark.resolve(bookmark)
+        XCTAssertEqual(resolved.url.standardizedFileURL.resolvingSymlinksInPath().path, root.standardizedFileURL.resolvingSymlinksInPath().path)
+        XCTAssertFalse(resolved.isStale)
+    }
 }

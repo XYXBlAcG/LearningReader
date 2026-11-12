@@ -96,13 +96,14 @@ struct AddCourseView: View {
                         Button("预览课程") {
                             previewTask = Task { await model.preview(repository: repository, branch: branch, root: root, markdown: markdown, excluding: excludedPaths) }
                         }.disabled(repository.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.preparing)
-                        #if os(macOS)
-                        Button("选择本地课程文件夹") { chooseLocal = true }.disabled(model.preparing)
-                        #endif
-                        if model.preparing { HStack { ProgressView().controlSize(.small); Text("正在下载并检查课程…") } }
+                        if model.preparing { HStack { ProgressView().controlSize(.small); Text("正在检查课程…") } }
                     }
                     Section {
                         Text("公共课程可直接读取。私有课程请先在 GitHub 设置中登录，并给 GitHub App 授权目标仓库。").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Section("本地仓库") {
+                        Button("选择本地或 iCloud Drive 文件夹", systemImage: "folder") { chooseLocal = true }.disabled(model.preparing)
+                        Text("直接读取文件夹，不复制课程文件。选择 iCloud Drive 文件夹即可跨设备同步。").font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }

@@ -33,6 +33,7 @@ struct AIConversationView: View {
     @State private var generatingStudyItems=false
     @State private var generatedStudyItems:[AIStudyItemDraft]?
     @State private var studyItemIssue:String?
+    @State private var runStartedAt: Date?
 
     private var saved:Bool {library.records.contains(where:{$0.id==session.id})}
 
@@ -75,13 +76,14 @@ struct AIConversationView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardToolbar()
-            .toastOverlay()
             .modifier(AIPhotoHost(source: $media, onMaterial: onMaterial))
             .sheet(isPresented: Binding(get: { generatedStudyItems != nil }, set: { if !$0 { generatedStudyItems = nil } })) {
                 if let generatedStudyItems { GeneratedStudyItemsView(items: generatedStudyItems, source: session.record.source) }
             }
             .onDisappear { session.stop();library.flush(session.id) }
             .onChange(of:phase){ if phase != .active {library.flush(session.id)} }
+            .onChange(of: session.running) { _, running in runStartedAt = running ? Date() : nil }
+            .onAppear { if session.running, runStartedAt == nil { runStartedAt = Date() } }
         }
     }
 
@@ -102,7 +104,9 @@ struct AIConversationView: View {
             if let issue=library.issue {
                 messageRow(issue,icon:"internaldrive",tint:.orange,retry:session.record.hasAnswer ? {library.save(session.record)} : nil)
             }
-            if session.running { runningRow }
+            if session.running {
+                AIProgressRow(startedAt: runStartedAt, thinking: session.thinking, answerEmpty: session.answer.isEmpty, thoughtCompleted: session.thoughtCompleted, onStop: { session.stop() })
+            }
             if !session.running && session.thoughtCompleted {
                 HStack(spacing:6) {
                     Image(systemName:"checkmark.circle.fill").font(.caption).foregroundStyle(AppTheme.accent)
@@ -145,19 +149,6 @@ struct AIConversationView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(!session.record.hasAnswer)
-        }
-    }
-
-    private var runningRow:some View {
-        HStack(spacing:8) {
-            ProgressView().controlSize(.small)
-            Text(session.thinking ? "正在思考" : session.answer.isEmpty ? "正在等待回答" : session.thoughtCompleted ? "思考已完成 · 正在讲解" : "正在讲解")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Spacer(minLength:0)
-            Button("停止"){session.stop()}
-                .buttonStyle(.bordered)
-                .controlSize(.small)
         }
     }
 

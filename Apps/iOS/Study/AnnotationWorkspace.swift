@@ -1,6 +1,7 @@
 import SwiftUI
 import PracticeCore
 import AICore
+import WebContent
 
 @MainActor
 final class AnnotationWorkspace:ObservableObject {
@@ -12,19 +13,22 @@ final class AnnotationWorkspace:ObservableObject {
     init(){
         do {
             let root=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
-            store=try AnnotationStore(url:root.appendingPathComponent("LearningReader/Annotations/notes.json"));items=store?.items ?? []
+            store=try AnnotationStore(url:root.appendingPathComponent("LearningReader/Annotations/notes.json"));items=visible(store?.items ?? [])
         }catch{issue=error.localizedDescription}
     }
+    private func visible(_ items:[CourseAnnotation])->[CourseAnnotation] {
+        items.filter{AnnotationStore.supportedKinds.contains($0.source.kind)}
+    }
     func save(_ item:CourseAnnotation)->Bool {
-        do {guard let store else {throw CocoaError(.fileReadUnknown)};try store.save(item);items=store.items;issue=nil;return true}
+        do {guard let store else {throw CocoaError(.fileReadUnknown)};try store.save(item);items=visible(store.items);issue=nil;return true}
         catch{issue=error.localizedDescription;return false}
     }
     func delete(_ item:CourseAnnotation)->Bool {
-        do {guard let store else {throw CocoaError(.fileReadUnknown)};try store.delete(item.id);deleted=item;items=store.items;issue=nil;return true}
+        do {guard let store else {throw CocoaError(.fileReadUnknown)};try store.delete(item.id);deleted=item;items=visible(store.items);issue=nil;return true}
         catch{issue=error.localizedDescription;return false}
     }
     func merge(_ incoming:[CourseAnnotation]){
-        for item in incoming {
+        for item in incoming where AnnotationStore.supportedKinds.contains(item.source.kind) {
             if let old=items.first(where:{$0.id==item.id}),old.updatedAt>item.updatedAt {continue}
             _=save(item)
         }
@@ -35,7 +39,20 @@ final class AnnotationWorkspace:ObservableObject {
         items.filter{$0.source.courseID==courseID && ($0.highlighted || !$0.note.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}.map{["id":$0.id.uuidString,"path":$0.source.path,"kind":$0.source.kind,"quote":$0.quote,"color":$0.highlighted ? $0.color:"#C7CDD1","underline":$0.highlighted ? "false":"true","prefix":$0.prefix,"suffix":$0.suffix]}
     }
     func marks(kind:String)->[[String:String]] {
-        items.filter{$0.source.kind==kind && ($0.highlighted || !$0.note.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}.map{["id":$0.id.uuidString,"path":$0.source.path,"kind":$0.source.kind,"quote":$0.quote,"color":$0.highlighted ? $0.color:"#C7CDD1","underline":$0.highlighted ? "false":"true","prefix":$0.prefix,"suffix":$0.suffix,"page":$0.page.map(String.init) ?? "","bounds":$0.bounds ?? ""]}
+        items.filter{$0.source.kind==kind && ($0.highlighted || !$0.note.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}.map { item in
+            var record=["id":item.id.uuidString,"path":item.source.path,"kind":item.source.kind,"quote":item.quote,"color":item.highlighted ? item.color:"#C7CDD1","underline":item.highlighted ? "false":"true","prefix":item.prefix,"suffix":item.suffix]
+            if kind=="html" {record["path"]=WebAnnotationPath.normalized(item.source.path)}
+            return record
+        }
+    }
+    func migrateLocalHTMLPaths() {
+        for item in items where item.source.kind=="html" {
+            let path=WebAnnotationPath.normalized(item.source.path)
+            guard path != item.source.path else { continue }
+            var updated=item
+            updated.source.path=path
+            _=save(updated)
+        }
     }
 }
 
@@ -88,7 +105,6 @@ struct AnnotationEditor:View {
                 }}
             }
             .confirmationDialog("删除这条笔记及其高亮？",isPresented:$confirmedDelete,titleVisibility:.visible){Button("删除",role:.destructive){if annotations.delete(item){toast.show("已删除笔记与标记",icon:"trash");dismiss()}}}
-            .toastOverlay()
         }
     }
 }

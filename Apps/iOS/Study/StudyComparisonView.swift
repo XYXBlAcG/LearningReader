@@ -108,7 +108,6 @@ struct ReferenceStudyView:View {
                 }
                 .navigationTitle("参考答案").navigationBarTitleDisplayMode(.inline)
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("完成"){dismiss()}}}
-                .toastOverlay()
                 .sheet(isPresented:$saved){StudyLibraryView(courseID:item.source?.courseID,question:item.question,source:item.source)}
             }
         }.modifier(AIHost(interaction:interaction))
