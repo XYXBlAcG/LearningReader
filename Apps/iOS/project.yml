@@ -7,7 +7,6 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    CODE_SIGNING_ALLOWED: NO
 configFiles:
   Debug: ../../Config/iOS-Version.xcconfig
   Release: ../../Config/iOS-Version.xcconfig
@@ -24,6 +23,9 @@ targets:
   LearningReader:
     type: application
     platform: iOS
+    configFiles:
+      Debug: ../../Config/iOS-Debug.xcconfig
+      Release: ../../Config/iOS.xcconfig
     info:
       path: Generated-Info.plist
       properties:
@@ -66,7 +68,6 @@ targets:
         product: ZIPFoundation
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: chatgpt.nice114514.MathLearning
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: 知序

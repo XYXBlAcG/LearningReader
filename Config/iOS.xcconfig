@@ -1,0 +1,2 @@
+#include "iOS-Version.xcconfig"
+PRODUCT_BUNDLE_IDENTIFIER = chatgpt.nice114514.MathLearning

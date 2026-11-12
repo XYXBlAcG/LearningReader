@@ -12,3 +12,4 @@ __pycache__/
 *.pyc
 Apps/iOS/Generated-Info.plist
 .swiftpm/
+Config/iOS-Local.xcconfig
