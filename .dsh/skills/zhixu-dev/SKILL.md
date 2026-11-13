@@ -32,7 +32,8 @@ whenToUse: "需要修改知序代码、定位模块、选择最小测试、准�
 | 改动 | 命令 |
 |---|---|
 | `Sources/AICore/Agent*` | `swift test --filter 'AgentActionTests|AgentContextTests'` |
-| `Sources/PracticeCore` | `swift test --filter 'PracticeTests|AnnotationTests'` |
+| `Sources/AICore/AI*`（含引用/苏格拉底） | `swift test --filter 'AITests|AITransportTests|AICitationTests|StudyRecordTests'` |
+| `Sources/PracticeCore` | `swift test --filter 'PracticeTests|LearningInsightTests|AnnotationTests'` |
 | `Sources/LearningCore` 课程/导航 | `swift test --filter 'CourseTests|CourseNavigationTests'` |
 | `Apps/iOS` 同步 | `xcodebuild ... -only-testing:ReaderPDFTests/SyncMergeTests` |
 | `Apps/iOS` Agent | `xcodebuild ... -only-testing:ReaderPDFTests/AgentRuntimeTests -only-testing:ReaderPDFTests/AgentReliabilityTests` |

@@ -61,6 +61,14 @@ enum PersonalReportBuilder {
                 if let independent=next.firstStepIndependentRate {lines.append("- 独立起手比例：\(Int(independent*100))%")}
             }
             lines.append("")
+            if !insight.concepts.isEmpty {
+                lines += ["## 概念证据", ""]
+                for concept in insight.concepts.prefix(5) {
+                    lines.append("- \(concept.title)：复习 \(concept.reviewCount) 次；证据 \(concept.evidenceCount) 次；薄弱 \(concept.weak) 次"+(concept.sourcePath.isEmpty ? "":"；来源 \(concept.sourcePath)"))
+                }
+                if let next=insight.nextConcept {lines.append("- 当前概念优先：\(next.title)")}
+                lines.append("")
+            }
         }
         if options.includePractice {
             let items = practice.filter { matches($0.source?.courseID) && ($0.mistake || $0.favorite || !$0.reviews.isEmpty || $0.scheduled) }.sorted { $0.card.due < $1.card.due }

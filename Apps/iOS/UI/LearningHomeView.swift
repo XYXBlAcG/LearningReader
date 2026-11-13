@@ -34,6 +34,9 @@ struct LearningHomeView:View {
         let due=practice.items.filter{$0.scheduled && $0.card.due<day.end}
         return due.first{$0.source?.path==topic.path && $0.source?.courseID==topic.courseID} ?? due.first ?? practice.items.first{$0.source?.path==topic.path && $0.source?.courseID==topic.courseID}
     }
+    private func conceptCandidate(_ concept:LearningInsight.Concept)->PracticeItem? {
+        practice.items.first{$0.kind=="knowledge" && (($0.title.isEmpty ? String($0.question.prefix(40)):$0.title).trimmingCharacters(in:.whitespacesAndNewlines).lowercased()==concept.id)}
+    }
     private func openAI() {
         if let onAskAI { onAskAI(currentContext) } else { askAI=true }
     }
@@ -106,9 +109,14 @@ struct LearningHomeView:View {
         .catalogReveal()
     }
     @ViewBuilder private var insightCard:some View {
-        if let next=insight.next,let candidate=insightCandidate(next),insight.dueCount>0 || insight.weakCount>0 || next.reviewed==0 {
-            CatalogCard(title:"学习证据",icon:"chart.bar",subtitle:"\(insight.dueCount) 到期 · \(insight.weakCount) 薄弱",tint:.orange) {
-                CatalogRow(title:next.title,subtitle:"到期 \(next.due) · 薄弱 \(next.weak) · \(next.evidenceCount) 次证据",symbol:"arrow.up.right",tint:.orange,action:{onReview(candidate.id)})
+        if insight.dueCount>0 || insight.weakCount>0 || !insight.concepts.isEmpty || insight.next?.reviewed==0 {
+            CatalogCard(title:"学习证据",icon:"chart.bar",subtitle:"\(insight.dueCount) 到期 · \(insight.weakCount) 薄弱 · \(insight.concepts.count) 概念",tint:.orange) {
+                if let next=insight.next,let candidate=insightCandidate(next),insight.dueCount>0 || insight.weakCount>0 || next.reviewed==0 {
+                    CatalogRow(title:next.title,subtitle:"到期 \(next.due) · 薄弱 \(next.weak) · \(next.evidenceCount) 次证据",symbol:"arrow.up.right",tint:.orange,action:{onReview(candidate.id)})
+                }
+                if let concept=insight.nextConcept,let candidate=conceptCandidate(concept) {
+                    CatalogRow(title:concept.title,subtitle:"概念 · \(concept.reviewCount) 次复习 · \(concept.evidenceCount) 次证据",symbol:"lightbulb",tint:.purple,action:{onReview(candidate.id)})
+                }
             }
             .catalogReveal()
         }

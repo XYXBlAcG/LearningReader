@@ -117,6 +117,27 @@ struct AIConversationView: View {
     private var statusArea:some View {
         VStack(alignment:.leading,spacing:8) {
             saveRow
+            if !session.citations.isEmpty {
+                VStack(alignment:.leading,spacing:4) {
+                    Text("来源").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach(session.citations) { source in
+                        Button {
+                            UIPasteboard.general.string=[source.path,source.title].filter{!$0.isEmpty}.joined(separator:"\n")
+                            toast.show("已复制来源",icon:"doc.on.doc")
+                        } label: {
+                            HStack(spacing:6) {
+                                Text("[\(source.id)]").font(.caption2.monospaced())
+                                Text(source.title).font(.caption2).lineLimit(1)
+                                if !source.path.isEmpty {Text(source.path).font(.caption2).foregroundStyle(.secondary).lineLimit(1)}
+                                Spacer(minLength:0)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(12)
+                .background(Color.primary.opacity(0.035),in:RoundedRectangle(cornerRadius:16,style:.continuous))
+            }
             if session.canContinueHint {
                 HStack(alignment:.center,spacing:10) {
                     Image(systemName:"lightbulb").font(.caption).foregroundStyle(AppTheme.accent)

@@ -45,6 +45,7 @@ public struct StudyVersion:Codable,Equatable,Identifiable,Sendable {
     public var answer=""
     public var status:StudyStatus = .generating
     public var stage:StudyStage?
+    public var citations:[AICitationSource]?
     public var issue:String?
     public var model:String
     public var service:String
@@ -62,6 +63,7 @@ public struct StudyRecord:Codable,Equatable,Identifiable,Sendable {
     public var createdAt=Date()
     public var updatedAt=Date()
     public var source:StudySource?
+    public var citationSources:[AICitationSource]?
     public var question:String
     public var initial:AIMessage
     public var system:String

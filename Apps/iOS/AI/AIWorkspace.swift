@@ -83,7 +83,9 @@ final class AIWorkspace: ObservableObject {
         guard let profile = settings.profile(forImage: material.image != nil) else {
             throw material.image == nil ? AIError.configuration : AIError.imageUnsupported
         }
-        let session=AIConversation(title:material.title,profile:profile,key:try key(for:profile),system:AIPrompts.system(settings:settings,image:material.image != nil,action:action,socratic:settings.socraticExplanations),initial:try material.message(includeDocument:includeDocument),actionTitle:action.title,material:material,action:action,socratic:settings.socraticExplanations)
+        let citations=AICitationBuilder.sources(for:material)
+        let system=AIPrompts.system(settings:settings,image:material.image != nil,action:action,socratic:settings.socraticExplanations)+(citations.isEmpty ? "":"\n\n"+AICitationBuilder.instruction(citations))
+        let session=AIConversation(title:material.title,profile:profile,key:try key(for:profile),system:system,initial:try material.message(includeDocument:includeDocument),actionTitle:action.title,material:material,action:action,socratic:settings.socraticExplanations,citationSources:citations)
         track(session,autoSave:autoSave)
         return session
     }

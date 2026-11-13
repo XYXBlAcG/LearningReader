@@ -67,6 +67,17 @@ final class AITransportTests: XCTestCase {
     }
 
     @MainActor
+    func testAnswerKeepsOnlyValidatedSourceCitations() async throws {
+        let initial=try AIMaterial(title:"题目",text:"求导").message()
+        let sources=[AICitationSource(id:"S1",title:"定义",path:"lesson.md"),AICitationSource(id:"S2",title:"例子",path:"lesson.md")]
+        let session=AIConversation(title:"题目",profile:request("cited").profile,key:"fixture-key",system:"teach",initial:initial,client:client(),citationSources:sources)
+        session.retry()
+        for _ in 0..<500 {if !session.running{break};try await Task.sleep(nanoseconds:10_000_000)}
+        XCTAssertEqual(session.citations.map(\.id),["S1"])
+        XCTAssertEqual(session.record.versions.last?.citations?.map(\.id),["S1"])
+    }
+
+    @MainActor
     func testSocraticHintWaitsForContinueThenStoresFullVersion() async throws {
         let initial=try AIMaterial(title:"题目",text:"求导",document:"完整题干").message()
         let session=AIConversation(title:"题目",profile:request("complete").profile,key:"fixture-key",system:"teach",initial:initial,client:client(),socratic:true)
@@ -129,7 +140,8 @@ private final class AIHTTPFixture: URLProtocol {
         }
         let response = HTTPURLResponse(url: url, statusCode: mode == "unauthorized" ? 401 : 200, httpVersion: nil, headerFields: ["Content-Type": mode == "html" ? "text/html" : "text/event-stream"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        let content = "data: {\"choices\":[{\"delta\":{\"content\":\"数学公式\"},\"finish_reason\":null}]}\r\n\r\n" + (mode == "incomplete" ? "" : "data: [DONE]\r\n\r\n")
+        let answer = mode == "cited" ? "结论 [S1]，伪造 [S9]" : "数学公式"
+        let content = "data: {\"choices\":[{\"delta\":{\"content\":\"\(answer)\"},\"finish_reason\":null}]}\r\n\r\n" + (mode == "incomplete" ? "" : "data: [DONE]\r\n\r\n")
         for byte in content.utf8 { client?.urlProtocol(self, didLoad: Data([byte])) }
         client?.urlProtocolDidFinishLoading(self)
     }

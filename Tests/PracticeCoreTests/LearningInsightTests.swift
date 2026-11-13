@@ -23,6 +23,22 @@ final class LearningInsightTests:XCTestCase {
         XCTAssertEqual(insight.next?.path,"b.md")
     }
 
+    func testConceptEvidenceUsesKnowledgeCards() throws {
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:url)}
+        let store=try PracticeStore(url:url)
+        let id=try store.capture(title:"一致连续",question:"定义",answer:"连续性的加强",source:StudySource(courseID:"c",kind:"note",path:"a.md"),kind:"knowledge")
+        try store.update(id){$0.mistake=true}
+        let now=Date(timeIntervalSince1970:2_000_000_000)
+        try store.review(id,grade:1,now:now,evidence:ReviewEvidence(firstStepIndependent:false,hintLevel:3,resultCorrect:false))
+        let insight=LearningInsight.make(items:store.items,now:now)
+        XCTAssertEqual(insight.concepts.count,1)
+        XCTAssertEqual(insight.concepts.first?.title,"一致连续")
+        XCTAssertEqual(insight.concepts.first?.reviewCount,1)
+        XCTAssertEqual(insight.concepts.first?.evidenceCount,1)
+        XCTAssertEqual(insight.nextConcept?.title,"一致连续")
+    }
+
     func testEmptyPracticeHasNoNextTopic() {
         let insight=LearningInsight.make(items:[])
         XCTAssertEqual(insight.dueCount,0);XCTAssertEqual(insight.weakCount,0);XCTAssertTrue(insight.topics.isEmpty);XCTAssertNil(insight.next)

@@ -16,7 +16,9 @@ public final class AIConversation:ObservableObject,Identifiable {
     public var issue:String? { current?.issue }
     public var transcript:String {current?.transcript ?? ""}
     public let socratic:Bool
+    public let citationSources:[AICitationSource]
     public var canContinueHint:Bool {!running && !answer.isEmpty && current?.stage == .hint}
+    public var citations:[AICitationSource] {current?.citations ?? []}
     private var selectedVersionID:UUID?
     private var currentIndex:Int? {if let selectedVersionID {return record.versions.firstIndex{$0.id==selectedVersionID}};return record.versions.indices.last}
     private var current:StudyVersion? {currentIndex.map{record.versions[$0]}}
@@ -27,10 +29,12 @@ public final class AIConversation:ObservableObject,Identifiable {
     private var task:Task<Void,Never>?
     private var generation=UUID()
 
-    public init(title:String,profile:AIProfile,key:String,system:String,initial:AIMessage,actionTitle:String="讲一讲",client:AIClient=AIClient(),material:AIMaterial?=nil,action:AISelectionAction?=nil,socratic:Bool=false,restored:StudyRecord?=nil,selectedVersionID:UUID?=nil) {
+    public init(title:String,profile:AIProfile,key:String,system:String,initial:AIMessage,actionTitle:String="讲一讲",client:AIClient=AIClient(),material:AIMaterial?=nil,action:AISelectionAction?=nil,socratic:Bool=false,citationSources:[AICitationSource]=[],restored:StudyRecord?=nil,selectedVersionID:UUID?=nil) {
         self.selectedVersionID=selectedVersionID
         self.client=client;self.profile=profile;self.key=key;self.socratic=socratic
-        let value=restored ?? StudyRecord(material:material ?? AIMaterial(title:title,text:title),initial:initial,system:system,action:action ?? AISelectionAction(title:actionTitle,prompt:""))
+        var value=restored ?? StudyRecord(material:material ?? AIMaterial(title:title,text:title),initial:initial,system:system,action:action ?? AISelectionAction(title:actionTitle,prompt:""))
+        self.citationSources=value.citationSources ?? citationSources
+        if !self.citationSources.isEmpty {value.citationSources=self.citationSources}
         record=value;id=value.id
         record.system=system
     }
@@ -75,6 +79,8 @@ public final class AIConversation:ObservableObject,Identifiable {
                 }
                 guard let self,self.generation==token else { return }
                 self.record.versions[self.record.versions.count-1].usage=usage
+                let cited=AICitationBuilder.cited(in:self.record.versions[self.record.versions.count-1].answer,self.citationSources)
+                if !cited.isEmpty {self.record.versions[self.record.versions.count-1].citations=cited}
                 self.record.versions[self.record.versions.count-1].status = .complete
                 if let usage { self.onUsage?(usage,self.record.versions[self.record.versions.count-1]) }
                 self.task=nil;self.publish()
