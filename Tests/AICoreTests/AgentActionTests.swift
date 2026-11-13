@@ -11,18 +11,24 @@ final class AgentActionTests:XCTestCase {
         let normal=try AIRequest(profile:profile,key:"fixture",system:"教学",messages:messages).urlRequest()
         XCTAssertNil((try JSONSerialization.jsonObject(with:normal.httpBody!) as? [String:Any])?["response_format"])
     }
-    func testValidActionAndNumericArgumentsAreDecoded()throws {
-        let value=try AgentAction.decode(#"{"tool":"list_files","arguments":{"offset":20,"limit":10}}"#)
-        XCTAssertEqual(value.arguments?["offset"],"20")
+    func testValidBatchAndNumericArgumentsAreDecoded()throws {
+        let value=try AgentAction.decode(#"{"calls":[{"tool":"list_files","arguments":{"offset":20,"limit":10}},{"tool":"list_courses","arguments":{}}]}"#)
+        XCTAssertEqual(value.calls.map(\.tool),["list_files","list_courses"])
+        XCTAssertEqual(value.calls.first?.arguments["offset"],"20")
         XCTAssertEqual(try AgentAction.decode("```json\n{\"done\":true,\"message\":\"完成\"}\n```").message,"完成")
     }
+    func testBatchIsLimitedAndEmptyCallsAreRejected(){
+        let calls=(0..<5).map{_ in #"{"tool":"list_courses","arguments":{}}"#}.joined(separator:",")
+        XCTAssertThrowsError(try AgentAction.decode("{\"calls\":[\(calls)]}")){XCTAssertEqual(($0 as? AgentActionError)?.rawValue,"tooManyCalls")}
+        XCTAssertThrowsError(try AgentAction.decode(#"{"calls":[]}"#))
+    }
     func testNarrativeAndMultipleObjectsAreRejectedInsteadOfGuessed(){
-        for value in ["我会先了解你的学习情况。",#"{"tool":"list_courses"} {"done":true,"message":"完成"}"#,"前言 {\"done\":true,\"message\":\"完成\"} 结尾"] {
+        for value in ["我会先了解你的学习情况。",#"{"calls":[{"tool":"list_courses"}]} {"done":true,"message":"完成"}"#,"前言 {\"done\":true,\"message\":\"完成\"} 结尾"] {
             XCTAssertThrowsError(try AgentAction.decode(value))
         }
     }
     func testInvalidActionShapeDoesNotBecomeSuccessfulCompletion(){
-        for value in ["{}",#"{"done":true}"#,#"{"done":true,"message":"完成","tool":"delete_note","arguments":{"id":"a"}}"#,#"{"tool":"create_exercise","arguments":{"title":"题目"}}"#] {
+        for value in ["{}",#"{"done":true}"#,#"{"done":true,"message":"完成","tool":"delete_note","arguments":{"id":"a"}}"#,#"{"tool":"create_exercise","arguments":{"title":"题目"}}"#,#"{"calls":[{"tool":"list_files","arguments":{"offset":[]}}]}"#,#"{"calls":[{"tool":"list_courses"}],"tool":"list_courses"}"#,#"{"done":true,"message":"完成","calls":[{"tool":"list_courses"}]}"#,#"{"calls":[{"tool":"create_exercise","arguments":{"title":"题目"}}]}"#] {
             XCTAssertThrowsError(try AgentAction.decode(value))
         }
     }

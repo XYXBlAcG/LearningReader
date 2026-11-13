@@ -5,7 +5,7 @@ final class AgentContextTests:XCTestCase {
     func testTwelveLargeReadsStayWithinBudgetAndKeepGoalAndReferences()throws {
         var context=AgentContext(command:"根据学习记录创建一致连续的五道难题与答案")
         for index in 0..<12 {
-            context.append(tool:"read_file",arguments:["path":"lesson-\(index).md","offset":"0"],output:"{\"content\":\""+String(repeating:"一致连续",count:4000)+"\",\"nextOffset\":12000}")
+            context.append(tool:"read_file",arguments:["path":"lesson-\(index).md","offset":"0"],outcome:.ok("{\"content\":\""+String(repeating:"一致连续",count:4000)+"\",\"nextOffset\":12000}"))
             let messages=try context.messages(system:"system",maximumBytes:16000)
             XCTAssertLessThanOrEqual(messages.reduce(6){$0+$1.text.utf8.count},16000)
             XCTAssertEqual(messages.first?.role,.user)
@@ -19,8 +19,8 @@ final class AgentContextTests:XCTestCase {
     }
     func testCheckpointRetainsCreatedIDAndDoesNotReplayWritingArguments()throws {
         var context=AgentContext(command:"创建习题")
-        context.append(tool:"create_exercise",arguments:["title":"难题","question":String(repeating:"题目",count:5000),"answer":"答案"],output:#"{"id":"created-uuid","verification":"unverified"}"#)
-        for i in 0..<12{context.append(tool:"list_files",arguments:[:],output:"{\"total\":\(i)}")}
+        context.append(tool:"create_exercise",arguments:["title":"难题","question":String(repeating:"题目",count:5000),"answer":"答案"],outcome:.ok(#"{"id":"created-uuid","verification":"unverified"}"#))
+        for i in 0..<12{context.append(tool:"list_files",arguments:[:],outcome:.ok("{\"total\":\(i)}"))}
         let text=try context.messages(system:"",maximumBytes:10000).map(\.text).joined()
         XCTAssertTrue(text.contains("created-uuid"));XCTAssertFalse(text.contains(String(repeating:"题目",count:100)))
         let restored=try JSONDecoder().decode(AgentContext.self,from:JSONEncoder().encode(context))
@@ -28,6 +28,14 @@ final class AgentContextTests:XCTestCase {
     }
     func testGoalTooLargeFailsInsteadOfSilentlyDiscardingIt(){
         XCTAssertThrowsError(try AgentContext(command:String(repeating:"目标",count:10000)).messages(system:"system",maximumBytes:1000))
+    }
+    func testErrorOutcomeStaysFailedInCheckpoint()throws{
+        var context=AgentContext(command:"读取")
+        context.append(tool:"read_file",arguments:["path":"missing.md"],outcome:.error("未找到该文件"))
+        XCTAssertEqual(context.exchanges.first?.status,.error)
+        let text=try context.messages(system:"",maximumBytes:10000).map(\.text).joined()
+        XCTAssertTrue(text.contains("\"ok\":false"))
+        XCTAssertTrue(text.contains("未找到该文件"))
     }
     func testRequestSessionHeaderIsStableWhenSerializedAgain()throws {
         let profile=AIProfile(name:"OpenCode",provider:.openCodeGo,baseURL:"https://opencode.ai/zen/go/v1",model:"deepseek-flash-1017")

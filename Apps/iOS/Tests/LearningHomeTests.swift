@@ -259,9 +259,9 @@ extension LearningHomeTests {
     }
 
     func testAgentActionParsesToolCallAndFinish() {
-        let call=AgentAction.parse("```json\n{\"thought\":\"先搜索\",\"tool\":\"search_notes\",\"arguments\":{\"query\":\"极限\"}}\n```")
-        XCTAssertEqual(call?.tool,"search_notes")
-        XCTAssertEqual(call?.arguments?["query"],"极限")
+        let call=AgentAction.parse("```json\n{\"thought\":\"先搜索\",\"calls\":[{\"tool\":\"search_notes\",\"arguments\":{\"query\":\"极限\"}}]}\n```")
+        XCTAssertEqual(call?.calls.first?.tool,"search_notes")
+        XCTAssertEqual(call?.calls.first?.arguments["query"],"极限")
         let finish=AgentAction.parse("{\"done\":true,\"message\":\"完成\"}")
         XCTAssertEqual(finish?.done,true)
         XCTAssertEqual(finish?.message,"完成")

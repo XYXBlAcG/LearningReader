@@ -43,19 +43,39 @@ extension AgentReliabilityTests {
         tools.connect(model:model,ai:ai,classroom:classroom,journal:journal)
         let value=await tools.execute(tool:"list_courses",arguments:[:])
         let result=try XCTUnwrap(value)
-        let json=try XCTUnwrap(JSONSerialization.jsonObject(with:Data(result.utf8)) as? [String:Any])
+        XCTAssertEqual(result.status,.ok)
+        let json=try XCTUnwrap(JSONSerialization.jsonObject(with:Data(result.output.utf8)) as? [String:Any])
         XCTAssertEqual(json["total"] as? Int,0)
         XCTAssertTrue(json["nextOffset"] is NSNull)
         let missing=await tools.execute(tool:"read_file",arguments:["courseID":"invented","path":"lesson.md"])
-        XCTAssertTrue(missing?.contains("失败")==true)
+        XCTAssertEqual(missing?.status,.error)
     }
 }
 
 extension AgentReliabilityTests {
+    @MainActor func testToolboxDispatchesEveryScope()async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let notes=AgentNoteStore(directory:root)
+        XCTAssertNotNil(notes.create(title:"第一篇",body:"正文"))
+        let toolbox=AgentToolbox(notes:notes,state:AgentRunState(),workspace:AgentToolWorkspace(),readResult:{id,_,_ in"result-"+id},setPhase:{_ in})
+        XCTAssertEqual(toolbox.toolCount,AgentToolDefinition.all.count)
+        let listed=await toolbox.execute(tool:"list_notes",arguments:[:])
+        XCTAssertEqual(listed.status,.ok)
+        let created=await toolbox.execute(tool:"create_note",arguments:["title":"第二篇","body":"正文"])
+        XCTAssertEqual(created.status,.ok);XCTAssertEqual(notes.notes.count,2)
+        let context=await toolbox.execute(tool:"read_tool_result",arguments:["id":"call_1"])
+        XCTAssertEqual(context.status,.ok);XCTAssertEqual(context.output,"result-call_1")
+        let workspace=await toolbox.execute(tool:"get_library_overview",arguments:[:])
+        XCTAssertEqual(workspace.status,.error);XCTAssertTrue(workspace.output.contains("资料工作区"))
+        let missing=await toolbox.execute(tool:"missing",arguments:[:])
+        XCTAssertEqual(missing.status,.error)
+    }
+
     func testNumericToolPaginationArgumentsAreAccepted(){
-        let action=AgentAction.parse(#"{"tool":"list_files","arguments":{"offset":20,"limit":10}}"#)
-        XCTAssertEqual(action?.arguments?["offset"],"20")
-        XCTAssertNil(AgentAction.parse(#"{"tool":"list_files","arguments":{"offset":[]}}"#))
+        let action=AgentAction.parse(#"{"calls":[{"tool":"list_files","arguments":{"offset":20,"limit":10}}]}"#)
+        XCTAssertEqual(action?.calls.first?.arguments["offset"],"20")
+        XCTAssertNil(AgentAction.parse(#"{"calls":[{"tool":"list_files","arguments":{"offset":[]}}]}"#))
     }
     @MainActor func testCorruptHandwrittenLibraryIsNotReplaced()throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

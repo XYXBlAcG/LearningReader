@@ -17,7 +17,7 @@ final class AgentRuntimeTests:XCTestCase {
         let goal="根据学习情况与仓库内容创建一致连续的五道难题并附答案"
         runner.start(command:goal,notes:notes,profile:profile,key:"fixture")
         for _ in 0..<1500 {if !runner.running{break};try await Task.sleep(for:.milliseconds(10))}
-        XCTAssertFalse(runner.running);XCTAssertNotNil(runner.issue)
+        XCTAssertFalse(runner.running);XCTAssertNotNil(runner.issue);XCTAssertTrue(runner.canResume)
         XCTAssertEqual(notes.notes.count,1)
         XCTAssertEqual(AgentRuntimeFixture.state.requests.count,8)
         let restored=AgentRunner(client:client,checkpointURL:file)
@@ -25,6 +25,7 @@ final class AgentRuntimeTests:XCTestCase {
         restored.start(command:goal,notes:notes,profile:profile,key:"fixture",resume:true)
         for _ in 0..<1500 {if !restored.running{break};try await Task.sleep(for:.milliseconds(10))}
         XCTAssertFalse(restored.running);XCTAssertNil(restored.issue);XCTAssertEqual(restored.result,"完成")
+        XCTAssertFalse(restored.canResume)
         XCTAssertEqual(notes.notes.count,1)
         let requests=AgentRuntimeFixture.state.requests
         XCTAssertEqual(requests.count,14)
@@ -51,9 +52,9 @@ private final class AgentRuntimeFixture:URLProtocol {
         let count=Self.state.append(request)
         if count==7 || count==8 {client?.urlProtocol(self,didFailWithError:URLError(.timedOut));return}
         let action:[String:Any]
-        if count==1 {action=["tool":"create_note","arguments":["title":"一致连续","body":"五道难题与答案"]]}
+        if count==1 {action=["calls":[["tool":"create_note","arguments":["title":"一致连续","body":"五道难题与答案"]]]]}
         else if count>=14 {action=["done":true,"message":"完成"]}
-        else {action=["tool":"list_notes","arguments":[:]]}
+        else {action=["calls":[["tool":"list_notes","arguments":[:]]]]}
         do{
             let text=String(decoding:try JSONSerialization.data(withJSONObject:action),as:UTF8.self)
             let data=try JSONSerialization.data(withJSONObject:["choices":[["delta":["content":text]]]])
@@ -180,6 +181,224 @@ private final class AgentDualProtocolFixture:URLProtocol {
             let response=HTTPURLResponse(url:request.url!,statusCode:200,httpVersion:nil,headerFields:["Content-Type":"text/event-stream"])!
             client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
             for byte in data{client?.urlProtocol(self,didLoad:Data([byte]))}
+            client?.urlProtocolDidFinishLoading(self)
+        }catch{client?.urlProtocol(self,didFailWithError:error)}
+    }
+    override func stopLoading(){}
+}
+
+extension AgentRuntimeTests {
+    @MainActor func testBatchReadsUseOneModelRequest()async throws {
+        AgentBatchFixture.state.reset()
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let configuration=URLSessionConfiguration.ephemeral
+        configuration.protocolClasses=[AgentBatchFixture.self]
+        let runner=AgentRunner(client:AIClient(session:URLSession(configuration:configuration)),checkpointURL:root.appendingPathComponent("run.json"))
+        let notes=AgentNoteStore(directory:root.appendingPathComponent("notes"))
+        let profile=AIProfile(baseURL:"https://batch.fixture.invalid",model:"fixture")
+        runner.start(command:"列出两页笔记",notes:notes,profile:profile,key:"fixture")
+        for _ in 0..<500 {if !runner.running{break};try await Task.sleep(for:.milliseconds(10))}
+        XCTAssertFalse(runner.running);XCTAssertNil(runner.issue)
+        XCTAssertEqual(runner.result,"完成")
+        XCTAssertEqual(AgentBatchFixture.state.requests.count,2)
+        XCTAssertEqual(runner.steps.map(\.title),["list_notes","list_notes"])
+        XCTAssertEqual(runner.diagnostics.count,2)
+        XCTAssertEqual(runner.diagnostics.last?.inputTokens,10)
+        XCTAssertEqual(runner.diagnostics.last?.totalTokens,15)
+        XCTAssertEqual(runner.summary.toolCalls,2)
+        XCTAssertEqual(runner.summary.totalTokens,30)
+        XCTAssertTrue(runner.summary.text.contains("2 次工具调用"))
+    }
+}
+
+private final class AgentBatchFixture:URLProtocol {
+    static let state=AgentRuntimeFixtureState()
+    override class func canInit(with request:URLRequest)->Bool{request.url?.host=="batch.fixture.invalid"}
+    override class func canonicalRequest(for request:URLRequest)->URLRequest{request}
+    override func startLoading(){
+        let count=Self.state.append(request)
+        let action:[String:Any]
+        if count==1 {action=["calls":[["tool":"list_notes","arguments":[:]],["tool":"list_notes","arguments":[:]]]]}
+        else {action=["done":true,"message":"完成"]}
+        do{
+            let text=String(decoding:try JSONSerialization.data(withJSONObject:action),as:UTF8.self)
+            let data=try JSONSerialization.data(withJSONObject:["choices":[["delta":["content":text]]],"usage":["prompt_tokens":10,"completion_tokens":5,"total_tokens":15]])
+            let response=HTTPURLResponse(url:request.url!,statusCode:200,httpVersion:nil,headerFields:["Content-Type":"text/event-stream"])!
+            client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
+            client?.urlProtocol(self,didLoad:Data("data: ".utf8)+data+Data("\n\ndata: [DONE]\n\n".utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }catch{client?.urlProtocol(self,didFailWithError:error)}
+    }
+    override func stopLoading(){}
+}
+
+extension AgentRuntimeTests {
+    @MainActor func testBatchReadFailureContinuesWithOtherReads()async throws {
+        AgentBatchFailureFixture.state.reset()
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let configuration=URLSessionConfiguration.ephemeral
+        configuration.protocolClasses=[AgentBatchFailureFixture.self]
+        let runner=AgentRunner(client:AIClient(session:URLSession(configuration:configuration)),checkpointURL:root.appendingPathComponent("run.json"))
+        let notes=AgentNoteStore(directory:root.appendingPathComponent("notes"))
+        let profile=AIProfile(baseURL:"https://batch-failure.fixture.invalid",model:"fixture")
+        runner.start(command:"先读失败再列笔记",notes:notes,profile:profile,key:"fixture")
+        for _ in 0..<500 {if !runner.running{break};try await Task.sleep(for:.milliseconds(10))}
+        XCTAssertFalse(runner.running);XCTAssertNil(runner.issue);XCTAssertEqual(runner.result,"完成")
+        XCTAssertEqual(AgentBatchFailureFixture.state.requests.count,2)
+        XCTAssertEqual(runner.steps.map(\.title),["read_file","list_notes"])
+        XCTAssertEqual(runner.steps.first?.kind,.error)
+        XCTAssertEqual(runner.steps.last?.kind,.tool)
+        XCTAssertEqual(runner.summary.failures,1)
+    }
+}
+
+private final class AgentBatchFailureFixture:URLProtocol {
+    static let state=AgentRuntimeFixtureState()
+    override class func canInit(with request:URLRequest)->Bool{request.url?.host=="batch-failure.fixture.invalid"}
+    override class func canonicalRequest(for request:URLRequest)->URLRequest{request}
+    override func startLoading(){
+        let count=Self.state.append(request)
+        let action:[String:Any]
+        if count==1 {action=["calls":[["tool":"read_file","arguments":["courseID":"missing","path":"lesson.md"]],["tool":"list_notes","arguments":[:]]]]}
+        else {action=["done":true,"message":"完成"]}
+        do{
+            let text=String(decoding:try JSONSerialization.data(withJSONObject:action),as:UTF8.self)
+            let data=try JSONSerialization.data(withJSONObject:["choices":[["delta":["content":text]]]])
+            let response=HTTPURLResponse(url:request.url!,statusCode:200,httpVersion:nil,headerFields:["Content-Type":"text/event-stream"])!
+            client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
+            client?.urlProtocol(self,didLoad:Data("data: ".utf8)+data+Data("\n\ndata: [DONE]\n\n".utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }catch{client?.urlProtocol(self,didFailWithError:error)}
+    }
+    override func stopLoading(){}
+}
+
+extension AgentRuntimeTests {
+    @MainActor func testToolBudgetResumesAfterLimit()async throws {
+        AgentBudgetFixture.state.reset()
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let configuration=URLSessionConfiguration.ephemeral
+        configuration.protocolClasses=[AgentBudgetFixture.self]
+        let runner=AgentRunner(client:AIClient(session:URLSession(configuration:configuration)),checkpointURL:root.appendingPathComponent("run.json"))
+        let notes=AgentNoteStore(directory:root.appendingPathComponent("notes"))
+        let profile=AIProfile(baseURL:"https://budget.fixture.invalid",model:"fixture")
+        runner.start(command:"持续列笔记",notes:notes,profile:profile,key:"fixture")
+        for _ in 0..<2000 {if !runner.running{break};try await Task.sleep(for:.milliseconds(10))}
+        XCTAssertFalse(runner.running);XCTAssertNotNil(runner.issue);XCTAssertTrue(runner.canResume)
+        XCTAssertEqual(AgentBudgetFixture.state.requests.count,AgentLimits.toolCalls)
+        runner.start(command:"持续列笔记",notes:notes,profile:profile,key:"fixture",resume:true)
+        for _ in 0..<500 {if !runner.running{break};try await Task.sleep(for:.milliseconds(10))}
+        XCTAssertFalse(runner.running);XCTAssertNil(runner.issue);XCTAssertEqual(runner.result,"完成")
+        XCTAssertEqual(AgentBudgetFixture.state.requests.count,AgentLimits.toolCalls+1)
+        XCTAssertFalse(runner.canResume)
+    }
+}
+
+private final class AgentBudgetFixture:URLProtocol {
+    static let state=AgentRuntimeFixtureState()
+    override class func canInit(with request:URLRequest)->Bool{request.url?.host=="budget.fixture.invalid"}
+    override class func canonicalRequest(for request:URLRequest)->URLRequest{request}
+    override func startLoading(){
+        let count=Self.state.append(request)
+        let action:[String:Any]
+        if count<=AgentLimits.toolCalls {action=["calls":[["tool":"list_notes","arguments":[:]]]]}
+        else {action=["done":true,"message":"完成"]}
+        do{
+            let text=String(decoding:try JSONSerialization.data(withJSONObject:action),as:UTF8.self)
+            let data=try JSONSerialization.data(withJSONObject:["choices":[["delta":["content":text]]]])
+            let response=HTTPURLResponse(url:request.url!,statusCode:200,httpVersion:nil,headerFields:["Content-Type":"text/event-stream"])!
+            client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
+            client?.urlProtocol(self,didLoad:Data("data: ".utf8)+data+Data("\n\ndata: [DONE]\n\n".utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }catch{client?.urlProtocol(self,didFailWithError:error)}
+    }
+    override func stopLoading(){}
+}
+
+extension AgentRuntimeTests {
+    @MainActor func testWriteFailureRecordsSkippedCalls()async throws {
+        AgentWriteFailureFixture.state.reset()
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        let blocked=root.appendingPathComponent("blocked")
+        try Data().write(to:blocked)
+        let notes=AgentNoteStore(directory:blocked)
+        let configuration=URLSessionConfiguration.ephemeral
+        configuration.protocolClasses=[AgentWriteFailureFixture.self]
+        let runner=AgentRunner(client:AIClient(session:URLSession(configuration:configuration)),checkpointURL:root.appendingPathComponent("run.json"))
+        let profile=AIProfile(baseURL:"https://write-failure.fixture.invalid",model:"fixture")
+        runner.start(command:"连续创建两篇笔记",notes:notes,profile:profile,key:"fixture")
+        for _ in 0..<500 {if !runner.running{break};try await Task.sleep(for:.milliseconds(10))}
+        XCTAssertFalse(runner.running);XCTAssertNil(runner.issue);XCTAssertEqual(runner.result,"完成")
+        XCTAssertTrue(notes.notes.isEmpty)
+        XCTAssertEqual(runner.steps.map(\.title),["create_note","create_note"])
+        XCTAssertEqual(runner.steps.map(\.kind),[.error,.error])
+        XCTAssertTrue(runner.steps.last?.detail.contains("前一个写入未成功")==true)
+        XCTAssertEqual(runner.summary.failures,2)
+    }
+}
+
+private final class AgentWriteFailureFixture:URLProtocol {
+    static let state=AgentRuntimeFixtureState()
+    override class func canInit(with request:URLRequest)->Bool{request.url?.host=="write-failure.fixture.invalid"}
+    override class func canonicalRequest(for request:URLRequest)->URLRequest{request}
+    override func startLoading(){
+        let count=Self.state.append(request)
+        let action:[String:Any]
+        if count==1 {action=["calls":[["tool":"create_note","arguments":["title":"第一篇","body":"正文"]],["tool":"create_note","arguments":["title":"第二篇","body":"正文"]]]]}
+        else {action=["done":true,"message":"完成"]}
+        do{
+            let text=String(decoding:try JSONSerialization.data(withJSONObject:action),as:UTF8.self)
+            let data=try JSONSerialization.data(withJSONObject:["choices":[["delta":["content":text]]]])
+            let response=HTTPURLResponse(url:request.url!,statusCode:200,httpVersion:nil,headerFields:["Content-Type":"text/event-stream"])!
+            client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
+            client?.urlProtocol(self,didLoad:Data("data: ".utf8)+data+Data("\n\ndata: [DONE]\n\n".utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }catch{client?.urlProtocol(self,didFailWithError:error)}
+    }
+    override func stopLoading(){}
+}
+
+extension AgentRuntimeTests {
+    @MainActor func testBatchBudgetMarksSkippedCalls()async throws {
+        AgentBudgetBatchFixture.state.reset()
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let configuration=URLSessionConfiguration.ephemeral
+        configuration.protocolClasses=[AgentBudgetBatchFixture.self]
+        let runner=AgentRunner(client:AIClient(session:URLSession(configuration:configuration)),checkpointURL:root.appendingPathComponent("run.json"))
+        let notes=AgentNoteStore(directory:root.appendingPathComponent("notes"))
+        let profile=AIProfile(baseURL:"https://budget-batch.fixture.invalid",model:"fixture")
+        runner.start(command:"预算边界批量",notes:notes,profile:profile,key:"fixture")
+        for _ in 0..<2000 {if !runner.running{break};try await Task.sleep(for:.milliseconds(10))}
+        XCTAssertFalse(runner.running);XCTAssertNotNil(runner.issue);XCTAssertTrue(runner.canResume)
+        XCTAssertEqual(AgentBudgetBatchFixture.state.requests.count,AgentLimits.toolCalls-1)
+        XCTAssertEqual(runner.steps.count,AgentLimits.toolCalls+2)
+        XCTAssertTrue(runner.steps.suffix(2).allSatisfy{$0.detail.contains("工具预算已用完")})
+        XCTAssertEqual(runner.summary.toolCalls,AgentLimits.toolCalls+2)
+    }
+}
+
+private final class AgentBudgetBatchFixture:URLProtocol {
+    static let state=AgentRuntimeFixtureState()
+    override class func canInit(with request:URLRequest)->Bool{request.url?.host=="budget-batch.fixture.invalid"}
+    override class func canonicalRequest(for request:URLRequest)->URLRequest{request}
+    override func startLoading(){
+        let count=Self.state.append(request)
+        let action:[String:Any]
+        if count<AgentLimits.toolCalls-1 {action=["calls":[["tool":"list_notes","arguments":[:]]]]}
+        else if count==AgentLimits.toolCalls-1 {action=["calls":(0..<4).map{_ in ["tool":"list_notes","arguments":[:]]}]}
+        else {action=["done":true,"message":"完成"]}
+        do{
+            let text=String(decoding:try JSONSerialization.data(withJSONObject:action),as:UTF8.self)
+            let data=try JSONSerialization.data(withJSONObject:["choices":[["delta":["content":text]]]])
+            let response=HTTPURLResponse(url:request.url!,statusCode:200,httpVersion:nil,headerFields:["Content-Type":"text/event-stream"])!
+            client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
+            client?.urlProtocol(self,didLoad:Data("data: ".utf8)+data+Data("\n\ndata: [DONE]\n\n".utf8))
             client?.urlProtocolDidFinishLoading(self)
         }catch{client?.urlProtocol(self,didFailWithError:error)}
     }

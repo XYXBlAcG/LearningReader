@@ -8,10 +8,24 @@ private actor AgentTextBuffer {
     func value()->String{text}
 }
 
-@MainActor private final class AgentRunState {
-    var created=0
-    var deleted=0
-    var bulkApproved=false
+struct AgentRunSummary {
+    let toolCalls:Int
+    let failures:Int
+    let inputTokens:Int
+    let outputTokens:Int
+    let totalTokens:Int
+    let elapsed:TimeInterval
+    var text:String {
+        var parts:[String]=[]
+        if toolCalls>0 {parts.append("\(toolCalls) 次工具调用")}
+        if failures>0 {parts.append("\(failures) 次失败")}
+        if totalTokens>0 {
+            let usage=inputTokens>0 || outputTokens>0 ? "（\(inputTokens) 入 / \(outputTokens) 出）":""
+            parts.append("\(totalTokens) tokens\(usage)")
+        }
+        if elapsed>0 {parts.append(String(format:"%.1f 秒",elapsed))}
+        return parts.joined(separator:" · ")
+    }
 }
 
 struct AgentRequestDiagnostic:Codable,Identifiable {
@@ -32,6 +46,10 @@ struct AgentRequestDiagnostic:Codable,Identifiable {
     var stage:String?
     var outputBytes:Int?
     var formatError:String?
+    var inputTokens:Int?
+    var outputTokens:Int?
+    var totalTokens:Int?
+    var reasoningTokens:Int?
     var api:String?
     var endpointHost:String?
     var errorDomain:String?
@@ -41,6 +59,7 @@ private struct AgentCheckpoint:Codable {
     var context:AgentContext
     let profileID:UUID
     let system:String
+    var spent=0
     var result:String?
     var invalidResponse:String?
     var diagnostics:[AgentRequestDiagnostic]=[]
@@ -57,6 +76,16 @@ private struct AgentCheckpoint:Codable {
     @Published private(set) var diagnostics:[AgentRequestDiagnostic]=[]
     @Published private(set) var invalidResponse:String?
     @Published var issue:String?
+    var canResume:Bool {checkpoint != nil && checkpoint?.result == nil && !running}
+    var summary:AgentRunSummary {
+        let toolCalls=steps.filter{$0.kind == .tool || $0.kind == .error}.count
+        let failures=steps.filter{$0.kind == .error}.count
+        let inputTokens=diagnostics.reduce(0){$0+($1.inputTokens ?? 0)}
+        let outputTokens=diagnostics.reduce(0){$0+($1.outputTokens ?? 0)}
+        let totalTokens=diagnostics.reduce(0){$0+($1.totalTokens ?? 0)}
+        let duration=elapsed>0 ? elapsed:diagnostics.reduce(0){$0+($1.elapsed ?? 0)}
+        return .init(toolCalls:toolCalls,failures:failures,inputTokens:inputTokens,outputTokens:outputTokens,totalTokens:totalTokens,elapsed:duration)
+    }
     private let client:AIClient
     private let checkpointURL:URL
     private var checkpoint:AgentCheckpoint?
@@ -72,7 +101,7 @@ private struct AgentCheckpoint:Codable {
             do{
                 let saved=try JSONDecoder().decode(AgentCheckpoint.self,from:Data(contentsOf:self.checkpointURL))
                 checkpoint=saved;command=saved.context.command;result=saved.result;diagnostics=saved.diagnostics;invalidResponse=saved.invalidResponse
-                steps=saved.context.exchanges.map{.init(kind:$0.succeeded ? .tool:.error,title:$0.tool,detail:$0.output,arguments:$0.arguments,summary:$0.summary)}
+                steps=saved.context.exchanges.map{.init(kind:$0.status == .ok ? .tool:$0.status == .denied ? .denied:.error,title:$0.tool,detail:$0.outcome.output,arguments:$0.arguments,summary:$0.summary)}
                 if saved.result != nil {phase = .completed}
                 else {issue="上次任务已暂停，可以从断点继续。";phase = .failed(issue!)}
             }catch{issue="任务检查点读取失败，原文件已保留："+error.localizedDescription;phase = .failed(issue!)}
@@ -88,7 +117,8 @@ private struct AgentCheckpoint:Codable {
     func start(command:String,notes:AgentNoteStore,profile:AIProfile,key:String,resume:Bool=false,rules:String=""){
         guard !running,!command.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}
         if resume {
-            guard let checkpoint,checkpoint.profileID==profile.id,checkpoint.result==nil else{issue="请使用原模型配置恢复未完成的任务。";phase = .failed(issue!);return}
+            guard let savedCheckpoint=checkpoint,savedCheckpoint.profileID==profile.id,savedCheckpoint.result==nil else{issue="请使用原模型配置恢复未完成的任务。";phase = .failed(issue!);return}
+            checkpoint?.spent=0
         }else{
             checkpoint=AgentCheckpoint(context:AgentContext(command:command),profileID:profile.id,system:rules+"\n\n"+AgentPrompts.system)
             steps=[];diagnostics=[];invalidResponse=nil
@@ -108,11 +138,18 @@ private struct AgentCheckpoint:Codable {
             do{
                 try persist()
                 let state=AgentRunState()
-                state.created=saved.context.exchanges.filter{$0.tool=="create_note" && $0.succeeded}.count
-                state.deleted=saved.context.exchanges.filter{$0.tool=="delete_note" && $0.succeeded}.count
-                while let context=checkpoint?.context,context.exchanges.count<24 {
+                state.created=saved.context.exchanges.filter{$0.tool=="create_note" && $0.status == .ok}.count
+                state.deleted=saved.context.exchanges.filter{$0.tool=="delete_note" && $0.status == .ok}.count
+                let toolbox=AgentToolbox(notes:notes,state:state,workspace:.shared,readResult:{id,offset,limit in
+                    guard let context=self.checkpoint?.context else{throw AIError.configuration}
+                    return try context.readResult(id:id,offset:offset,limit:limit)
+                },setPhase:{[weak self] phase in self?.phase=phase})
+                var turn=diagnostics.map(\.step).max() ?? 0
+                while let context=checkpoint?.context {
+                    guard (checkpoint?.spent ?? 0)<AgentLimits.toolCalls else{throw AIError.generation("已达到本次运行 \(AgentLimits.toolCalls) 次工具调用上限，可从断点继续。")}
                     try Task.checkCancellation()
-                    let step=context.exchanges.count+1
+                    turn+=1
+                    let step=turn
                     let messages=try context.messages(system:saved.system,maximumBytes:AgentContext.inputBudget(profile:profile))
                     let request=AIRequest(profile:profile,key:key,system:saved.system,messages:messages,sessionID:context.id.uuidString,responseFormat:[.chatCompletions,.responses].contains(profile.api) ? .jsonObject:.text)
                     let output=try await generate(request,step:step,token:token)
@@ -134,24 +171,43 @@ private struct AgentCheckpoint:Codable {
                         let message=action.message ?? "已完成"
                         checkpoint?.result=message;try persist();result=message;phase = .completed;return
                     }
-                    guard let tool=action.tool else{throw AIError.generation("Agent 未选择工具")}
-                    let arguments=action.arguments ?? [:]
-                    phase = .tool(tool)
-                    let observation:String
-                    do{
-                        try AgentToolDefinition.validate(name:tool,arguments:arguments)
-                        if tool=="read_tool_result" {observation=try context.readResult(id:arguments["id"] ?? "",offset:Int(arguments["offset"] ?? "0") ?? 0,limit:Int(arguments["limit"] ?? "4000") ?? 4000)}
-                        else{observation=await execute(tool:tool,arguments:arguments,notes:notes,state:state)}
-                    }catch{observation="工具失败："+error.localizedDescription}
-                    guard generation==token else{return}
-                    checkpoint?.context.append(tool:tool,arguments:arguments,output:observation)
-                    guard let exchange=checkpoint?.context.exchanges.last else{throw AIError.configuration}
-                    steps.append(.init(kind:exchange.succeeded ? .tool:.error,title:tool,detail:observation,arguments:arguments,summary:exchange.summary))
-                    try persist()
-                    try Task.checkCancellation();guard generation==token else{return}
-                    phase=exchange.succeeded ? .toolDone(tool):.toolFailed(tool,observation)
+                    var skipRest=false
+                    for call in action.calls {
+                        if (checkpoint?.spent ?? 0)>=AgentLimits.toolCalls {
+                            try recordSkipped(call,"本次运行工具预算已用完，未执行。")
+                            try Task.checkCancellation();guard generation==token else{return}
+                            continue
+                        }
+                        if skipRest {
+                            try recordSkipped(call,"本次运行未执行：前一个写入未成功。")
+                            try Task.checkCancellation();guard generation==token else{return}
+                            continue
+                        }
+                        phase = .tool(call.tool)
+                        let outcome=await toolbox.execute(tool:call.tool,arguments:call.arguments)
+                        guard generation==token else{return}
+                        checkpoint?.context.append(tool:call.tool,arguments:call.arguments,outcome:outcome)
+                        guard let exchange=checkpoint?.context.exchanges.last else{throw AIError.configuration}
+                        let kind:AgentStep.Kind
+                        switch outcome.status {
+                        case .ok:
+                            kind = .tool
+                            phase = .toolDone(call.tool)
+                        case .denied:
+                            kind = .denied
+                            phase = .toolDenied(call.tool,outcome.output)
+                        case .error:
+                            kind = .error
+                            phase = .toolFailed(call.tool,outcome.output)
+                        }
+                        steps.append(.init(kind:kind,title:call.tool,detail:outcome.output,arguments:call.arguments,summary:exchange.summary))
+                        checkpoint?.spent += 1
+                        try persist()
+                        try Task.checkCancellation();guard generation==token else{return}
+                        if AgentToolDefinition.all.first(where:{$0.name==call.tool})?.effect == .write,outcome.status != .ok {skipRest=true}
+                    }
                 }
-                throw AIError.generation("已达到 24 次工具调用上限，任务记录已保留。")
+                throw AIError.configuration
             }catch{
                 guard generation==token else{return}
                 if Task.isCancelled || error is CancellationError {(phase,issue)=(.cancelled,nil)}
@@ -175,7 +231,7 @@ private struct AgentCheckpoint:Codable {
             diagnostics[index].endpointHost=URL(string:request.profile.baseURL)?.host
             let buffer=AgentTextBuffer()
             do{
-                _=try await client.generate(request,onThinking:{await MainActor.run{[weak self] in guard let self,self.generation==token else{return};self.diagnostics[index].stage="thinking";self.diagnostics[index].firstThinkingAfter=self.diagnostics[index].firstThinkingAfter ?? Date().timeIntervalSince(self.requestStartedAt);self.phase = .thinking(step)}},onConnection:{event in
+                let usage=try await client.generate(request,onThinking:{await MainActor.run{[weak self] in guard let self,self.generation==token else{return};self.diagnostics[index].stage="thinking";self.diagnostics[index].firstThinkingAfter=self.diagnostics[index].firstThinkingAfter ?? Date().timeIntervalSince(self.requestStartedAt);self.phase = .thinking(step)}},onConnection:{event in
                     await MainActor.run{[weak self] in
                         guard let self,self.generation==token else{return}
                         switch event {
@@ -192,6 +248,10 @@ private struct AgentCheckpoint:Codable {
                 })
                 guard generation==token else{throw CancellationError()}
                 diagnostics[index].elapsed=Date().timeIntervalSince(requestStartedAt)
+                diagnostics[index].inputTokens=usage?.inputTokens
+                diagnostics[index].outputTokens=usage?.outputTokens
+                diagnostics[index].totalTokens=usage?.totalTokens
+                diagnostics[index].reasoningTokens=usage?.reasoningTokens
                 let output=await buffer.value()
                 diagnostics[index].stage="response_complete";diagnostics[index].outputBytes=output.utf8.count
                 return output
@@ -204,6 +264,14 @@ private struct AgentCheckpoint:Codable {
             }
         }
         throw AIError.incomplete
+    }
+    private func recordSkipped(_ call:AgentToolCall,_ message:String)throws {
+        let skipped=AgentToolResult.error(message)
+        checkpoint?.context.append(tool:call.tool,arguments:call.arguments,outcome:skipped)
+        guard let exchange=checkpoint?.context.exchanges.last else{throw AIError.configuration}
+        steps.append(.init(kind:.error,title:call.tool,detail:message,arguments:call.arguments,summary:exchange.summary))
+        phase = .toolFailed(call.tool,message)
+        try persist()
     }
     private func persist()throws {
         try FileManager.default.createDirectory(at:checkpointURL.deletingLastPathComponent(),withIntermediateDirectories:true)
@@ -227,80 +295,5 @@ private struct AgentCheckpoint:Codable {
         }
         if let ai = error as? AIError { return ai.errorDescription ?? ai.localizedDescription }
         return error.localizedDescription
-    }
-
-    private func execute(tool: String, arguments: [String: String], notes: AgentNoteStore, state: AgentRunState) async -> String {
-        if let result=await AgentToolWorkspace.shared.execute(tool:tool,arguments:arguments){return result}
-        switch tool {
-        case "list_notes","search_notes":
-            if let issue=notes.issue{return "读取失败："+issue}
-            let items=tool=="search_notes" ? notes.search(arguments["query"] ?? ""):notes.notes
-            let offset=Int(arguments["offset"] ?? "0") ?? 0,limit=min(50,Int(arguments["limit"] ?? "20") ?? 20)
-            return json(["total":items.count,"items":items.dropFirst(offset).prefix(limit).map{["id":$0.id.uuidString,"title":$0.title]},"nextOffset":offset+limit<items.count ? offset+limit:NSNull()])
-        case "read_note":
-            guard let note = notes.find(arguments["id"] ?? "") else { return "未找到笔记。" }
-            let offset=min(Int(arguments["offset"] ?? "0") ?? 0,note.body.count),limit=min(8000,Int(arguments["limit"] ?? "4000") ?? 4000)
-            return json(["id":note.id.uuidString,"title":note.title,"totalCharacters":note.body.count,"offset":offset,"nextOffset":offset+limit<note.body.count ? offset+limit:NSNull(),"content":String(note.body.dropFirst(offset).prefix(limit))])
-        case "create_note":
-            if state.created >= 5 && !state.bulkApproved {
-                phase = .approval("批量创建笔记")
-                let approved = await ApprovalCenter.shared.request(.init(kind: .bulkCreate, title: "批量创建笔记", detail: "本轮已创建 \(state.created) 条笔记，是否继续创建更多？", count: state.created + 1))
-                guard !Task.isCancelled else{return "工具失败：任务已取消"}
-            guard approved else {
-                    phase = .toolFailed("批量创建笔记", "用户拒绝继续创建。")
-                    return "用户拒绝继续创建笔记。"
-                }
-                state.bulkApproved = true
-            }
-            phase = .tool("创建笔记")
-            guard let note = notes.create(title: arguments["title"] ?? "未命名笔记", body: arguments["body"] ?? "") else{return "保存失败："+(notes.issue ?? "未知原因")}
-            state.created += 1
-            return json(["id":note.id.uuidString,"title":note.title,"operation":"created"])
-        case "update_note":
-            guard let note = notes.find(arguments["id"] ?? "") else { return "未找到笔记。" }
-            let detail = "笔记：\(note.title)\n" + String((arguments["body"] ?? arguments["title"] ?? "").prefix(500))
-            phase = .approval("修改笔记")
-            let approved = await ApprovalCenter.shared.request(.init(kind: .modify, title: "修改笔记", detail: detail, count: 1))
-            guard !Task.isCancelled else{return "工具失败：任务已取消"}
-            guard approved else {
-                phase = .toolFailed("修改笔记", "用户拒绝修改。")
-                return "用户拒绝修改。"
-            }
-            phase = .tool("修改笔记")
-            guard let updated = notes.update(id: note.id, title: arguments["title"], body: arguments["body"]) else { return "更新失败。" }
-            return json(["id":updated.id.uuidString,"title":updated.title,"operation":"updated"])
-        case "append_note":
-            guard let note = notes.find(arguments["id"] ?? "") else { return "未找到笔记。" }
-            let detail = "笔记：\(note.title)\n追加：\(String((arguments["text"] ?? "").prefix(500)))"
-            phase = .approval("追加笔记")
-            let approved = await ApprovalCenter.shared.request(.init(kind: .modify, title: "追加笔记", detail: detail, count: 1))
-            guard !Task.isCancelled else{return "工具失败：任务已取消"}
-            guard approved else {
-                phase = .toolFailed("追加笔记", "用户拒绝追加。")
-                return "用户拒绝追加。"
-            }
-            phase = .tool("追加笔记")
-            guard let updated = notes.append(id: note.id, text: arguments["text"] ?? "") else { return "追加失败。" }
-            return json(["id":updated.id.uuidString,"title":updated.title,"operation":"appended"])
-        case "delete_note":
-            guard let note = notes.find(arguments["id"] ?? "") else { return "未找到笔记。" }
-            phase = .approval("删除笔记")
-            let approved = await ApprovalCenter.shared.request(.init(kind: .delete, title: "删除笔记", detail: note.title, count: state.deleted + 1))
-            guard !Task.isCancelled else{return "工具失败：任务已取消"}
-            guard approved else {
-                phase = .toolFailed("删除笔记", "用户拒绝删除。")
-                return "用户拒绝删除。"
-            }
-            phase = .tool("删除笔记")
-            guard notes.delete(note) else{return "删除失败："+(notes.issue ?? "未知原因")}
-            state.deleted += 1
-            return json(["id":note.id.uuidString,"title":note.title,"operation":"deleted"])
-        default:
-            return "未知工具：\(tool)"
-        }
-    }
-    private func json(_ value:Any)->String {
-        do{return String(decoding:try JSONSerialization.data(withJSONObject:value,options:[.sortedKeys]),as:UTF8.self)}
-        catch{return "工具失败："+error.localizedDescription}
     }
 }

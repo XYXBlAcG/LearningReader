@@ -94,9 +94,9 @@ Application Support/LearningReader/Approvals/log.jsonl
 
 ## 学习资料工具
 
-工具实现与参数的唯一入口：[AgentToolWorkspace](../Apps/iOS/Study/AgentToolWorkspace.swift)。Agent 可列出课程、分页列出/搜索文件、分页读取原文及个人课堂、批注、讲解、复习记录；返回 total 和 nextOffset，未缓存或读取失败明确报错。读取其他课程不切换当前页面，密钥与图片二进制不作为工具文本发送。
+工具注册与执行入口：[AgentToolbox](../Apps/iOS/Study/AgentToolbox.swift)；资料工具实现：[AgentToolWorkspace](../Apps/iOS/Study/AgentToolWorkspace.swift)；参数定义在 [AgentContext](../Sources/AICore/AgentContext.swift)。Agent 可列出课程、分页列出/搜索文件、分页读取原文及个人课堂、批注、讲解、复习记录；返回 total 和 nextOffset，未缓存或读取失败明确报错。读取其他课程不切换当前页面，密钥与图片二进制不作为工具文本发送。
 
-创建习题／闪卡保存为未核验本地草稿，不改课程文件、不自动安排复习；在 Agent 的“习题草稿”中查看并人工确认加入复习。创建内容由现有批准模式控制。新工具调用最多 24 步，分页结果不代表整库总量。
+创建习题／闪卡保存为未核验本地草稿，不改课程文件、不自动安排复习；在 Agent 的“习题草稿”中查看并人工确认加入复习。创建内容由现有批准模式控制。单轮可提交多个工具：只读批量执行，写入按顺序执行并分别审批；单轮数量与单次运行上限以 [AgentLimits](../Sources/AICore/AgentContext.swift) 为准，从断点继续会重新计数。分页结果不代表整库总量。
 
 Agent 笔记读取失败禁止覆盖；写盘成功后才发布新状态，失败通过错误提示保留用户输入。原生回归入口：[AgentReliabilityTests](../Apps/iOS/Tests/AgentReliabilityTests.swift)。
 
@@ -108,10 +108,10 @@ Agent 笔记读取失败禁止覆盖；写盘成功后才发布新状态，失�
 
 同一任务及断点恢复保持 OpenCode 会话 ID，复用网络客户端。临时网络失败最多自动重试一次模型请求，不重放已完成的工具；授权和额度错误不自动重试。失败后使用“从断点继续”；应用重开可恢复最近任务，使用原服务配置。
 
-任务原始结果保存在 Application Support/LearningReader/AgentRuns。连接诊断可在错误卡片导出，仅含步骤、模型、输入字节数、HTTP 状态、请求 ID 和耗时，不含 Key 或课程正文。测试入口：[AgentRuntimeTests](../Apps/iOS/Tests/AgentRuntimeTests.swift)、[AgentContextTests](../Tests/AICoreTests/AgentContextTests.swift)。界面及真实服务的端到端验收由用户操作。
+任务原始结果保存在 Application Support/LearningReader/AgentRuns。连接诊断可在错误卡片导出，仅含步骤、模型、输入字节数、token 用量、HTTP 状态、请求 ID 和耗时，不含 Key 或课程正文。Agent 的 token 用量进入任务诊断与摘要，不计入 AI 使用账本。测试入口：[AgentRuntimeTests](../Apps/iOS/Tests/AgentRuntimeTests.swift)、[AgentContextTests](../Tests/AICoreTests/AgentContextTests.swift)。界面及真实服务的端到端验收由用户操作。
 
 ## 动作输出与诊断
 
-Agent 支持 Chat Completions 与 Responses 两种方式：前者启用 `response_format: {type: json_object}`，后者启用 `text.format: {type: json_object}`；普通问答不启用。接口类型可在 AI 服务配置中选择，保留服务商的基础地址。网关与模型是否开放该协议由服务端决定，不自动切换到其他协议。教学规则约束生成内容，动作格式独立校验。协议入口：[AIRequest](../Sources/AICore/AIRequest.swift)、[AgentAction](../Sources/AICore/AgentAction.swift)。
+Agent 支持 Chat Completions 与 Responses 两种方式：前者启用 `response_format: {type: json_object}`，后者启用 `text.format: {type: json_object}`；普通问答不启用。接口类型可在 AI 服务配置中选择，保留服务商的基础地址。网关与模型是否开放该协议由服务端决定，不自动切换到其他协议。动作是单个 JSON 对象：调用使用 `calls` 数组，完成使用 `done` 与 `message`；单工具旧格式不再接受。教学规则约束生成内容，动作格式独立校验。协议入口：[AIRequest](../Sources/AICore/AIRequest.swift)、[AgentAction](../Sources/AICore/AgentAction.swift)。
 
 HTTP 200 只表示接口响应成功，不代表 Agent 动作有效。连接诊断的 `api`、`endpointHost`、`stage`、`outputBytes` 与 `formatError` 区分传输完成和动作解码失败；格式错误时，可在错误卡片展开模型原文并单独分享。默认连接诊断不含原文。`-1005` 是连接丢失，`-1200` 是 TLS 建连失败，与动作格式错误分开处理。

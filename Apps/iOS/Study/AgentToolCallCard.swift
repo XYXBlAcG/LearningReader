@@ -16,7 +16,7 @@ struct AgentToolCallCard:View {
             }.padding(.top,8)
         } label: {
             HStack(spacing:8){
-                Image(systemName:step.kind == .error ? "exclamationmark.triangle":"checkmark.circle").foregroundStyle(step.kind == .error ? .red:.green)
+                Image(systemName:step.kind == .error ? "exclamationmark.triangle":step.kind == .denied ? "hand.raised":"checkmark.circle").foregroundStyle(step.kind == .error ? .red:step.kind == .denied ? .orange:.green)
                 VStack(alignment:.leading,spacing:3){
                     Text(step.title).font(.caption.weight(.semibold))
                     Text(step.summary ?? "查看详情").font(.caption2).foregroundStyle(.secondary).lineLimit(2)
