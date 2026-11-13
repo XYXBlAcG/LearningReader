@@ -45,6 +45,9 @@ struct AISettingsView: View {
                     NavigationLink("长按菜单操作") { AIActionSettingsView() }
                     NavigationLink("讲解提示词") { AIPromptEditor() }
                 }
+                Section("讲解方式") {
+                    Toggle("先提示后答案",isOn:Binding(get:{workspace.settings.socraticExplanations},set:{value in var settings=workspace.settings;settings.socraticExplanations=value;workspace.update(settings)}))
+                }
                 Section("本地讲解") {
                     Toggle("自动保存讲解",isOn:Binding(get:{workspace.settings.autoSaveExplanations},set:{value in var settings=workspace.settings;settings.autoSaveExplanations=value;workspace.update(settings)}))
                 }

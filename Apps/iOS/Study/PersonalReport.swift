@@ -52,6 +52,16 @@ enum PersonalReportBuilder {
             lines += ["## 我希望重点分析", "", options.focus, ""]
         }
         lines += ["## 学习概览", "", "- 课程：\(courses.count)", "- 已保存讲解：\(studies.count)", "- 笔记与高亮：\(annotations.count)", "- 课堂：\(lessons.count)", "- 阅读事件：\(journal.events.count)", "- 章节回顾：\(journal.chapters.count)", "- 到期复习（本机）：\(practice.filter { $0.scheduled && $0.card.due <= now }.count)", ""]
+        let insight=LearningInsight.make(items:practice.filter{matches($0.source?.courseID)},now:now)
+        if !insight.topics.isEmpty {
+            lines += ["## 证据与下一步", "", "- 到期题目：\(insight.dueCount)", "- 薄弱题目：\(insight.weakCount)"]
+            if let next=insight.next {
+                lines += ["- 当前优先：\(next.title)", "- 该来源：\(next.total) 题；已复习 \(next.reviewed)；到期 \(next.due)；薄弱 \(next.weak)；可用证据 \(next.evidenceCount)"]
+                if let hint=next.averageHintLevel {lines.append("- 平均提示层级：\(String(format:"%.1f",hint))")}
+                if let independent=next.firstStepIndependentRate {lines.append("- 独立起手比例：\(Int(independent*100))%")}
+            }
+            lines.append("")
+        }
         if options.includePractice {
             let items = practice.filter { matches($0.source?.courseID) && ($0.mistake || $0.favorite || !$0.reviews.isEmpty || $0.scheduled) }.sorted { $0.card.due < $1.card.due }
             if !items.isEmpty {

@@ -78,6 +78,7 @@ public struct AISettings: Codable, Equatable, Sendable {
     public var imageProfileID: UUID?
     public var actions: [AISelectionAction] = [.explain]
     public var autoSaveExplanations = true
+    public var socraticExplanations = false
     public var askForContext = true
     public var includeDocumentByDefault = true
     public var imagePrompt = AIPrompts.image
@@ -86,7 +87,7 @@ public struct AISettings: Codable, Equatable, Sendable {
     public var updatedAt: Date?
     public init() { }
     private enum CodingKeys: String, CodingKey {
-        case autoSaveExplanations, profiles, textProfileID, imageProfileID, textPrompt, actions, askForContext, includeDocumentByDefault, imagePrompt, teachingRules, formulaRules, updatedAt
+        case autoSaveExplanations, socraticExplanations, profiles, textProfileID, imageProfileID, textPrompt, actions, askForContext, includeDocumentByDefault, imagePrompt, teachingRules, formulaRules, updatedAt
     }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -96,6 +97,7 @@ public struct AISettings: Codable, Equatable, Sendable {
         if let saved = try values.decodeIfPresent([AISelectionAction].self,forKey:.actions) { actions=saved }
         else { var initial=AISelectionAction.explain; initial.prompt=try values.decodeIfPresent(String.self,forKey:.textPrompt) ?? AIPrompts.text; actions=[initial] }
         autoSaveExplanations=try values.decodeIfPresent(Bool.self,forKey:.autoSaveExplanations) ?? true
+        socraticExplanations=try values.decodeIfPresent(Bool.self,forKey:.socraticExplanations) ?? false
         askForContext=try values.decodeIfPresent(Bool.self,forKey:.askForContext) ?? true
         includeDocumentByDefault=try values.decodeIfPresent(Bool.self,forKey:.includeDocumentByDefault) ?? true
         imagePrompt = try values.decode(String.self, forKey: .imagePrompt)
@@ -105,6 +107,7 @@ public struct AISettings: Codable, Equatable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var values=encoder.container(keyedBy:CodingKeys.self)
         try values.encode(autoSaveExplanations,forKey:.autoSaveExplanations)
+        try values.encode(socraticExplanations,forKey:.socraticExplanations)
         try values.encode(profiles,forKey:.profiles)
         try values.encodeIfPresent(textProfileID,forKey:.textProfileID)
         try values.encodeIfPresent(imageProfileID,forKey:.imageProfileID)

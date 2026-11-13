@@ -36,6 +36,7 @@ public struct StudySource:Codable,Equatable,Sendable {
 }
 
 public enum StudyStatus:String,Codable,Sendable { case generating,complete,stopped,interrupted }
+public enum StudyStage:String,Codable,Sendable { case hint, full }
 
 public struct StudyVersion:Codable,Equatable,Identifiable,Sendable {
     public var id=UUID()
@@ -43,11 +44,12 @@ public struct StudyVersion:Codable,Equatable,Identifiable,Sendable {
     public var input:[AIMessage]=[]
     public var answer=""
     public var status:StudyStatus = .generating
+    public var stage:StudyStage?
     public var issue:String?
     public var model:String
     public var service:String
     public var usage:AIUsage?
-    public init(input:[AIMessage],model:String,service:String) {self.input=input;self.model=model;self.service=service}
+    public init(input:[AIMessage],model:String,service:String,stage:StudyStage?=nil) {self.input=input;self.model=model;self.service=service;self.stage=stage}
     public var transcript:String {
         (input.map{$0.role == .user ? "\n\n---\n\n**追问**\n\n"+$0.text : $0.text}+[answer]).joined(separator:"\n\n")
     }

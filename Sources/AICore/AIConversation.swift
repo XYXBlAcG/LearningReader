@@ -15,6 +15,8 @@ public final class AIConversation:ObservableObject,Identifiable {
     public var running:Bool { current?.status == .generating }
     public var issue:String? { current?.issue }
     public var transcript:String {current?.transcript ?? ""}
+    public let socratic:Bool
+    public var canContinueHint:Bool {!running && !answer.isEmpty && current?.stage == .hint}
     private var selectedVersionID:UUID?
     private var currentIndex:Int? {if let selectedVersionID {return record.versions.firstIndex{$0.id==selectedVersionID}};return record.versions.indices.last}
     private var current:StudyVersion? {currentIndex.map{record.versions[$0]}}
@@ -25,9 +27,9 @@ public final class AIConversation:ObservableObject,Identifiable {
     private var task:Task<Void,Never>?
     private var generation=UUID()
 
-    public init(title:String,profile:AIProfile,key:String,system:String,initial:AIMessage,actionTitle:String="讲一讲",client:AIClient=AIClient(),material:AIMaterial?=nil,action:AISelectionAction?=nil,restored:StudyRecord?=nil,selectedVersionID:UUID?=nil) {
+    public init(title:String,profile:AIProfile,key:String,system:String,initial:AIMessage,actionTitle:String="讲一讲",client:AIClient=AIClient(),material:AIMaterial?=nil,action:AISelectionAction?=nil,socratic:Bool=false,restored:StudyRecord?=nil,selectedVersionID:UUID?=nil) {
         self.selectedVersionID=selectedVersionID
-        self.client=client;self.profile=profile;self.key=key
+        self.client=client;self.profile=profile;self.key=key;self.socratic=socratic
         let value=restored ?? StudyRecord(material:material ?? AIMaterial(title:title,text:title),initial:initial,system:system,action:action ?? AISelectionAction(title:actionTitle,prompt:""))
         record=value;id=value.id
         record.system=system
@@ -36,12 +38,23 @@ public final class AIConversation:ObservableObject,Identifiable {
         generation=UUID();task?.cancel();task=nil
         if running,let index=currentIndex { record.versions[index].status = .stopped;publish() }
     }
-    public func retry() { generate(input:current?.input ?? []) }
-    private func generate(input:[AIMessage]) {
+    public func retry() {
+        generate(input:current?.input ?? [], stage:current?.stage ?? (socratic ? .hint:nil))
+    }
+    public func continueExplanation() {
+        guard canContinueHint,let current else{return}
+        let request="我已经思考过上面的提示。请给出完整、严谨的解答，包含必要推导、结论和易错点。"
+        let input=current.input+[.init(role:.assistant,text:current.answer),.init(role:.user,text:request)]
+        do{try AIInputBudget.validate([record.initial]+input);generate(input:input,stage:.full)}
+        catch {
+            if let index=currentIndex {record.versions[index].issue=error.localizedDescription;publish()}
+        }
+    }
+    private func generate(input:[AIMessage],stage:StudyStage?=nil) {
         stop()
         thinking=false;thoughtCompleted=false
         selectedVersionID=nil
-        record.versions.append(.init(input:input,model:profile.modelID,service:profile.name))
+        record.versions.append(.init(input:input,model:profile.modelID,service:profile.name,stage:stage))
         let token=generation
         let request=AIRequest(profile:profile,key:key,system:record.system,messages:[record.initial]+input,sessionID:id.uuidString)
         task=Task { [weak self,client] in
@@ -93,7 +106,7 @@ public final class AIConversation:ObservableObject,Identifiable {
         let value=text.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !running,!value.isEmpty,!answer.isEmpty else { return }
         let input=(current?.input ?? [])+[.init(role:.assistant,text:answer),.init(role:.user,text:value)]
-        do { try AIInputBudget.validate([record.initial]+input);generate(input:input) }
+        do { try AIInputBudget.validate([record.initial]+input);generate(input:input,stage:current?.stage) }
         catch {
             if let index=currentIndex { record.versions[index].issue=error.localizedDescription;publish() }
         }

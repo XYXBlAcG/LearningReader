@@ -41,6 +41,7 @@ struct AIConversationView: View {
         NavigationStack {
             VStack(spacing:0) {
                 header
+                sourceRow
                 StudyComparisonView(question:session.record.question,image:session.record.initial.image) {
                     MarkdownContentView(markdown:transcript,followsOutput:true,onIssue:{renderingIssue=$0})
                 }
@@ -98,9 +99,35 @@ struct AIConversationView: View {
         .padding(.vertical,8)
     }
 
+    @ViewBuilder private var sourceRow:some View {
+        if let source=session.record.source,!source.path.isEmpty {
+            HStack(spacing:6) {
+                Image(systemName:"doc.text").font(.caption2)
+                Text(source.path).lineLimit(1)
+                if !source.anchor.isEmpty {Text("· 选段").lineLimit(1)}
+                Spacer(minLength:0)
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal,16)
+            .padding(.bottom,6)
+        }
+    }
+
     private var statusArea:some View {
         VStack(alignment:.leading,spacing:8) {
             saveRow
+            if session.canContinueHint {
+                HStack(alignment:.center,spacing:10) {
+                    Image(systemName:"lightbulb").font(.caption).foregroundStyle(AppTheme.accent)
+                    Text("先想一遍，再展开完整讲解").font(.caption).foregroundStyle(.secondary)
+                    Spacer(minLength:0)
+                    Button("继续完整讲解"){session.continueExplanation()}
+                        .buttonStyle(.borderedProminent).controlSize(.small)
+                }
+                .padding(12)
+                .background(AppTheme.accent.opacity(0.08),in:RoundedRectangle(cornerRadius:16,style:.continuous))
+            }
             if let issue=library.issue {
                 messageRow(issue,icon:"internaldrive",tint:.orange,retry:session.record.hasAnswer ? {library.save(session.record)} : nil)
             }

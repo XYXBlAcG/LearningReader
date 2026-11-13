@@ -29,6 +29,11 @@ struct LearningHomeView:View {
         return practice.items.filter{$0.scheduled && $0.card.due<day.end}.sorted{$0.card.due<$1.card.due}
     }
     private var reviewed:Int {practice.items.flatMap(\.reviews).filter{($0.date>=day.start && $0.date<day.end)}.count}
+    private var insight:LearningInsight {.make(items:practice.items,now:now)}
+    private func insightCandidate(_ topic:LearningInsight.Topic)->PracticeItem? {
+        let due=practice.items.filter{$0.scheduled && $0.card.due<day.end}
+        return due.first{$0.source?.path==topic.path && $0.source?.courseID==topic.courseID} ?? due.first ?? practice.items.first{$0.source?.path==topic.path && $0.source?.courseID==topic.courseID}
+    }
     private func openAI() {
         if let onAskAI { onAskAI(currentContext) } else { askAI=true }
     }
@@ -41,6 +46,7 @@ struct LearningHomeView:View {
             LazyVStack(spacing:16) {
                 hero
                 quickActions
+                insightCard
                 ForEach(layout.visibleModules){module in moduleCard(module)}
                 if let issue=journal.issue {Text(issue).foregroundStyle(.red).frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,4)}
             }
@@ -99,6 +105,15 @@ struct LearningHomeView:View {
         }
         .catalogReveal()
     }
+    @ViewBuilder private var insightCard:some View {
+        if let next=insight.next,let candidate=insightCandidate(next),insight.dueCount>0 || insight.weakCount>0 || next.reviewed==0 {
+            CatalogCard(title:"学习证据",icon:"chart.bar",subtitle:"\(insight.dueCount) 到期 · \(insight.weakCount) 薄弱",tint:.orange) {
+                CatalogRow(title:next.title,subtitle:"到期 \(next.due) · 薄弱 \(next.weak) · \(next.evidenceCount) 次证据",symbol:"arrow.up.right",tint:.orange,action:{onReview(candidate.id)})
+            }
+            .catalogReveal()
+        }
+    }
+
     @ViewBuilder private func moduleCard(_ module:HomeModule)->some View {
         switch module {
         case .classroom:

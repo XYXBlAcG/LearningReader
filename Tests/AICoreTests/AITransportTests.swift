@@ -67,6 +67,22 @@ final class AITransportTests: XCTestCase {
     }
 
     @MainActor
+    func testSocraticHintWaitsForContinueThenStoresFullVersion() async throws {
+        let initial=try AIMaterial(title:"题目",text:"求导",document:"完整题干").message()
+        let session=AIConversation(title:"题目",profile:request("complete").profile,key:"fixture-key",system:"teach",initial:initial,client:client(),socratic:true)
+        session.retry()
+        for _ in 0..<500 {if !session.running{break};try await Task.sleep(nanoseconds:10_000_000)}
+        XCTAssertEqual(session.record.versions.first?.stage?.rawValue,"hint")
+        XCTAssertTrue(session.canContinueHint)
+        session.continueExplanation()
+        for _ in 0..<500 {if !session.running{break};try await Task.sleep(nanoseconds:10_000_000)}
+        XCTAssertEqual(session.record.versions.count,2)
+        XCTAssertEqual(session.record.versions.last?.stage?.rawValue,"full")
+        XCTAssertFalse(session.canContinueHint)
+        XCTAssertEqual(session.answer,"数学公式")
+    }
+
+    @MainActor
     func testResumeOldVersionBranchesWithoutDiscardingNewerAnswers() async throws {
         let material=AIMaterial(title:"题目",text:"原题")
         var record=StudyRecord(material:material,initial:try material.message(),system:"教学",action:.explain)
