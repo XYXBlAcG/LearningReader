@@ -58,18 +58,55 @@ extension AgentReliabilityTests {
         defer{try? FileManager.default.removeItem(at:root)}
         let notes=AgentNoteStore(directory:root)
         XCTAssertNotNil(notes.create(title:"第一篇",body:"正文"))
-        let toolbox=AgentToolbox(notes:notes,state:AgentRunState(),workspace:AgentToolWorkspace(),readResult:{id,_,_ in"result-"+id},setPhase:{_ in})
+        let toolbox=AgentToolbox(taskID:UUID(),notes:notes,state:AgentRunState(),workspace:AgentToolWorkspace(),readResult:{id,_,_ in"result-"+id},setPhase:{_ in})
         XCTAssertEqual(toolbox.toolCount,AgentToolDefinition.all.count)
-        let listed=await toolbox.execute(tool:"list_notes",arguments:[:])
+        let listed=await toolbox.execute(tool:"list_notes",arguments:[:],callID:"call_0")
         XCTAssertEqual(listed.status,.ok)
-        let created=await toolbox.execute(tool:"create_note",arguments:["title":"第二篇","body":"正文"])
+        let created=await toolbox.execute(tool:"create_note",arguments:["title":"第二篇","body":"正文"],callID:"call_1")
         XCTAssertEqual(created.status,.ok);XCTAssertEqual(notes.notes.count,2)
-        let context=await toolbox.execute(tool:"read_tool_result",arguments:["id":"call_1"])
+        let repeated=await toolbox.execute(tool:"create_note",arguments:["title":"第二篇","body":"正文"],callID:"call_1")
+        XCTAssertEqual(repeated.status,.ok);XCTAssertEqual(notes.notes.count,2)
+        let replayed=await toolbox.execute(tool:"create_note",arguments:["title":"第二篇","body":"正文"],callID:"call_2")
+        XCTAssertEqual(replayed.status,.ok);XCTAssertEqual(notes.notes.count,2)
+        let context=await toolbox.execute(tool:"read_tool_result",arguments:["id":"call_1"],callID:"call_2")
         XCTAssertEqual(context.status,.ok);XCTAssertEqual(context.output,"result-call_1")
-        let workspace=await toolbox.execute(tool:"get_library_overview",arguments:[:])
+        let workspace=await toolbox.execute(tool:"get_library_overview",arguments:[:],callID:"call_3")
         XCTAssertEqual(workspace.status,.error);XCTAssertTrue(workspace.output.contains("资料工作区"))
-        let missing=await toolbox.execute(tool:"missing",arguments:[:])
+        let missing=await toolbox.execute(tool:"missing",arguments:[:],callID:"call_4")
         XCTAssertEqual(missing.status,.error)
+    }
+
+    @MainActor func testNoteAppendIsIdempotentForOperation()throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=AgentNoteStore(directory:root)
+        let note=try XCTUnwrap(store.create(title:"笔记",body:"正文"))
+        let taskA=UUID(),taskB=UUID()
+        let operationA=AgentOperationID.uuid(taskID:taskA,callID:"call_1").uuidString
+        let operationB=AgentOperationID.uuid(taskID:taskB,callID:"call_1").uuidString
+        XCTAssertNotNil(store.append(id:note.id,text:"追加",operationID:operationA))
+        XCTAssertNotNil(store.append(id:note.id,text:"追加",operationID:operationA))
+        XCTAssertNotNil(store.append(id:note.id,text:"另一任务",operationID:operationB))
+        XCTAssertEqual(store.notes.first?.body,"正文\n\n追加\n\n另一任务")
+    }
+
+    @MainActor func testExerciseDraftIsIdempotentForOperation()async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let previous=UserDefaults.standard.string(forKey:"agentApprovalMode")
+        UserDefaults.standard.set(ApprovalMode.all.rawValue,forKey:"agentApprovalMode")
+        defer{
+            if let previous {UserDefaults.standard.set(previous,forKey:"agentApprovalMode")}
+            else {UserDefaults.standard.removeObject(forKey:"agentApprovalMode")}
+        }
+        let tools=AgentToolWorkspace(draftsURL:root.appendingPathComponent("exercises.json"))
+        let model=ReaderModel(),ai=AIWorkspace(),classroom=ClassroomWorkspace(),journal=LearningJournal()
+        tools.connect(model:model,ai:ai,classroom:classroom,journal:journal)
+        let operationID=UUID(),arguments=["title":"题目","question":"问题","answer":"答案"]
+        let first=await tools.execute(tool:"create_exercise",arguments:arguments,operationID:operationID)
+        let second=await tools.execute(tool:"create_exercise",arguments:arguments,operationID:operationID)
+        XCTAssertEqual(first?.status,.ok);XCTAssertEqual(second?.status,.ok)
+        XCTAssertEqual(try tools.drafts().count,1)
     }
 
     func testNumericToolPaginationArgumentsAreAccepted(){

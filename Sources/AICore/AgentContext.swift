@@ -58,7 +58,8 @@ public struct AgentContext:Codable,Sendable {
     public let command:String
     public private(set) var exchanges:[AgentExchange]=[]
     public init(command:String){id=UUID();self.command=command}
-    public mutating func append(tool:String,arguments:[String:String],outcome:AgentToolResult){exchanges.append(.init(id:"call_\(exchanges.count+1)",tool:tool,arguments:arguments,outcome:outcome))}
+    public mutating func append(id:String,tool:String,arguments:[String:String],outcome:AgentToolResult){exchanges.append(.init(id:id,tool:tool,arguments:arguments,outcome:outcome))}
+    public mutating func append(tool:String,arguments:[String:String],outcome:AgentToolResult){append(id:"call_\(exchanges.count+1)",tool:tool,arguments:arguments,outcome:outcome)}
     public func readResult(id:String,offset:Int,limit:Int)throws->String {
         guard let exchange=exchanges.first(where:{$0.id==id}) else{throw AIError.generation("找不到工具记录 ID")}
         let start=max(0,min(offset,exchange.outcome.output.count)),size=max(1,min(limit,8000))

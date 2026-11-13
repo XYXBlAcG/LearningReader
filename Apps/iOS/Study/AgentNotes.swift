@@ -8,6 +8,7 @@ struct AgentNote: Identifiable, Codable, Equatable {
     var body: String
     var createdAt: Date
     var updatedAt: Date
+    var appliedOperations:[String]? = nil
 }
 
 @MainActor
@@ -25,7 +26,11 @@ final class AgentNoteStore: ObservableObject {
     @Published private(set) var issue:String?
     private var readable=true
     func create(title:String,body:String)->AgentNote? {
-        let note=AgentNote(id:UUID(),title:title.isEmpty ? "未命名笔记":title,body:body,createdAt:Date(),updatedAt:Date())
+        create(id:UUID(),title:title,body:body)
+    }
+    func create(id:UUID,title:String,body:String)->AgentNote? {
+        if let existing=notes.first(where:{$0.id==id}){return existing}
+        let note=AgentNote(id:id,title:title.isEmpty ? "未命名笔记":title,body:body,createdAt:Date(),updatedAt:Date())
         return commit([note]+notes) ? note:nil
     }
     @discardableResult func update(id:UUID,title:String?=nil,body:String?=nil)->AgentNote? {
@@ -33,9 +38,14 @@ final class AgentNoteStore: ObservableObject {
         var next=notes;if let title{next[index].title=title};if let body{next[index].body=body};next[index].updatedAt=Date()
         return commit(next) ? next[index]:nil
     }
-    @discardableResult func append(id:UUID,text:String)->AgentNote? {
-        guard let note=notes.first(where:{$0.id==id}) else{return nil}
-        return update(id:id,body:note.body+(note.body.isEmpty ? "":"\n\n")+text)
+    @discardableResult func append(id:UUID,text:String,operationID:String?=nil)->AgentNote? {
+        guard let index=notes.firstIndex(where:{$0.id==id}) else{return nil}
+        if let operationID,notes[index].appliedOperations?.contains(operationID)==true{return notes[index]}
+        var next=notes
+        next[index].body+=(next[index].body.isEmpty ? "":"\n\n")+text
+        next[index].updatedAt=Date()
+        if let operationID {next[index].appliedOperations=Array(((next[index].appliedOperations ?? [])+[operationID]).suffix(64))}
+        return commit(next) ? next[index]:nil
     }
     @discardableResult func delete(_ note:AgentNote)->Bool {commit(notes.filter{$0.id != note.id})}
     private func commit(_ next:[AgentNote])->Bool {
@@ -244,6 +254,7 @@ struct AgentWorkspaceView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var runner = AgentRunner()
     @State private var exercises=false
+    @State private var history=false
     @State private var command: String
     @State private var path: [UUID] = []
     @AppStorage("agentApprovalMode") private var approvalMode = ApprovalMode.ask.rawValue
@@ -307,9 +318,13 @@ struct AgentWorkspaceView: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("完成") { close() } }
-                ToolbarItem(placement:.primaryAction){Button("习题草稿"){exercises=true}}
+                ToolbarItemGroup(placement:.primaryAction) {
+                    Button("历史",systemImage:"clock.arrow.circlepath"){history=true}
+                    Button("习题草稿",systemImage:"doc.text"){exercises=true}
+                }
             }
             .sheet(isPresented:$exercises){AgentExercisesView()}
+            .sheet(isPresented:$history){AgentHistoryView(store:.shared)}
             .navigationDestination(for: UUID.self) { id in
                 AgentNoteEditor(noteID: id, store: notes, onDelete: { path.removeAll() })
                     .id(id)

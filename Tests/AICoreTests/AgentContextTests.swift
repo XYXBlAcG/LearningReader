@@ -37,6 +37,11 @@ final class AgentContextTests:XCTestCase {
         XCTAssertTrue(text.contains("\"ok\":false"))
         XCTAssertTrue(text.contains("未找到该文件"))
     }
+    func testOperationIDIsStableForTaskAndCall(){
+        let taskID=UUID()
+        XCTAssertEqual(AgentOperationID.uuid(taskID:taskID,callID:"call_1"),AgentOperationID.uuid(taskID:taskID,callID:"call_1"))
+        XCTAssertNotEqual(AgentOperationID.uuid(taskID:taskID,callID:"call_1"),AgentOperationID.uuid(taskID:taskID,callID:"call_2"))
+    }
     func testRequestSessionHeaderIsStableWhenSerializedAgain()throws {
         let profile=AIProfile(name:"OpenCode",provider:.openCodeGo,baseURL:"https://opencode.ai/zen/go/v1",model:"deepseek-flash-1017")
         let request=AIRequest(profile:profile,key:"fixture",system:"",messages:[.init(role:.user,text:"hi")])

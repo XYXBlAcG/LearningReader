@@ -12,7 +12,7 @@ final class AgentRuntimeTests:XCTestCase {
         let client=AIClient(session:URLSession(configuration:configuration))
         let notes=AgentNoteStore(directory:root.appendingPathComponent("notes"))
         let file=root.appendingPathComponent("run.json")
-        let runner=AgentRunner(client:client,checkpointURL:file)
+        let runner=AgentRunner(client:client,checkpointURL:file,reportStore:AgentReportStore(root:file.deletingLastPathComponent().appendingPathComponent("reports")))
         let profile=AIProfile(name:"OpenCode",provider:.openCodeGo,baseURL:"https://agent.fixture.invalid/v1",model:"deepseek-flash-1017",contextLimit:32768)
         let goal="根据学习情况与仓库内容创建一致连续的五道难题并附答案"
         runner.start(command:goal,notes:notes,profile:profile,key:"fixture")
@@ -20,7 +20,7 @@ final class AgentRuntimeTests:XCTestCase {
         XCTAssertFalse(runner.running);XCTAssertNotNil(runner.issue);XCTAssertTrue(runner.canResume)
         XCTAssertEqual(notes.notes.count,1)
         XCTAssertEqual(AgentRuntimeFixture.state.requests.count,8)
-        let restored=AgentRunner(client:client,checkpointURL:file)
+        let restored=AgentRunner(client:client,checkpointURL:file,reportStore:AgentReportStore(root:file.deletingLastPathComponent().appendingPathComponent("reports")))
         XCTAssertEqual(restored.command,goal)
         restored.start(command:goal,notes:notes,profile:profile,key:"fixture",resume:true)
         for _ in 0..<1500 {if !restored.running{break};try await Task.sleep(for:.milliseconds(10))}
@@ -74,7 +74,7 @@ extension AgentRuntimeTests {
         defer{try? FileManager.default.removeItem(at:root)}
         let configuration=URLSessionConfiguration.ephemeral
         configuration.protocolClasses=[AgentCancellationFixture.self]
-        let runner=AgentRunner(client:AIClient(session:URLSession(configuration:configuration)),checkpointURL:root.appendingPathComponent("run.json"))
+        let runner=AgentRunner(client:AIClient(session:URLSession(configuration:configuration)),checkpointURL:root.appendingPathComponent("run.json"),reportStore:AgentReportStore(root:root.appendingPathComponent("reports")))
         let notes=AgentNoteStore(directory:root.appendingPathComponent("notes"))
         let profile=AIProfile(baseURL:"https://cancel.fixture.invalid",model:"fixture")
         runner.start(command:"旧任务",notes:notes,profile:profile,key:"fixture")
@@ -113,7 +113,7 @@ extension AgentRuntimeTests {
         configuration.protocolClasses=[AgentNarrativeFixture.self]
         let client=AIClient(session:URLSession(configuration:configuration))
         let file=root.appendingPathComponent("run.json")
-        let runner=AgentRunner(client:client,checkpointURL:file)
+        let runner=AgentRunner(client:client,checkpointURL:file,reportStore:AgentReportStore(root:file.deletingLastPathComponent().appendingPathComponent("reports")))
         let notes=AgentNoteStore(directory:root.appendingPathComponent("notes"))
         let profile=AIProfile(name:"OpenCode",provider:.openCodeGo,baseURL:"https://narrative.fixture.invalid",model:"deepseek-v4.1-flash")
         runner.start(command:"创建一致连续练习",notes:notes,profile:profile,key:"fixture")
@@ -124,7 +124,7 @@ extension AgentRuntimeTests {
         XCTAssertEqual(runner.diagnostics.last?.status,200)
         XCTAssertNil(runner.diagnostics.last?.errorCode)
         XCTAssertNil(runner.result);XCTAssertTrue(notes.notes.isEmpty)
-        let restored=AgentRunner(client:client,checkpointURL:file)
+        let restored=AgentRunner(client:client,checkpointURL:file,reportStore:AgentReportStore(root:file.deletingLastPathComponent().appendingPathComponent("reports")))
         XCTAssertEqual(restored.invalidResponse,runner.invalidResponse)
         XCTAssertFalse(String(decoding:try JSONEncoder().encode(runner.diagnostics),as:UTF8.self).contains("查看你的学习情况"))
     }
@@ -152,7 +152,7 @@ extension AgentRuntimeTests {
             let configuration=URLSessionConfiguration.ephemeral
             configuration.protocolClasses=[AgentDualProtocolFixture.self]
             let client=AIClient(session:URLSession(configuration:configuration))
-            let runner=AgentRunner(client:client,checkpointURL:root.appendingPathComponent("run.json"))
+            let runner=AgentRunner(client:client,checkpointURL:root.appendingPathComponent("run.json"),reportStore:AgentReportStore(root:root.appendingPathComponent("reports")))
             let profile=AIProfile(name:"OpenCode",provider:.openCodeGo,api:api,baseURL:"https://dual.fixture.invalid/v1",model:"deepseek-v4.1-flash")
             runner.start(command:"列出能力",notes:AgentNoteStore(directory:root.appendingPathComponent("notes")),profile:profile,key:"fixture")
             for _ in 0..<500 {if !runner.running{break};try await Task.sleep(for:.milliseconds(10))}
@@ -194,7 +194,8 @@ extension AgentRuntimeTests {
         defer{try? FileManager.default.removeItem(at:root)}
         let configuration=URLSessionConfiguration.ephemeral
         configuration.protocolClasses=[AgentBatchFixture.self]
-        let runner=AgentRunner(client:AIClient(session:URLSession(configuration:configuration)),checkpointURL:root.appendingPathComponent("run.json"))
+        let reports=AgentReportStore(root:root.appendingPathComponent("reports"))
+        let runner=AgentRunner(client:AIClient(session:URLSession(configuration:configuration)),checkpointURL:root.appendingPathComponent("run.json"),reportStore:reports)
         let notes=AgentNoteStore(directory:root.appendingPathComponent("notes"))
         let profile=AIProfile(baseURL:"https://batch.fixture.invalid",model:"fixture")
         runner.start(command:"列出两页笔记",notes:notes,profile:profile,key:"fixture")
@@ -209,6 +210,14 @@ extension AgentRuntimeTests {
         XCTAssertEqual(runner.summary.toolCalls,2)
         XCTAssertEqual(runner.summary.totalTokens,30)
         XCTAssertTrue(runner.summary.text.contains("2 次工具调用"))
+        XCTAssertEqual(reports.reports.count,1)
+        XCTAssertEqual(reports.reports.first?.status.rawValue,"completed")
+        XCTAssertEqual(reports.reports.first?.toolCalls,2)
+        XCTAssertEqual(reports.reports.first?.totalTokens,30)
+        let backfilled=AgentReportStore(root:root.appendingPathComponent("backfilled"))
+        _=AgentRunner(client:AIClient(),checkpointURL:root.appendingPathComponent("run.json"),reportStore:backfilled)
+        XCTAssertEqual(backfilled.reports.count,1)
+        XCTAssertEqual(backfilled.reports.first?.status.rawValue,"completed")
     }
 }
 
@@ -240,7 +249,7 @@ extension AgentRuntimeTests {
         defer{try? FileManager.default.removeItem(at:root)}
         let configuration=URLSessionConfiguration.ephemeral
         configuration.protocolClasses=[AgentBatchFailureFixture.self]
-        let runner=AgentRunner(client:AIClient(session:URLSession(configuration:configuration)),checkpointURL:root.appendingPathComponent("run.json"))
+        let runner=AgentRunner(client:AIClient(session:URLSession(configuration:configuration)),checkpointURL:root.appendingPathComponent("run.json"),reportStore:AgentReportStore(root:root.appendingPathComponent("reports")))
         let notes=AgentNoteStore(directory:root.appendingPathComponent("notes"))
         let profile=AIProfile(baseURL:"https://batch-failure.fixture.invalid",model:"fixture")
         runner.start(command:"先读失败再列笔记",notes:notes,profile:profile,key:"fixture")
@@ -282,7 +291,7 @@ extension AgentRuntimeTests {
         defer{try? FileManager.default.removeItem(at:root)}
         let configuration=URLSessionConfiguration.ephemeral
         configuration.protocolClasses=[AgentBudgetFixture.self]
-        let runner=AgentRunner(client:AIClient(session:URLSession(configuration:configuration)),checkpointURL:root.appendingPathComponent("run.json"))
+        let runner=AgentRunner(client:AIClient(session:URLSession(configuration:configuration)),checkpointURL:root.appendingPathComponent("run.json"),reportStore:AgentReportStore(root:root.appendingPathComponent("reports")))
         let notes=AgentNoteStore(directory:root.appendingPathComponent("notes"))
         let profile=AIProfile(baseURL:"https://budget.fixture.invalid",model:"fixture")
         runner.start(command:"持续列笔记",notes:notes,profile:profile,key:"fixture")
@@ -329,7 +338,7 @@ extension AgentRuntimeTests {
         let notes=AgentNoteStore(directory:blocked)
         let configuration=URLSessionConfiguration.ephemeral
         configuration.protocolClasses=[AgentWriteFailureFixture.self]
-        let runner=AgentRunner(client:AIClient(session:URLSession(configuration:configuration)),checkpointURL:root.appendingPathComponent("run.json"))
+        let runner=AgentRunner(client:AIClient(session:URLSession(configuration:configuration)),checkpointURL:root.appendingPathComponent("run.json"),reportStore:AgentReportStore(root:root.appendingPathComponent("reports")))
         let profile=AIProfile(baseURL:"https://write-failure.fixture.invalid",model:"fixture")
         runner.start(command:"连续创建两篇笔记",notes:notes,profile:profile,key:"fixture")
         for _ in 0..<500 {if !runner.running{break};try await Task.sleep(for:.milliseconds(10))}
@@ -370,7 +379,7 @@ extension AgentRuntimeTests {
         defer{try? FileManager.default.removeItem(at:root)}
         let configuration=URLSessionConfiguration.ephemeral
         configuration.protocolClasses=[AgentBudgetBatchFixture.self]
-        let runner=AgentRunner(client:AIClient(session:URLSession(configuration:configuration)),checkpointURL:root.appendingPathComponent("run.json"))
+        let runner=AgentRunner(client:AIClient(session:URLSession(configuration:configuration)),checkpointURL:root.appendingPathComponent("run.json"),reportStore:AgentReportStore(root:root.appendingPathComponent("reports")))
         let notes=AgentNoteStore(directory:root.appendingPathComponent("notes"))
         let profile=AIProfile(baseURL:"https://budget-batch.fixture.invalid",model:"fixture")
         runner.start(command:"预算边界批量",notes:notes,profile:profile,key:"fixture")

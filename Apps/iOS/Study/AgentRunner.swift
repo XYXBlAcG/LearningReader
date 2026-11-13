@@ -59,6 +59,8 @@ private struct AgentCheckpoint:Codable {
     var context:AgentContext
     let profileID:UUID
     let system:String
+    let startedAt:Date
+    let model:String
     var spent=0
     var result:String?
     var invalidResponse:String?
@@ -88,21 +90,23 @@ private struct AgentCheckpoint:Codable {
     }
     private let client:AIClient
     private let checkpointURL:URL
+    private let reportStore:AgentReportStore
     private var checkpoint:AgentCheckpoint?
     private var task:Task<Void,Never>?
     private var clock:Task<Void,Never>?
     private var generation=UUID()
     private var requestStartedAt=Date()
 
-    init(client:AIClient=AIClient(),checkpointURL:URL?=nil){
+    init(client:AIClient=AIClient(),checkpointURL:URL?=nil,reportStore:AgentReportStore?=nil){
         self.client=client
         self.checkpointURL=checkpointURL ?? FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("LearningReader/AgentRuns/latest.json")
+        self.reportStore=reportStore ?? .shared
         if FileManager.default.fileExists(atPath:self.checkpointURL.path) {
             do{
                 let saved=try JSONDecoder().decode(AgentCheckpoint.self,from:Data(contentsOf:self.checkpointURL))
                 checkpoint=saved;command=saved.context.command;result=saved.result;diagnostics=saved.diagnostics;invalidResponse=saved.invalidResponse
                 steps=saved.context.exchanges.map{.init(kind:$0.status == .ok ? .tool:$0.status == .denied ? .denied:.error,title:$0.tool,detail:$0.outcome.output,arguments:$0.arguments,summary:$0.summary)}
-                if saved.result != nil {phase = .completed}
+                if saved.result != nil {phase = .completed;saveReport(.completed,result:saved.result,issue:nil)}
                 else {issue="上次任务已暂停，可以从断点继续。";phase = .failed(issue!)}
             }catch{issue="任务检查点读取失败，原文件已保留："+error.localizedDescription;phase = .failed(issue!)}
         }
@@ -120,7 +124,7 @@ private struct AgentCheckpoint:Codable {
             guard let savedCheckpoint=checkpoint,savedCheckpoint.profileID==profile.id,savedCheckpoint.result==nil else{issue="请使用原模型配置恢复未完成的任务。";phase = .failed(issue!);return}
             checkpoint?.spent=0
         }else{
-            checkpoint=AgentCheckpoint(context:AgentContext(command:command),profileID:profile.id,system:rules+"\n\n"+AgentPrompts.system)
+            checkpoint=AgentCheckpoint(context:AgentContext(command:command),profileID:profile.id,system:rules+"\n\n"+AgentPrompts.system,startedAt:Date(),model:profile.modelID)
             steps=[];diagnostics=[];invalidResponse=nil
         }
         guard let saved=checkpoint else{return}
@@ -140,7 +144,7 @@ private struct AgentCheckpoint:Codable {
                 let state=AgentRunState()
                 state.created=saved.context.exchanges.filter{$0.tool=="create_note" && $0.status == .ok}.count
                 state.deleted=saved.context.exchanges.filter{$0.tool=="delete_note" && $0.status == .ok}.count
-                let toolbox=AgentToolbox(notes:notes,state:state,workspace:.shared,readResult:{id,offset,limit in
+                let toolbox=AgentToolbox(taskID:saved.context.id,notes:notes,state:state,workspace:.shared,readResult:{id,offset,limit in
                     guard let context=self.checkpoint?.context else{throw AIError.configuration}
                     return try context.readResult(id:id,offset:offset,limit:limit)
                 },setPhase:{[weak self] phase in self?.phase=phase})
@@ -169,7 +173,7 @@ private struct AgentCheckpoint:Codable {
                     if let thought=action.thought,!thought.isEmpty{steps.append(.init(kind:.plan,title:"思考",detail:thought))}
                     if action.done==true {
                         let message=action.message ?? "已完成"
-                        checkpoint?.result=message;try persist();result=message;phase = .completed;return
+                        checkpoint?.result=message;try persist();saveReport(.completed,result:message,issue:nil);result=message;phase = .completed;return
                     }
                     var skipRest=false
                     for call in action.calls {
@@ -184,9 +188,10 @@ private struct AgentCheckpoint:Codable {
                             continue
                         }
                         phase = .tool(call.tool)
-                        let outcome=await toolbox.execute(tool:call.tool,arguments:call.arguments)
+                        let callID="call_\((checkpoint?.context.exchanges.count ?? 0)+1)"
+                        let outcome=await toolbox.execute(tool:call.tool,arguments:call.arguments,callID:callID)
                         guard generation==token else{return}
-                        checkpoint?.context.append(tool:call.tool,arguments:call.arguments,outcome:outcome)
+                        checkpoint?.context.append(id:callID,tool:call.tool,arguments:call.arguments,outcome:outcome)
                         guard let exchange=checkpoint?.context.exchanges.last else{throw AIError.configuration}
                         let kind:AgentStep.Kind
                         switch outcome.status {
@@ -210,11 +215,14 @@ private struct AgentCheckpoint:Codable {
                 throw AIError.configuration
             }catch{
                 guard generation==token else{return}
-                if Task.isCancelled || error is CancellationError {(phase,issue)=(.cancelled,nil)}
-                else{
+                if Task.isCancelled || error is CancellationError {
+                    (phase,issue)=(.cancelled,nil)
+                    saveReport(.cancelled,result:result,issue:nil)
+                }else{
                     var message=friendly(error)
                     do{try persist()}catch{message+="\n任务记录保存失败："+error.localizedDescription}
                     issue=message;phase = .failed(message)
+                    saveReport(.failed,result:result,issue:message)
                 }
             }
         }
@@ -265,9 +273,14 @@ private struct AgentCheckpoint:Codable {
         }
         throw AIError.incomplete
     }
+    private func saveReport(_ status:AgentTaskStatus,result:String?,issue:String?) {
+        guard let saved=checkpoint else{return}
+        reportStore.save(.make(context:saved.context,diagnostics:diagnostics,profileID:saved.profileID,model:saved.model,startedAt:saved.startedAt,endedAt:Date(),status:status,result:result,issue:issue))
+    }
     private func recordSkipped(_ call:AgentToolCall,_ message:String)throws {
         let skipped=AgentToolResult.error(message)
-        checkpoint?.context.append(tool:call.tool,arguments:call.arguments,outcome:skipped)
+        let callID="call_\((checkpoint?.context.exchanges.count ?? 0)+1)"
+        checkpoint?.context.append(id:callID,tool:call.tool,arguments:call.arguments,outcome:skipped)
         guard let exchange=checkpoint?.context.exchanges.last else{throw AIError.configuration}
         steps.append(.init(kind:.error,title:call.tool,detail:message,arguments:call.arguments,summary:exchange.summary))
         phase = .toolFailed(call.tool,message)
@@ -281,7 +294,10 @@ private struct AgentCheckpoint:Codable {
         try data.write(to:checkpointURL.deletingLastPathComponent().appendingPathComponent(saved.context.id.uuidString+".json"),options:.atomic)
         try data.write(to:checkpointURL,options:.atomic)
     }
-    func stop(){generation=UUID();task?.cancel();task=nil;clock?.cancel();clock=nil;running=false;phase = .cancelled}
+    func stop(){
+        if running {saveReport(.cancelled,result:result,issue:nil)}
+        generation=UUID();task?.cancel();task=nil;clock?.cancel();clock=nil;running=false;phase = .cancelled
+    }
     private func friendly(_ error: Error) -> String {
         if let url = error as? URLError {
             switch url.code {
