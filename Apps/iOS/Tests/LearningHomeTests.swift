@@ -1,4 +1,5 @@
 import XCTest
+import AICore
 import LearningCore
 import PencilKit
 import PDFKit

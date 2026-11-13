@@ -103,3 +103,85 @@ private final class AgentCancellationFixture:URLProtocol {
     }
     override func stopLoading(){}
 }
+
+extension AgentRuntimeTests {
+    @MainActor func testNarrativeResponseIsRetainedAndDiagnosedAsActionDecodeFailure()async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let configuration=URLSessionConfiguration.ephemeral
+        configuration.protocolClasses=[AgentNarrativeFixture.self]
+        let client=AIClient(session:URLSession(configuration:configuration))
+        let file=root.appendingPathComponent("run.json")
+        let runner=AgentRunner(client:client,checkpointURL:file)
+        let notes=AgentNoteStore(directory:root.appendingPathComponent("notes"))
+        let profile=AIProfile(name:"OpenCode",provider:.openCodeGo,baseURL:"https://narrative.fixture.invalid",model:"deepseek-v4.1-flash")
+        runner.start(command:"创建一致连续练习",notes:notes,profile:profile,key:"fixture")
+        for _ in 0..<500 {if !runner.running{break};try await Task.sleep(for:.milliseconds(10))}
+        XCTAssertEqual(runner.invalidResponse,"我会先查看你的学习情况，再创建习题。")
+        XCTAssertEqual(runner.diagnostics.last?.stage,"action_decode")
+        XCTAssertEqual(runner.diagnostics.last?.formatError,"invalidJSON")
+        XCTAssertEqual(runner.diagnostics.last?.status,200)
+        XCTAssertNil(runner.diagnostics.last?.errorCode)
+        XCTAssertNil(runner.result);XCTAssertTrue(notes.notes.isEmpty)
+        let restored=AgentRunner(client:client,checkpointURL:file)
+        XCTAssertEqual(restored.invalidResponse,runner.invalidResponse)
+        XCTAssertFalse(String(decoding:try JSONEncoder().encode(runner.diagnostics),as:UTF8.self).contains("查看你的学习情况"))
+    }
+}
+private final class AgentNarrativeFixture:URLProtocol {
+    override class func canInit(with request:URLRequest)->Bool{request.url?.host=="narrative.fixture.invalid"}
+    override class func canonicalRequest(for request:URLRequest)->URLRequest{request}
+    override func startLoading(){
+        do{
+            let data=try JSONSerialization.data(withJSONObject:["choices":[["delta":["content":"我会先查看你的学习情况，再创建习题。"]]]])
+            let response=HTTPURLResponse(url:request.url!,statusCode:200,httpVersion:nil,headerFields:["Content-Type":"text/event-stream"])!
+            client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
+            client?.urlProtocol(self,didLoad:Data("data: ".utf8)+data+Data("\n\ndata: [DONE]\n\n".utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }catch{client?.urlProtocol(self,didFailWithError:error)}
+    }
+    override func stopLoading(){}
+}
+
+extension AgentRuntimeTests {
+    @MainActor func testBothProtocolsReadFragmentedJSONActions()async throws {
+        for api in [AIProtocol.chatCompletions,.responses] {
+            let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer{try? FileManager.default.removeItem(at:root)}
+            let configuration=URLSessionConfiguration.ephemeral
+            configuration.protocolClasses=[AgentDualProtocolFixture.self]
+            let client=AIClient(session:URLSession(configuration:configuration))
+            let runner=AgentRunner(client:client,checkpointURL:root.appendingPathComponent("run.json"))
+            let profile=AIProfile(name:"OpenCode",provider:.openCodeGo,api:api,baseURL:"https://dual.fixture.invalid/v1",model:"deepseek-v4.1-flash")
+            runner.start(command:"列出能力",notes:AgentNoteStore(directory:root.appendingPathComponent("notes")),profile:profile,key:"fixture")
+            for _ in 0..<500 {if !runner.running{break};try await Task.sleep(for:.milliseconds(10))}
+            XCTAssertEqual(runner.result,"可以读取课程并生成习题",api.rawValue)
+            XCTAssertNil(runner.issue);XCTAssertNil(runner.invalidResponse)
+            XCTAssertEqual(runner.diagnostics.last?.status,200)
+        }
+    }
+}
+private final class AgentDualProtocolFixture:URLProtocol {
+    override class func canInit(with request:URLRequest)->Bool{request.url?.host=="dual.fixture.invalid"}
+    override class func canonicalRequest(for request:URLRequest)->URLRequest{request}
+    override func startLoading(){
+        do{
+            let responses=request.url!.path.hasSuffix("/responses")
+            let action=String(decoding:try JSONSerialization.data(withJSONObject:["done":true,"message":"可以读取课程并生成习题"]),as:UTF8.self)
+            let split=action.index(action.startIndex,offsetBy:action.count/2)
+            let chunks=[String(action[..<split]),String(action[split...])]
+            var data=Data()
+            for chunk in chunks {
+                let object:[String:Any]=responses ? ["type":"response.output_text.delta","delta":chunk]:["choices":[["delta":["content":chunk]]]]
+                data+=Data("data: ".utf8)+(try JSONSerialization.data(withJSONObject:object))+Data("\n\n".utf8)
+            }
+            if responses {data+=Data("data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n".utf8)}
+            else{data+=Data("data: [DONE]\n\n".utf8)}
+            let response=HTTPURLResponse(url:request.url!,statusCode:200,httpVersion:nil,headerFields:["Content-Type":"text/event-stream"])!
+            client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
+            for byte in data{client?.urlProtocol(self,didLoad:Data([byte]))}
+            client?.urlProtocolDidFinishLoading(self)
+        }catch{client?.urlProtocol(self,didFailWithError:error)}
+    }
+    override func stopLoading(){}
+}

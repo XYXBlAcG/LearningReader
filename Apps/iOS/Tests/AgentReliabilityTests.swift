@@ -1,4 +1,5 @@
 import XCTest
+import AICore
 import PencilKit
 @testable import LearningReader
 

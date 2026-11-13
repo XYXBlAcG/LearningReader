@@ -109,3 +109,9 @@ Agent 笔记读取失败禁止覆盖；写盘成功后才发布新状态，失�
 同一任务及断点恢复保持 OpenCode 会话 ID，复用网络客户端。临时网络失败最多自动重试一次模型请求，不重放已完成的工具；授权和额度错误不自动重试。失败后使用“从断点继续”；应用重开可恢复最近任务，使用原服务配置。
 
 任务原始结果保存在 Application Support/LearningReader/AgentRuns。连接诊断可在错误卡片导出，仅含步骤、模型、输入字节数、HTTP 状态、请求 ID 和耗时，不含 Key 或课程正文。测试入口：[AgentRuntimeTests](../Apps/iOS/Tests/AgentRuntimeTests.swift)、[AgentContextTests](../Tests/AICoreTests/AgentContextTests.swift)。界面及真实服务的端到端验收由用户操作。
+
+## 动作输出与诊断
+
+Agent 支持 Chat Completions 与 Responses 两种方式：前者启用 `response_format: {type: json_object}`，后者启用 `text.format: {type: json_object}`；普通问答不启用。接口类型可在 AI 服务配置中选择，保留服务商的基础地址。网关与模型是否开放该协议由服务端决定，不自动切换到其他协议。教学规则约束生成内容，动作格式独立校验。协议入口：[AIRequest](../Sources/AICore/AIRequest.swift)、[AgentAction](../Sources/AICore/AgentAction.swift)。
+
+HTTP 200 只表示接口响应成功，不代表 Agent 动作有效。连接诊断的 `api`、`endpointHost`、`stage`、`outputBytes` 与 `formatError` 区分传输完成和动作解码失败；格式错误时，可在错误卡片展开模型原文并单独分享。默认连接诊断不含原文。`-1005` 是连接丢失，`-1200` 是 TLS 建连失败，与动作格式错误分开处理。

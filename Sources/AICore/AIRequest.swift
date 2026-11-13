@@ -1,13 +1,16 @@
 import Foundation
 
+public enum AIResponseFormat:Sendable {case text,jsonObject}
+
 public struct AIRequest: Sendable {
     public let profile: AIProfile
     public let key: String
     public let system: String
     public let messages: [AIMessage]
     public let sessionID: String
-    public init(profile: AIProfile, key: String, system: String, messages: [AIMessage], sessionID: String? = nil) {
-        self.profile = profile; self.key = key; self.system = system; self.messages = messages; self.sessionID = sessionID ?? UUID().uuidString
+    public let responseFormat:AIResponseFormat
+    public init(profile: AIProfile, key: String, system: String, messages: [AIMessage], sessionID: String? = nil, responseFormat:AIResponseFormat = .text) {
+        self.profile = profile; self.key = key; self.system = system; self.messages = messages; self.sessionID = sessionID ?? UUID().uuidString; self.responseFormat=responseFormat
     }
     private var requestModel: String { profile.normalizedModelID }
     public func urlRequest() throws -> URLRequest {
@@ -68,6 +71,13 @@ public struct AIRequest: Sendable {
             case .responses: body["max_output_tokens"]=limit
             case .anthropic: body["max_tokens"]=limit
             case .gemini: body["generationConfig"]=["maxOutputTokens":limit]
+            }
+        }
+        if responseFormat == .jsonObject {
+            switch profile.api {
+            case .chatCompletions:body["response_format"]=["type":"json_object"]
+            case .responses:body["text"]=["format":["type":"json_object"]]
+            default:throw AIError.configuration
             }
         }
         try profile.reasoning?.apply(to:&body,api:profile.api)

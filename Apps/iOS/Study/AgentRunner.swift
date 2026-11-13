@@ -29,6 +29,12 @@ struct AgentRequestDiagnostic:Codable,Identifiable {
     var requestID:String?
     var elapsed:TimeInterval?
     var errorCode:Int?
+    var stage:String?
+    var outputBytes:Int?
+    var formatError:String?
+    var api:String?
+    var endpointHost:String?
+    var errorDomain:String?
 }
 
 private struct AgentCheckpoint:Codable {
@@ -36,6 +42,7 @@ private struct AgentCheckpoint:Codable {
     let profileID:UUID
     let system:String
     var result:String?
+    var invalidResponse:String?
     var diagnostics:[AgentRequestDiagnostic]=[]
 }
 
@@ -48,6 +55,7 @@ private struct AgentCheckpoint:Codable {
     @Published private(set) var requestElapsed:TimeInterval=0
     @Published private(set) var command=""
     @Published private(set) var diagnostics:[AgentRequestDiagnostic]=[]
+    @Published private(set) var invalidResponse:String?
     @Published var issue:String?
     private let client:AIClient
     private let checkpointURL:URL
@@ -63,7 +71,7 @@ private struct AgentCheckpoint:Codable {
         if FileManager.default.fileExists(atPath:self.checkpointURL.path) {
             do{
                 let saved=try JSONDecoder().decode(AgentCheckpoint.self,from:Data(contentsOf:self.checkpointURL))
-                checkpoint=saved;command=saved.context.command;result=saved.result;diagnostics=saved.diagnostics
+                checkpoint=saved;command=saved.context.command;result=saved.result;diagnostics=saved.diagnostics;invalidResponse=saved.invalidResponse
                 steps=saved.context.exchanges.map{.init(kind:$0.succeeded ? .tool:.error,title:$0.tool,detail:$0.output,arguments:$0.arguments,summary:$0.summary)}
                 if saved.result != nil {phase = .completed}
                 else {issue="上次任务已暂停，可以从断点继续。";phase = .failed(issue!)}
@@ -82,8 +90,8 @@ private struct AgentCheckpoint:Codable {
         if resume {
             guard let checkpoint,checkpoint.profileID==profile.id,checkpoint.result==nil else{issue="请使用原模型配置恢复未完成的任务。";phase = .failed(issue!);return}
         }else{
-            checkpoint=AgentCheckpoint(context:AgentContext(command:command),profileID:profile.id,system:AgentPrompts.system+"\n"+rules)
-            steps=[];diagnostics=[]
+            checkpoint=AgentCheckpoint(context:AgentContext(command:command),profileID:profile.id,system:rules+"\n\n"+AgentPrompts.system)
+            steps=[];diagnostics=[];invalidResponse=nil
         }
         guard let saved=checkpoint else{return}
         self.command=saved.context.command;result=nil;issue=nil;running=true;phase = .preparing;elapsed=0;requestElapsed=0
@@ -106,11 +114,21 @@ private struct AgentCheckpoint:Codable {
                     try Task.checkCancellation()
                     let step=context.exchanges.count+1
                     let messages=try context.messages(system:saved.system,maximumBytes:AgentContext.inputBudget(profile:profile))
-                    let request=AIRequest(profile:profile,key:key,system:saved.system,messages:messages,sessionID:context.id.uuidString)
+                    let request=AIRequest(profile:profile,key:key,system:saved.system,messages:messages,sessionID:context.id.uuidString,responseFormat:[.chatCompletions,.responses].contains(profile.api) ? .jsonObject:.text)
                     let output=try await generate(request,step:step,token:token)
                     try Task.checkCancellation();guard generation==token else{return}
                     phase = .parsing(step)
-                    guard let action=AgentAction.parse(output) else{throw AIError.generation("Agent 返回格式无法解析；可从断点继续。")}
+                    let action:AgentAction
+                    do{action=try AgentAction.decode(output)}
+                    catch{
+                        invalidResponse=output;checkpoint?.invalidResponse=output
+                        if !diagnostics.isEmpty {
+                            diagnostics[diagnostics.count-1].stage="action_decode"
+                            diagnostics[diagnostics.count-1].formatError=(error as? AgentActionError)?.rawValue ?? "invalidAction"
+                        }
+                        throw AIError.generation("Agent 动作解析失败："+error.localizedDescription+"可展开模型原文查看原因。")
+                    }
+                    invalidResponse=nil;checkpoint?.invalidResponse=nil
                     if let thought=action.thought,!thought.isEmpty{steps.append(.init(kind:.plan,title:"思考",detail:thought))}
                     if action.done==true {
                         let message=action.message ?? "已完成"
@@ -152,14 +170,17 @@ private struct AgentCheckpoint:Codable {
             phase=attempt==0 ? .connecting(step):.retrying(step)
             let index=diagnostics.count
             diagnostics.append(.init(step:step,attempt:attempt+1,model:request.profile.modelID,inputBytes:request.system.utf8.count+request.messages.reduce(0){$0+$1.text.utf8.count},startedAt:requestStartedAt))
+            diagnostics[index].stage="connecting"
+            diagnostics[index].api=request.profile.api.rawValue
+            diagnostics[index].endpointHost=URL(string:request.profile.baseURL)?.host
             let buffer=AgentTextBuffer()
             do{
-                _=try await client.generate(request,onThinking:{await MainActor.run{[weak self] in guard let self,self.generation==token else{return};self.diagnostics[index].firstThinkingAfter=self.diagnostics[index].firstThinkingAfter ?? Date().timeIntervalSince(self.requestStartedAt);self.phase = .thinking(step)}},onConnection:{event in
+                _=try await client.generate(request,onThinking:{await MainActor.run{[weak self] in guard let self,self.generation==token else{return};self.diagnostics[index].stage="thinking";self.diagnostics[index].firstThinkingAfter=self.diagnostics[index].firstThinkingAfter ?? Date().timeIntervalSince(self.requestStartedAt);self.phase = .thinking(step)}},onConnection:{event in
                     await MainActor.run{[weak self] in
                         guard let self,self.generation==token else{return}
                         switch event {
                         case .connected(let status,let requestID):
-                            self.diagnostics[index].status=status;self.diagnostics[index].requestID=requestID
+                            self.diagnostics[index].stage="connected";self.diagnostics[index].status=status;self.diagnostics[index].requestID=requestID
                             self.diagnostics[index].connectedAfter=Date().timeIntervalSince(self.requestStartedAt)
                             self.phase = .waiting(step)
                         case .keepAlive:self.diagnostics[index].lastKeepAliveAfter=Date().timeIntervalSince(self.requestStartedAt)
@@ -167,14 +188,16 @@ private struct AgentCheckpoint:Codable {
                     }
                 },onText:{text in
                     await buffer.update(text)
-                    if !text.isEmpty{await MainActor.run{[weak self] in guard let self,self.generation==token else{return};self.diagnostics[index].firstTextAfter=self.diagnostics[index].firstTextAfter ?? Date().timeIntervalSince(self.requestStartedAt);self.phase = .receiving(step)}}
+                    if !text.isEmpty{await MainActor.run{[weak self] in guard let self,self.generation==token else{return};self.diagnostics[index].stage="receiving";self.diagnostics[index].firstTextAfter=self.diagnostics[index].firstTextAfter ?? Date().timeIntervalSince(self.requestStartedAt);self.phase = .receiving(step)}}
                 })
                 guard generation==token else{throw CancellationError()}
                 diagnostics[index].elapsed=Date().timeIntervalSince(requestStartedAt)
-                return await buffer.value()
+                let output=await buffer.value()
+                diagnostics[index].stage="response_complete";diagnostics[index].outputBytes=output.utf8.count
+                return output
             }catch{
                 guard generation==token else{throw CancellationError()}
-                diagnostics[index].elapsed=Date().timeIntervalSince(requestStartedAt);diagnostics[index].errorCode=(error as NSError).code
+                diagnostics[index].elapsed=Date().timeIntervalSince(requestStartedAt);diagnostics[index].errorCode=(error as NSError).code;diagnostics[index].errorDomain=(error as NSError).domain
                 guard AgentRetryPolicy.permits(error,attempt:attempt) else{throw error}
                 phase = .retrying(step)
                 try await Task.sleep(for:.seconds(2))
@@ -197,7 +220,8 @@ private struct AgentCheckpoint:Codable {
             case .timedOut: return "网络请求超时，请检查网络或 API 地址后重试。"
             case .notConnectedToInternet: return "当前没有网络连接，请连接网络后重试。"
             case .cannotConnectToHost, .cannotFindHost: return "无法连接 AI 服务，请检查 API 地址和网络。"
-            case .networkConnectionLost: return "网络连接中断，请重试。"
+            case .networkConnectionLost: return "连接在收到完整响应前中断（-1005）。请切换网络或检查代理后从断点继续。"
+            case .secureConnectionFailed: return "HTTPS/TLS 安全连接建立失败（-1200）。请检查当前网络与代理后重试。"
             default: return "网络错误：\(url.localizedDescription)"
             }
         }
