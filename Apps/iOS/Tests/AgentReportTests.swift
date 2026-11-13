@@ -25,7 +25,7 @@ final class AgentReportTests:XCTestCase {
         var context=AgentContext(command:"整理课程")
         context.append(tool:"read_file",arguments:["courseID":"c","path":"lesson.md","kind":"note"],outcome:.ok("{}"))
         context.append(tool:"create_note",arguments:["title":"笔记"],outcome:.ok(#"{"id":"\#(noteID.uuidString)","title":"笔记"}"#))
-        context.append(tool:"create_exercise",arguments:["title":"题目","courseID":"c","path":"exercise.md"],outcome:.ok(#"{"id":"\#(exerciseID.uuidString)","verification":"unverified"}"#))
+        context.append(tool:"create_exercise",arguments:["title":"题目","courseID":"c","sourcePath":"exercise.md"],outcome:.ok(#"{"id":"\#(exerciseID.uuidString)","verification":"unverified"}"#))
         let report=AgentTaskReport.make(context:context,diagnostics:[],profileID:UUID(),model:"model",startedAt:Date(),endedAt:Date(),status:.completed,result:"完成",issue:nil)
         XCTAssertEqual(report.sources.map(\.path),["lesson.md"])
         XCTAssertEqual(report.artifacts.map(\.title),["笔记","题目"])

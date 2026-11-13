@@ -19,7 +19,7 @@ struct AgentToolInvocation {
     private let taskID:UUID
     private let handlers:[String:Handler]
     var toolCount:Int {handlers.count}
-    init(taskID:UUID,notes:AgentNoteStore,state:AgentRunState,workspace:AgentToolWorkspace,readResult:@escaping @MainActor (String,Int,Int)throws->String,setPhase:@escaping @MainActor (AgentPhase)->Void) {
+    init(taskID:UUID,notes:AgentNoteStore,state:AgentRunState,workspace:AgentToolWorkspace,context:@escaping @MainActor ()->AgentContext,setPhase:@escaping @MainActor (AgentPhase)->Void) {
         self.taskID=taskID
         var handlers:[String:Handler]=[:]
         for definition in AgentToolDefinition.all {
@@ -28,8 +28,25 @@ struct AgentToolInvocation {
             case .context:
                 if name=="read_tool_result" {
                     handlers[name]={inv in
-                        do{return .ok(try readResult(inv.arguments["id"] ?? "",Int(inv.arguments["offset"] ?? "0") ?? 0,Int(inv.arguments["limit"] ?? "4000") ?? 4000))}
+                        do{return .ok(try context().readResult(id:inv.arguments["id"] ?? "",offset:Int(inv.arguments["offset"] ?? "0") ?? 0,limit:Int(inv.arguments["limit"] ?? "4000") ?? 4000))}
                         catch{return .error(error.localizedDescription)}
+                    }
+                }else if name=="stage_output" {
+                    handlers[name]={inv in
+                        do{
+                            let values:[String:String]
+                            if let callID=inv.arguments["fromCallID"] {
+                                guard let exchange=context().exchanges.first(where:{$0.id==callID}) else{throw AIError.generation("找不到本次任务的调用："+callID)}
+                                values=exchange.arguments
+                            }else{values=inv.arguments}
+                            let title=values["title"] ?? "暂存产物"
+                            let body:String
+                            if let text=values["body"] {body=text}
+                            else if let question=values["question"],let answer=values["answer"] {body=AgentExerciseMarkdown.render(title:title,question:question,answer:answer)}
+                            else{throw AIError.generation("该调用没有可复用的 Markdown 或题目答案")}
+                            let output=try workspace.staging.stage(id:AgentOperationID.uuid(taskID:inv.taskID,callID:inv.callID),title:title,body:body)
+                            return Self.json(["id":output.id.uuidString,"artifactID":output.id.uuidString,"title":output.title,"fingerprint":output.fingerprint,"summary":"已暂存 · \(output.body.count) 字符"])
+                        }catch{return .error(error.localizedDescription)}
                     }
                 }else{
                     handlers[name]={_ in .error("上下文工具未实现："+name)}

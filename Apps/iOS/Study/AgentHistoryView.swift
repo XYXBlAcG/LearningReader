@@ -3,42 +3,47 @@ import AICore
 
 struct AgentHistoryView:View {
     @ObservedObject var store:AgentReportStore
+    let onRemoveFromRecent:(UUID)->Void
     @Environment(\.dismiss) private var dismiss
+    @State private var archived=false
+    @State private var deleting:UUID?
+    private var visible:[AgentTaskReport]{store.reports.filter{($0.archivedAt != nil)==archived}}
     var body:some View {
         NavigationStack {
-            Group {
-                if store.reports.isEmpty {
-                    ContentUnavailableView("暂无 Agent 任务",systemImage:"clock.arrow.circlepath",description:Text("完成或中断的 Agent 任务会保存在这里。"))
+            VStack(spacing:0){
+                Picker("对话",selection:$archived){Text("最近").tag(false);Text("已归档").tag(true)}.pickerStyle(.segmented).padding()
+                if visible.isEmpty {
+                    ContentUnavailableView(archived ? "暂无归档对话":"暂无 Agent 对话",systemImage:archived ? "archivebox":"clock.arrow.circlepath")
                 }else{
-                    List(store.reports) { report in
-                        NavigationLink {
-                            AgentReportDetailView(report:report)
-                        } label: {
-                            VStack(alignment:.leading,spacing:5) {
-                                HStack(alignment:.firstTextBaseline) {
+                    List(visible){report in
+                        NavigationLink{AgentReportDetailView(report:report)}label:{
+                            VStack(alignment:.leading,spacing:5){
+                                HStack(alignment:.firstTextBaseline){
                                     Text(report.command).font(.callout.weight(.medium)).lineLimit(2)
                                     Spacer(minLength:8)
                                     Text(report.status.title).font(.caption2).foregroundStyle(statusColor(report.status))
                                 }
-                                Text(report.summary+" · "+report.endedAt.formatted(date:.abbreviated,time:.shortened))
-                                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                Text(report.summary+" · "+report.endedAt.formatted(date:.abbreviated,time:.shortened)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                             }
+                        }
+                        .swipeActions(edge:.trailing,allowsFullSwipe:false){
+                            Button("删除",systemImage:"trash",role:.destructive){deleting=report.id}
+                            Button(archived ? "恢复":"归档",systemImage:archived ? "tray.and.arrow.up":"archivebox"){if store.setArchived(report.id,!archived),!archived{onRemoveFromRecent(report.id)}}.tint(.orange)
                         }
                     }
                 }
             }
-            .navigationTitle("Agent 任务")
+            .navigationTitle("Agent 对话")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {ToolbarItem(placement:.cancellationAction){Button("完成"){dismiss()}}}
+            .toolbar{ToolbarItem(placement:.cancellationAction){Button("完成"){dismiss()}}}
+            .confirmationDialog("删除此对话及断点？",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}}),titleVisibility:.visible){
+                Button("删除",role:.destructive){if let id=deleting,store.delete(id){onRemoveFromRecent(id)};deleting=nil}
+            }message:{Text("已创建的课程文件、笔记和暂存产物会保留。")}
             .safeAreaInset(edge:.bottom){if let issue=store.issue{Text(issue).font(.caption).foregroundStyle(.red).padding()}}
         }
     }
     private func statusColor(_ status:AgentTaskStatus)->Color {
-        switch status {
-        case .completed:return .green
-        case .failed:return .orange
-        case .cancelled:return .secondary
-        }
+        switch status {case .completed:return .green;case .failed:return .orange;case .cancelled:return .secondary}
     }
 }
 

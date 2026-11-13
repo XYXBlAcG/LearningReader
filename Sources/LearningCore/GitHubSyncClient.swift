@@ -15,7 +15,7 @@ public final class GitHubSyncClient: @unchecked Sendable {
     }
 
     public func branchHead(repository: Repository, branch: String, token: String) async throws -> String? {
-        let path = "/repos/" + repository.fullName + "/git/ref/heads/" + branch.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)!
+        let path = "/repos/" + repository.fullName + "/git/ref/heads/" + Self.component(branch)
         let (data, response) = try await send(path: path, method: "GET", token: token)
         guard let http = response as? HTTPURLResponse else { throw ReaderError.unavailable(0) }
         if http.statusCode == 404 { return nil }
@@ -34,8 +34,8 @@ public final class GitHubSyncClient: @unchecked Sendable {
     }
 
     public func read(repository: Repository, path: String, branch: String, token: String) async throws -> GitHubFile? {
-        let escaped = path.split(separator: "/").map { String($0).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)! }.joined(separator: "/")
-        let url = "/repos/" + repository.fullName + "/contents/" + escaped + "?ref=" + branch.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
+        let escaped = path.split(separator: "/").map { Self.component(String($0)) }.joined(separator: "/")
+        let url = "/repos/" + repository.fullName + "/contents/" + escaped + "?ref=" + Self.component(branch)
         let (data, response) = try await send(path: url, method: "GET", token: token)
         guard let http = response as? HTTPURLResponse else { throw ReaderError.unavailable(0) }
         if http.statusCode == 404 { return nil }
@@ -47,7 +47,7 @@ public final class GitHubSyncClient: @unchecked Sendable {
     }
 
     public func write(repository: Repository, path: String, branch: String, message: String, data: Data, sha: String?, token: String) async throws -> String {
-        let escaped = path.split(separator: "/").map { String($0).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)! }.joined(separator: "/")
+        let escaped = path.split(separator: "/").map { Self.component(String($0)) }.joined(separator: "/")
         var body: [String: Any] = ["message": message, "content": data.base64EncodedString(), "branch": branch]
         if let sha { body["sha"] = sha }
         let (responseData, response) = try await send(path: "/repos/" + repository.fullName + "/contents/" + escaped, method: "PUT", token: token, body: body)
@@ -55,6 +55,18 @@ public final class GitHubSyncClient: @unchecked Sendable {
         struct Envelope: Decodable { struct Commit: Decodable { let sha: String }; let commit: Commit }
         return try JSONDecoder().decode(Envelope.self, from: responseData).commit.sha
     }
+
+    public func create(repository:Repository,path:String,branch:String,message:String,data:Data,token:String)async throws->CourseFileWriteReceipt {
+        guard CoursePath.valid(path),!data.isEmpty else{throw ReaderError.invalidPath}
+        if let existing=try await read(repository:repository,path:path,branch:branch,token:token) {
+            guard existing.data==data else{throw ReaderError.course("目标文件已存在且内容不同，未覆盖："+path)}
+            return .init(revision:nil,duplicate:true)
+        }
+        let revision=try await write(repository:repository,path:path,branch:branch,message:message,data:data,sha:nil,token:token)
+        return .init(revision:revision,duplicate:false)
+    }
+
+    private static func component(_ value:String)->String {value.addingPercentEncoding(withAllowedCharacters:.urlPathAllowed.subtracting(CharacterSet(charactersIn:"/?#%&+=")))!}
 
     private func send(path: String, method: String, token: String, body: [String: Any]? = nil) async throws -> (Data, URLResponse) {
         guard let url = URL(string: "https://api.github.com" + path) else { throw ReaderError.invalidRepository }

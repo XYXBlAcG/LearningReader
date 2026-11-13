@@ -1,10 +1,11 @@
 import SwiftUI
 
 enum HomeModule: String, CaseIterable, Codable, Identifiable {
-    case classroom, askAI, continueLearning, review, chapters, dailyReading
+    case evidence, classroom, askAI, continueLearning, review, chapters, dailyReading
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .evidence: return "学习证据"
         case .classroom: return "课堂记录"
         case .askAI: return "问 AI"
         case .continueLearning: return "继续学习"
@@ -15,6 +16,7 @@ enum HomeModule: String, CaseIterable, Codable, Identifiable {
     }
     var symbol: String {
         switch self {
+        case .evidence: return "chart.bar"
         case .classroom: return "pencil.and.list.clipboard"
         case .askAI: return "sparkles"
         case .continueLearning: return "book"
@@ -26,7 +28,7 @@ enum HomeModule: String, CaseIterable, Codable, Identifiable {
 }
 
 struct HomeLayout: Codable {
-    static let defaultOrder: [HomeModule] = [.classroom, .continueLearning, .review, .chapters, .dailyReading]
+    static let defaultOrder: [HomeModule] = [.evidence, .classroom, .continueLearning, .review, .chapters, .dailyReading]
     var order: [HomeModule] = defaultOrder
     var hidden: Set<HomeModule> = []
 }
@@ -35,9 +37,11 @@ struct HomeLayout: Codable {
 final class HomeLayoutStore: ObservableObject {
     @Published private(set) var layout: HomeLayout
     private let key = "homeLayout"
+    private let defaults:UserDefaults
 
-    init() {
-        if let data = UserDefaults.standard.data(forKey: key), let value = try? JSONDecoder().decode(HomeLayout.self, from: data) {
+    init(defaults:UserDefaults = .standard) {
+        self.defaults=defaults
+        if let data = defaults.data(forKey: key), let value = try? JSONDecoder().decode(HomeLayout.self, from: data) {
             layout = value
         } else {
             layout = HomeLayout()
@@ -65,6 +69,7 @@ final class HomeLayoutStore: ObservableObject {
     private func normalize() {
         layout.order.removeAll { $0 == .askAI }
         layout.hidden.remove(.askAI)
+        if !layout.order.contains(.evidence){layout.order.insert(.evidence,at:0)}
         var seen = Set<HomeModule>()
         layout.order = layout.order.filter { seen.insert($0).inserted }
         for module in HomeLayout.defaultOrder where !seen.contains(module) { layout.order.append(module) }
@@ -72,7 +77,7 @@ final class HomeLayoutStore: ObservableObject {
     }
 
     private func save() {
-        if let data = try? JSONEncoder().encode(layout) { UserDefaults.standard.set(data, forKey: key) }
+        if let data = try? JSONEncoder().encode(layout) { defaults.set(data, forKey: key) }
     }
 }
 

@@ -79,7 +79,7 @@ Application Support/LearningReader/Approvals/log.jsonl
 ## 能力边界
 
 - 外部入口支持 AI 文本笔记与课程刷新；App 内 Agent 的学习资料能力见下方工具入口。
-- 不执行 shell、不访问任意文件、不修改课程仓库。
+- 不执行 shell、不访问任意文件；课程文件创建只写已添加课程的练习分组，经批准执行，不覆盖不同内容。
 - 修改、删除和批量创建受批准模式约束。
 - Agent 后台运行是 best-effort；iOS 可能暂停任务。
 - 复杂 Agent 任务仍建议在知序前台运行。
@@ -96,7 +96,7 @@ Application Support/LearningReader/Approvals/log.jsonl
 
 工具注册与执行入口：[AgentToolbox](../Apps/iOS/Study/AgentToolbox.swift)；资料工具实现：[AgentToolWorkspace](../Apps/iOS/Study/AgentToolWorkspace.swift)；参数定义在 [AgentContext](../Sources/AICore/AgentContext.swift)。Agent 可列出课程、分页列出/搜索文件、分页读取原文及个人课堂、批注、讲解、复习记录；返回 total 和 nextOffset，未缓存或读取失败明确报错。读取其他课程不切换当前页面，密钥与图片二进制不作为工具文本发送。
 
-创建习题／闪卡保存为未核验本地草稿，不改课程文件、不自动安排复习；在 Agent 的“习题草稿”中查看并人工确认加入复习。创建内容由现有批准模式控制。单轮可提交多个工具：只读批量执行，写入按顺序执行并分别审批；单轮数量与单次运行上限以 [AgentLimits](../Sources/AICore/AgentContext.swift) 为准，从断点继续会重新计数。创建笔记／习题/闪卡使用任务与调用 ID 作为幂等键，并有内容级去重；追加笔记按任务与调用 ID 去重。恢复后按原调用重放不会重复；若模型改变调用顺序，追加仍可能重复。分页结果不代表整库总量。
+`create_exercise`／`create_flashcard` 保存本地待核验草稿，`sourcePath` 可选且必须是已有来源；在 Agent 的“习题草稿”中查看并人工确认加入复习。创建内容由现有批准模式控制。单轮可提交多个工具：只读批量执行，写入按顺序执行并分别审批；单轮数量与单次运行上限以 [AgentLimits](../Sources/AICore/AgentContext.swift) 为准，从断点继续会重新计数。创建笔记／习题/闪卡使用任务与调用 ID 作为幂等键，并有内容级去重；追加笔记按任务与调用 ID 去重。恢复后按原调用重放不会重复；若模型改变调用顺序，追加仍可能重复。分页结果不代表整库总量。
 
 Agent 笔记读取失败禁止覆盖；写盘成功后才发布新状态，失败通过错误提示保留用户输入。原生回归入口：[AgentReliabilityTests](../Apps/iOS/Tests/AgentReliabilityTests.swift)。
 
@@ -115,3 +115,17 @@ Agent 笔记读取失败禁止覆盖；写盘成功后才发布新状态，失�
 Agent 支持 Chat Completions 与 Responses 两种方式：前者启用 `response_format: {type: json_object}`，后者启用 `text.format: {type: json_object}`；普通问答不启用。接口类型可在 AI 服务配置中选择，保留服务商的基础地址。网关与模型是否开放该协议由服务端决定，不自动切换到其他协议。动作是单个 JSON 对象：调用使用 `calls` 数组，完成使用 `done` 与 `message`；单工具旧格式不再接受。教学规则约束生成内容，动作格式独立校验。协议入口：[AIRequest](../Sources/AICore/AIRequest.swift)、[AgentAction](../Sources/AICore/AgentAction.swift)。
 
 HTTP 200 只表示接口响应成功，不代表 Agent 动作有效。连接诊断的 `api`、`endpointHost`、`stage`、`outputBytes` 与 `formatError` 区分传输完成和动作解码失败；格式错误时，可在错误卡片展开模型原文并单独分享。默认连接诊断不含原文。`-1005` 是连接丢失，`-1200` 是 TLS 建连失败，与动作格式错误分开处理。
+
+## 课程文件与暂存产物
+
+课程文件创建入口：[课程发布](../Apps/iOS/Study/AgentCoursePublication.swift)、[ReaderModel](../Apps/Shared/ReaderModel.swift)；目录约束与新建写入：[CourseFileWriter](../Sources/LearningCore/CourseFileWriter.swift)。目标使用 `courseID` 与 `targetPath`，相对课程根目录，必须属于既有练习分组。GitHub 使用该课程绑定的仓库与分支；本地使用授权文件夹。不同内容的已有文件不覆盖，同内容重试返回已有结果。写入成功与目录刷新结果分别返回。
+
+暂存入口：[AgentStagingStore](../Sources/AICore/AgentStagingStore.swift)。`stage_output` 接收 `title/body`，或用 `fromCallID` 直接恢复本任务旧调用中的正文／题目答案；返回 `artifactID`。`publish_staged_exercise` 只传 ID 和目标即可发布。`create_course_exercise` 自动先暂存，失败返回可重用 ID，不需要模型重新输出长正文。暂存内容通过“习题草稿 → 暂存产物”查看，或由既有个人资料工具使用 `type=staged_outputs` 分页读取。
+
+批准窗口复用 Markdown 与公式阅读组件，正文在屏幕安全区域内滚动，决定按钮保持可见；取消等待会关闭对应窗口。Agent 禁止下滑手势关闭，使用顶部“完成”退出；输入栏的键盘按钮收起键盘，发送时自动结束输入。
+
+回归入口：[课程文件测试](../Tests/LearningCoreTests/CourseFileWriterTests.swift)、[暂存测试](../Tests/AICoreTests/AgentStagingTests.swift)、[发布集成测试](../Apps/iOS/Tests/AgentPublicationTests.swift)、[批准生命周期测试](../Apps/iOS/Tests/ApprovalDecisionTests.swift)。长篇五题预览、窄屏／横屏／大字号按钮可达性与键盘操作由用户本人手动验收。
+
+## 对话管理
+
+Agent 顶部的对话管理菜单提供历史、归档当前对话与清空当前对话。历史页区分“最近”和“已归档”，左滑可归档、恢复或删除。删除同时清除该任务的历史与断点，迟到保存不会恢复已删除记录；已创建的课程文件、AI 笔记与暂存产物保留。归档后不自动恢复到当前窗口，可在归档列表恢复到最近列表。实现入口：[AgentReportStore](../Apps/iOS/Study/AgentTaskReport.swift)、[AgentHistoryView](../Apps/iOS/Study/AgentHistoryView.swift)、[AgentRunner](../Apps/iOS/Study/AgentRunner.swift)。

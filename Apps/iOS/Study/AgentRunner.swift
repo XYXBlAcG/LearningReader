@@ -58,7 +58,7 @@ struct AgentRequestDiagnostic:Codable,Identifiable {
 private struct AgentCheckpoint:Codable {
     var context:AgentContext
     let profileID:UUID
-    let system:String
+    var system:String
     let startedAt:Date
     let model:String
     var spent=0
@@ -104,6 +104,7 @@ private struct AgentCheckpoint:Codable {
         if FileManager.default.fileExists(atPath:self.checkpointURL.path) {
             do{
                 let saved=try JSONDecoder().decode(AgentCheckpoint.self,from:Data(contentsOf:self.checkpointURL))
+                guard !self.reportStore.isDeleted(saved.context.id),!self.reportStore.isArchived(saved.context.id) else{return}
                 checkpoint=saved;command=saved.context.command;result=saved.result;diagnostics=saved.diagnostics;invalidResponse=saved.invalidResponse
                 steps=saved.context.exchanges.map{.init(kind:$0.status == .ok ? .tool:$0.status == .denied ? .denied:.error,title:$0.tool,detail:$0.outcome.output,arguments:$0.arguments,summary:$0.summary)}
                 if saved.result != nil {phase = .completed;saveReport(.completed,result:saved.result,issue:nil)}
@@ -123,6 +124,7 @@ private struct AgentCheckpoint:Codable {
         if resume {
             guard let savedCheckpoint=checkpoint,savedCheckpoint.profileID==profile.id,savedCheckpoint.result==nil else{issue="请使用原模型配置恢复未完成的任务。";phase = .failed(issue!);return}
             checkpoint?.spent=0
+            checkpoint?.system=rules+"\n\n"+AgentPrompts.system
         }else{
             checkpoint=AgentCheckpoint(context:AgentContext(command:command),profileID:profile.id,system:rules+"\n\n"+AgentPrompts.system,startedAt:Date(),model:profile.modelID)
             steps=[];diagnostics=[];invalidResponse=nil
@@ -144,10 +146,9 @@ private struct AgentCheckpoint:Codable {
                 let state=AgentRunState()
                 state.created=saved.context.exchanges.filter{$0.tool=="create_note" && $0.status == .ok}.count
                 state.deleted=saved.context.exchanges.filter{$0.tool=="delete_note" && $0.status == .ok}.count
-                let toolbox=AgentToolbox(taskID:saved.context.id,notes:notes,state:state,workspace:.shared,readResult:{id,offset,limit in
-                    guard let context=self.checkpoint?.context else{throw AIError.configuration}
-                    return try context.readResult(id:id,offset:offset,limit:limit)
-                },setPhase:{[weak self] phase in self?.phase=phase})
+                let toolbox=AgentToolbox(taskID:saved.context.id,notes:notes,state:state,workspace:.shared,context:{
+                    self.checkpoint?.context ?? saved.context
+                },setPhase:{[weak self] phase in guard let self,self.generation==token else{return};self.phase=phase})
                 var turn=diagnostics.map(\.step).max() ?? 0
                 while let context=checkpoint?.context {
                     guard (checkpoint?.spent ?? 0)<AgentLimits.toolCalls else{throw AIError.generation("已达到本次运行 \(AgentLimits.toolCalls) 次工具调用上限，可从断点继续。")}
@@ -289,10 +290,27 @@ private struct AgentCheckpoint:Codable {
     private func persist()throws {
         try FileManager.default.createDirectory(at:checkpointURL.deletingLastPathComponent(),withIntermediateDirectories:true)
         guard var saved=checkpoint else{return}
+        guard !reportStore.isDeleted(saved.context.id) else{throw CancellationError()}
         saved.diagnostics=diagnostics
         let data=try JSONEncoder().encode(saved)
         try data.write(to:checkpointURL.deletingLastPathComponent().appendingPathComponent(saved.context.id.uuidString+".json"),options:.atomic)
         try data.write(to:checkpointURL,options:.atomic)
+    }
+    func archiveConversation() {
+        guard let id=checkpoint?.context.id else{return}
+        stop()
+        guard reportStore.setArchived(id,true) else{issue=reportStore.issue;return}
+        dismissConversation(id)
+    }
+    func clearConversation() {
+        guard let id=checkpoint?.context.id else{return}
+        stop()
+        guard reportStore.delete(id,checkpointURL:checkpointURL) else{issue=reportStore.issue;return}
+        dismissConversation(id)
+    }
+    func dismissConversation(_ id:UUID) {
+        guard checkpoint?.context.id==id else{return}
+        stop();checkpoint=nil;steps=[];diagnostics=[];command="";result=nil;invalidResponse=nil;issue=nil;elapsed=0;requestElapsed=0;phase = .idle
     }
     func stop(){
         if running {saveReport(.cancelled,result:result,issue:nil)}

@@ -36,9 +36,9 @@ final class ReaderModel: ObservableObject {
     }
     private var libraryURL: URL { directory.appendingPathComponent("library.json") }
 
-    init() {
+    init(directory:URL?=nil) {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        directory = support.appendingPathComponent("LearningReader")
+        self.directory = directory ?? support.appendingPathComponent("LearningReader")
     }
 
     func start() async {
@@ -283,6 +283,50 @@ final class ReaderModel: ObservableObject {
         guard let snapshot=try await BackgroundWork.run({try store.current()}) else{throw ReaderError.course("课程尚未缓存，请先在目录中同步该课程")}
         return snapshot
     }
+    #if os(iOS)
+    func agentCourseTarget(courseID:String,path:String)async throws->AgentCourseTarget {
+        guard let source=library.sources.first(where:{$0.id==courseID}) else{throw ReaderError.course("课程不存在，请先列出课程")}
+        let snapshot=try await agentSnapshot(courseID:courseID)
+        try CourseFileWriter.validate(path:path,manifest:snapshot.course.manifest,excluding:source.configuration.excluding)
+        return .init(source:source,path:path)
+    }
+    func publishAgentCourseFile(_ target:AgentCourseTarget,markdown:String)async throws->AgentCoursePublication {
+        if selected?.id==target.source.id {operation?.cancel();generation=UUID();syncing=false}
+        let source=target.source,data=Data(markdown.utf8),store=SnapshotStore(directory:sourceDirectory(target.source))
+        let receipt:CourseFileWriteReceipt
+        var localRoot:URL?
+        var scoped=false
+        defer{if scoped{localRoot?.stopAccessingSecurityScopedResource()}}
+        if let path=source.localPath {
+            let root=try source.localBookmark.map{try CourseBookmark.resolve($0).url} ?? URL(fileURLWithPath:path)
+            localRoot=root;scoped=root.startAccessingSecurityScopedResource()
+            try CourseLocalAccess.ensureAvailable(root)
+            let courseRoot=source.configuration.root.isEmpty ? root:try CoursePath.file(source.configuration.root,in:root)
+            let duplicate=try await BackgroundWork.run{try CourseFileWriter.create(data:data,path:target.path,root:courseRoot)}
+            receipt = .init(revision:nil,duplicate:duplicate)
+        }else{
+            guard let repository=source.repository else{throw ReaderError.invalidRepository}
+            let token=try await githubAccessToken()
+            receipt=try await GitHubSyncClient().create(repository:repository,path:target.repositoryPath,branch:source.branch,message:"知序：创建课程习题",data:data,token:token)
+        }
+        var refreshIssue:String?
+        do{
+            let prepared:CourseSnapshot
+            if let root=localRoot {
+                prepared=try await BackgroundWork.run{try store.openLocal(root:root,configuration:source.configuration)}
+            }else{
+                guard let repository=source.repository else{throw ReaderError.invalidRepository}
+                let token=try await githubAccessToken()
+                let revision=try await client.latestCommit(repository:repository,branch:source.branch,token:token)
+                let archive=try await client.download(revision:revision,repository:repository,token:token)
+                defer{try? FileManager.default.removeItem(at:archive)}
+                prepared=try await BackgroundWork.run{try store.install(archive:archive,revision:revision,configuration:source.configuration)}
+            }
+            if selected?.id==source.id {snapshot=prepared}
+        }catch{refreshIssue=error.localizedDescription}
+        return .init(courseID:source.id,path:target.path,revision:receipt.revision,duplicate:receipt.duplicate,refreshIssue:refreshIssue)
+    }
+    #endif
     private func sourceDirectory(_ source: CourseSource) -> URL { directory.appendingPathComponent("courses/" + source.id) }
 
     private func activateLocal(_ source: CourseSource) throws -> URL? {

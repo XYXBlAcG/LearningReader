@@ -35,6 +35,7 @@ struct AgentTaskReport:Codable,Identifiable {
     let diagnostics:[AgentRequestDiagnostic]
     let sources:[StudySource]
     let artifacts:[AgentArtifact]
+    var archivedAt:Date?
 
     var toolCalls:Int {steps.count}
     var failures:Int {steps.filter{$0.status != .ok}.count}
@@ -61,27 +62,29 @@ struct AgentTaskReport:Codable,Identifiable {
     }
 
     private static func artifacts(_ steps:[AgentExchange])->[AgentArtifact] {
-        var result:[AgentArtifact]=[],seen=Set<UUID>()
+        var result:[UUID:AgentArtifact]=[:],order:[UUID]=[]
         for step in steps {
-            guard let object=(try? JSONSerialization.jsonObject(with:Data(step.outcome.output.utf8))) as? [String:Any],
-                  let value=object["id"] as? String,let id=UUID(uuidString:value),seen.insert(id).inserted else{continue}
+            guard let object=(try? JSONSerialization.jsonObject(with:Data(step.outcome.output.utf8))) as? [String:Any],let value=object["id"] as? String,let id=UUID(uuidString:value) else{continue}
             let kind:String,title:String
             switch step.tool {
-            case "create_note":
-                kind="note";title=object["title"] as? String ?? step.arguments["title"] ?? "AI 笔记"
-            case "create_exercise":
-                kind="exercise";title=step.arguments["title"] ?? "习题草稿"
-            case "create_flashcard":
-                kind="flashcard";title=step.arguments["title"] ?? "闪卡草稿"
-            default:
-                continue
+            case "create_note":kind="note";title=object["title"] as? String ?? step.arguments["title"] ?? "AI 笔记"
+            case "create_exercise":kind="exercise";title=step.arguments["title"] ?? "习题草稿"
+            case "create_flashcard":kind="flashcard";title=step.arguments["title"] ?? "闪卡草稿"
+            case "stage_output","create_course_exercise","publish_staged_exercise":
+                kind=object["published"] as? Bool == true ? "course_exercise":"staged"
+                title=object["title"] as? String ?? step.arguments["title"] ?? result[id]?.title ?? "暂存产物"
+            default:continue
             }
-            let path=step.arguments["path"] ?? ""
-            let source=path.isEmpty ? nil:StudySource(courseID:step.arguments["courseID"] ?? "",kind:kind,path:path)
-            result.append(.init(id:id,kind:kind,title:title,source:source))
+            if result[id]?.kind=="course_exercise",kind=="staged" {continue}
+            let path=object["targetPath"] as? String ?? step.arguments["sourcePath"] ?? ""
+            let courseID=object["courseID"] as? String ?? step.arguments["courseID"] ?? ""
+            let source=path.isEmpty ? nil:StudySource(courseID:courseID,kind:kind=="course_exercise" ? "exercise":kind,path:path)
+            if result[id]==nil {order.append(id)}
+            result[id] = .init(id:id,kind:kind,title:title,source:source)
         }
-        return result
+        return order.compactMap{result[$0]}
     }
+
 }
 
 @MainActor final class AgentReportStore:ObservableObject {
@@ -89,41 +92,61 @@ struct AgentTaskReport:Codable,Identifiable {
     @Published private(set) var reports:[AgentTaskReport]=[]
     @Published private(set) var issue:String?
     private let root:URL
-    private let limit=50
-    init(root:URL?=nil) {
+    private let checkpointDirectory:URL
+    init(root:URL?=nil,checkpointDirectory:URL?=nil) {
         let support=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
         self.root=root ?? support.appendingPathComponent("LearningReader/AgentRuns/Reports",isDirectory:true)
+        self.checkpointDirectory=checkpointDirectory ?? (root==nil ? self.root.deletingLastPathComponent():self.root.appendingPathComponent("Checkpoints"))
         load()
     }
+    func isArchived(_ id:UUID)->Bool{reports.first(where:{$0.id==id})?.archivedAt != nil}
+    func isDeleted(_ id:UUID)->Bool{FileManager.default.fileExists(atPath:root.appendingPathComponent("Deleted/"+id.uuidString).path)}
     func save(_ report:AgentTaskReport) {
-        do {
-            try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
-            let data=try JSONEncoder().encode(report)
-            try data.write(to:root.appendingPathComponent(report.id.uuidString+".json"),options:.atomic)
-            if let index=reports.firstIndex(where:{$0.id==report.id}) {reports[index]=report}else{reports.append(report)}
-            reports=trim(reports.sorted{$0.endedAt>$1.endedAt})
-            issue=nil
-        }catch{issue="任务历史保存失败："+error.localizedDescription}
+        guard !isDeleted(report.id) else{return}
+        var report=report
+        report.archivedAt=reports.first(where:{$0.id==report.id})?.archivedAt ?? report.archivedAt
+        do{try commit(report);issue=nil}catch{issue="任务历史保存失败："+error.localizedDescription}
+    }
+    @discardableResult func setArchived(_ id:UUID,_ archived:Bool)->Bool {
+        guard var report=reports.first(where:{$0.id==id}) else{return false}
+        report.archivedAt=archived ? Date():nil
+        do{try commit(report);issue=nil;return true}catch{issue="归档保存失败："+error.localizedDescription;return false}
+    }
+    @discardableResult func delete(_ id:UUID,checkpointURL:URL?=nil)->Bool {
+        do{
+            let marker=root.appendingPathComponent("Deleted/"+id.uuidString)
+            try FileManager.default.createDirectory(at:marker.deletingLastPathComponent(),withIntermediateDirectories:true)
+            try Data().write(to:marker,options:.atomic)
+            var files=[root.appendingPathComponent(id.uuidString+".json"),checkpointDirectory.appendingPathComponent(id.uuidString+".json")]
+            let latest=checkpointURL ?? checkpointDirectory.appendingPathComponent("latest.json")
+            if checkpointURL != nil{files.append(latest.deletingLastPathComponent().appendingPathComponent(id.uuidString+".json"))}
+            if FileManager.default.fileExists(atPath:latest.path) {
+                let object=try JSONSerialization.jsonObject(with:Data(contentsOf:latest)) as? [String:Any]
+                if ((object?["context"] as? [String:Any])?["id"] as? String)?.lowercased()==id.uuidString.lowercased(){files.append(latest)}
+            }
+            for file in files where FileManager.default.fileExists(atPath:file.path){try FileManager.default.removeItem(at:file)}
+            reports.removeAll{$0.id==id};issue=nil;return true
+        }catch{issue="任务删除未完成："+error.localizedDescription;return false}
+    }
+    private func commit(_ report:AgentTaskReport)throws {
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        try JSONEncoder().encode(report).write(to:root.appendingPathComponent(report.id.uuidString+".json"),options:.atomic)
+        if let index=reports.firstIndex(where:{$0.id==report.id}){reports[index]=report}else{reports.append(report)}
+        reports.sort{$0.endedAt>$1.endedAt}
     }
     private func load() {
-        do {
+        do{
             try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
-            let files=try FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:nil,options:[.skipsHiddenFiles])
+            let files=try FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:nil,options:.skipsHiddenFiles)
             var loaded:[AgentTaskReport]=[],failed=false
             for file in files where file.pathExtension=="json" {
-                do{loaded.append(try JSONDecoder().decode(AgentTaskReport.self,from:Data(contentsOf:file)))}
-                catch{failed=true}
+                do{
+                    let report=try JSONDecoder().decode(AgentTaskReport.self,from:Data(contentsOf:file))
+                    if !isDeleted(report.id){loaded.append(report)}
+                }catch{failed=true}
             }
-            reports=trim(loaded.sorted{$0.endedAt>$1.endedAt})
-            issue=failed ? "部分任务历史读取失败，原文件已保留。" : nil
-        }catch{
-            reports=[]
-            issue="任务历史读取失败："+error.localizedDescription
-        }
-    }
-    private func trim(_ values:[AgentTaskReport])->[AgentTaskReport] {
-        guard values.count>limit else{return values}
-        for report in values.dropFirst(limit){try? FileManager.default.removeItem(at:root.appendingPathComponent(report.id.uuidString+".json"))}
-        return Array(values.prefix(limit))
+            reports=loaded.sorted{$0.endedAt>$1.endedAt}
+            issue=failed ? "部分任务历史读取失败，原文件已保留。":nil
+        }catch{reports=[];issue="任务历史读取失败："+error.localizedDescription}
     }
 }

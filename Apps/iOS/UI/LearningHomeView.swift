@@ -49,7 +49,6 @@ struct LearningHomeView:View {
             LazyVStack(spacing:16) {
                 hero
                 quickActions
-                insightCard
                 ForEach(layout.visibleModules){module in moduleCard(module)}
                 if let issue=journal.issue {Text(issue).foregroundStyle(.red).frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,4)}
             }
@@ -124,6 +123,7 @@ struct LearningHomeView:View {
 
     @ViewBuilder private func moduleCard(_ module:HomeModule)->some View {
         switch module {
+        case .evidence:insightCard
         case .classroom:
             CatalogCard(title:module.title,icon:module.symbol,subtitle:"资料与 AI 整理",tint:AppTheme.accent,accessory:AnyView(
                 Button(action:onClassroom) {
@@ -147,7 +147,7 @@ struct LearningHomeView:View {
     }
     @ViewBuilder private func moduleContent(_ module:HomeModule)->some View {
         switch module {
-        case .classroom, .askAI:
+        case .evidence, .classroom, .askAI:
             EmptyView()
         case .continueLearning:
             continueContent
@@ -216,6 +216,7 @@ struct LearningHomeView:View {
     }
     private func moduleSubtitle(_ module:HomeModule)->String {
         switch module {
+        case .evidence:return "到期与薄弱知识"
         case .continueLearning:return "最近阅读"
         case .review:return "到期与复习"
         case .chapters:return "章节回顾"
@@ -226,6 +227,7 @@ struct LearningHomeView:View {
     }
     private func moduleTint(_ module:HomeModule)->Color {
         switch module {
+        case .evidence:return .orange
         case .classroom:return AppTheme.accent
         case .askAI:return .purple
         case .continueLearning:return .blue

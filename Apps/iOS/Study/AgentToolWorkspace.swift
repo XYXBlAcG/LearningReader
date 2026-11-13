@@ -20,9 +20,11 @@ struct AgentExerciseDraft:Codable,Identifiable {
     private weak var classroom:ClassroomWorkspace?
     private weak var journal:LearningJournal?
     private weak var pdfs:LocalPDFLibrary?
+    let staging:AgentStagingStore
     private let draftsURL:URL
     init(draftsURL:URL?=nil) {
         self.draftsURL=draftsURL ?? FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("LearningReader/AgentNotes/exercises.json")
+        staging=AgentStagingStore(root:self.draftsURL.deletingLastPathComponent().appendingPathComponent("StagedOutputs"))
     }
     func connect(model:ReaderModel,ai:AIWorkspace,classroom:ClassroomWorkspace,journal:LearningJournal,pdfs:LocalPDFLibrary?=nil){self.model=model;self.ai=ai;self.classroom=classroom;self.journal=journal;self.pdfs=pdfs}
     func execute(tool:String,arguments a:[String:String],operationID:UUID?=nil) async->AgentToolResult? {
@@ -31,7 +33,14 @@ struct AgentExerciseDraft:Codable,Identifiable {
             guard let model,let ai,let classroom,let journal else{throw ReaderError.course("资料工作区尚未就绪")}
             let offset=max(0,Int(a["offset"] ?? "0") ?? 0),limit=min(50,max(1,Int(a["limit"] ?? "20") ?? 20))
             switch tool {
-            case "get_library_overview":return .ok(try json(["courses":model.library.sources.count,"annotations":ai.annotations.items.count,"studies":ai.study.records.count,"practice":ai.practice.items.count,"classroom":classroom.lessons.count,"journal":journal.archive.events.count,"exercises":try drafts().count,"selectedCourseID":model.selected?.id ?? "","countsAreMetadataOnly":true]))
+            case "publish_staged_exercise":
+                guard let id=UUID(uuidString:a["artifactID"] ?? "") else{throw ReaderError.course("暂存产物 ID 无效")}
+                return await publish(try staging.read(id),courseID:a["courseID"] ?? "",path:a["targetPath"] ?? "",model:model)
+            case "create_course_exercise":
+                let title=a["title"] ?? "",question=a["question"] ?? "",answer=a["answer"] ?? ""
+                let output=try staging.stage(id:operationID ?? UUID(),title:title,body:AgentExerciseMarkdown.render(title:title,question:question,answer:answer))
+                return await publish(output,courseID:a["courseID"] ?? "",path:a["targetPath"] ?? "",model:model)
+            case "get_library_overview":return .ok(try json(["courses":model.library.sources.count,"annotations":ai.annotations.items.count,"studies":ai.study.records.count,"practice":ai.practice.items.count,"classroom":classroom.lessons.count,"journal":journal.archive.events.count,"exercises":try drafts().count,"stagedOutputs":try staging.list().count,"selectedCourseID":model.selected?.id ?? "","countsAreMetadataOnly":true]))
             case "list_local_pdfs":
                 guard let pdfs else{throw ReaderError.course("PDF 资料库尚未就绪")}
                 return .ok(try page(pdfs.files.map{["id":$0.id.uuidString,"name":$0.name]},offset:offset,limit:limit))
@@ -59,13 +68,14 @@ struct AgentExerciseDraft:Codable,Identifiable {
             case "list_user_data","read_user_data":
                 let rows:[[String:Any]]
                 switch a["type"] {
+                case "staged_outputs":rows=try objects(staging.list())
                 case "agent_notes":if let issue=AgentNoteStore.shared.issue{throw ReaderError.course(issue)};rows=try objects(AgentNoteStore.shared.notes)
                 case "annotations":if let issue=ai.annotations.issue{throw ReaderError.course(issue)};rows=try objects(ai.annotations.items)
                 case "studies":if let issue=ai.study.issue{throw ReaderError.course(issue)};rows=try objects(ai.study.allRecordsChecked())
                 case "practice":if let issue=ai.practice.issue{throw ReaderError.course(issue)};rows=try objects(ai.practice.items)
                 case "classroom":if let issue=classroom.issue{throw ReaderError.course(issue)};rows=try objects(classroom.lessons)
                 case "journal":if let issue=journal.issue{throw ReaderError.course(issue)};rows=try objects(journal.archive.events)
-                default:throw ReaderError.course("type 需为 agent_notes/annotations/studies/practice/classroom/journal")
+                default:throw ReaderError.course("type 需为 staged_outputs/agent_notes/annotations/studies/practice/classroom/journal")
                 }
                 if tool=="read_user_data" {
                     guard let row=rows.first(where:{($0["id"] as? String)?.lowercased()==a["id"]?.lowercased()}) else{throw ReaderError.course("未找到记录")}
@@ -80,9 +90,12 @@ struct AgentExerciseDraft:Codable,Identifiable {
             case "create_exercise","create_flashcard":
                 guard let title=a["title"],let question=a["question"],let answer=a["answer"],!title.isEmpty,!question.isEmpty,!answer.isEmpty else{throw ReaderError.course("必须提供非空 title、question、answer")}
                 var source:StudySource?
-                if let path=a["path"],!path.isEmpty {
+                if let path=a["sourcePath"],!path.isEmpty {
                     let snapshot=try await model.agentSnapshot(courseID:a["courseID"] ?? model.selected?.id ?? "")
-                    guard let file=snapshot.course.documents.first(where:{$0.path==path}) else{throw ReaderError.course("习题来源路径不存在")}
+                    guard let file=snapshot.course.documents.first(where:{$0.path==path}) else{
+                        let output=try staging.stage(id:operationID ?? UUID(),title:title,body:AgentExerciseMarkdown.render(title:title,question:question,answer:answer))
+                        return .error(try json(["message":"sourcePath 必须是已有来源；要新建课程文件，请用 publish_staged_exercise 并填写 targetPath","artifactID":output.id.uuidString,"id":output.id.uuidString]))
+                    }
                     source=StudySource(courseID:a["courseID"] ?? model.selected?.id ?? "",kind:file.kind.rawValue,path:path,fingerprint:StudySource.hash(file.source))
                 }
                 let existing=try drafts()
@@ -100,6 +113,19 @@ struct AgentExerciseDraft:Codable,Identifiable {
                 return .error("工具未实现："+tool)
             }
         }catch{return .error(error.localizedDescription)}
+    }
+    private func publish(_ output:AgentStagedOutput,courseID:String,path:String,model:ReaderModel)async->AgentToolResult {
+        do{
+            let target=try await model.agentCourseTarget(courseID:courseID,path:path)
+            let approved=await ApprovalCenter.shared.request(.init(kind:.create,title:"创建课程习题",detail:target.description+"\n\n"+output.body,count:1))
+            guard !Task.isCancelled else{return .error(try json(["message":"任务已取消，内容已暂存","artifactID":output.id.uuidString]))}
+            guard approved else{return .denied(try json(["message":"用户拒绝发布，内容已暂存","artifactID":output.id.uuidString]))}
+            let result=try await model.publishAgentCourseFile(target,markdown:output.body)
+            return .ok(try json(["id":output.id.uuidString,"artifactID":output.id.uuidString,"title":output.title,"courseID":courseID,"targetPath":result.path,"published":true,"fingerprint":output.fingerprint,"duplicate":result.duplicate,"revision":result.revision ?? "","refreshIssue":result.refreshIssue ?? "","summary":result.refreshIssue==nil ? "已创建："+result.path:"已创建；目录刷新未完成，请同步课程"]))
+        }catch{
+            do{return .error(try json(["message":error.localizedDescription,"artifactID":output.id.uuidString,"id":output.id.uuidString,"contentRetained":true,"retryTool":"publish_staged_exercise"]))}
+            catch{return .error(error.localizedDescription)}
+        }
     }
     func drafts()throws->[AgentExerciseDraft]{FileManager.default.fileExists(atPath:draftsURL.path) ? try JSONDecoder().decode([AgentExerciseDraft].self,from:Data(contentsOf:draftsURL)):[]}
     private func sanitized(_ value:Any)->Any {

@@ -413,3 +413,31 @@ private final class AgentBudgetBatchFixture:URLProtocol {
     }
     override func stopLoading(){}
 }
+
+extension AgentRuntimeTests {
+    @MainActor func testArchivedAndDeletedConversationDoNotReturnOnReopen()async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let configuration=URLSessionConfiguration.ephemeral
+        configuration.protocolClasses=[AgentDualProtocolFixture.self]
+        let client=AIClient(session:URLSession(configuration:configuration)),file=root.appendingPathComponent("latest.json")
+        let reports=AgentReportStore(root:root.appendingPathComponent("Reports"),checkpointDirectory:root)
+        let runner=AgentRunner(client:client,checkpointURL:file,reportStore:reports)
+        let profile=AIProfile(baseURL:"https://dual.fixture.invalid/v1",model:"fixture")
+        let notes=AgentNoteStore(directory:root.appendingPathComponent("notes"))
+        runner.start(command:"旧对话",notes:notes,profile:profile,key:"fixture")
+        for _ in 0..<500{if !runner.running{break};try await Task.sleep(for:.milliseconds(10))}
+        let id=try XCTUnwrap(reports.reports.first?.id)
+        runner.archiveConversation()
+        XCTAssertTrue(reports.isArchived(id));XCTAssertTrue(runner.command.isEmpty)
+        XCTAssertTrue(AgentRunner(client:client,checkpointURL:file,reportStore:reports).command.isEmpty)
+        XCTAssertTrue(reports.setArchived(id,false))
+        let restored=AgentRunner(client:client,checkpointURL:file,reportStore:reports)
+        XCTAssertEqual(restored.command,"旧对话")
+        restored.clearConversation()
+        XCTAssertTrue(restored.command.isEmpty);XCTAssertTrue(reports.reports.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:file.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath:root.appendingPathComponent(id.uuidString+".json").path))
+        XCTAssertTrue(AgentRunner(client:client,checkpointURL:file,reportStore:reports).command.isEmpty)
+    }
+}

@@ -35,15 +35,36 @@ struct ApprovalOperation: Identifiable {
     let count: Int
 }
 
+@MainActor final class ApprovalDecision {
+    private var value:Bool?
+    private var continuation:CheckedContinuation<Bool,Never>?
+    func wait(onCancel:@escaping @MainActor @Sendable ()->Void)async->Bool {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation{continuation in
+                if let value{continuation.resume(returning:value);return}
+                self.continuation=continuation
+                if Task.isCancelled,resolve(false){onCancel()}
+            }
+        } onCancel: {
+            Task{@MainActor in if self.resolve(false){onCancel()}}
+        }
+    }
+    @discardableResult func resolve(_ approved:Bool)->Bool {
+        guard value==nil else{return false}
+        value=approved;continuation?.resume(returning:approved);continuation=nil;return true
+    }
+}
+
 @MainActor
 final class ApprovalCenter {
     static let shared = ApprovalCenter()
     private var window: UIWindow?
     private weak var previousKeyWindow: UIWindow?
-    private var continuation: CheckedContinuation<Bool, Never>?
-    private var active = false
+    private var decision:ApprovalDecision?
+    private var operationID:UUID?
 
     func request(_ operation: ApprovalOperation) async -> Bool {
+        guard !Task.isCancelled else{return false}
         let mode = ApprovalMode.current
         let approved: Bool
         switch mode {
@@ -62,35 +83,27 @@ final class ApprovalCenter {
         return approved
     }
 
-    private func present(_ operation: ApprovalOperation) async -> Bool {
-        guard !active else { return false }
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }) else { return false }
-        return await withCheckedContinuation { continuation in
-            self.continuation = continuation
-            active = true
-            let window = UIWindow(windowScene: scene)
-            window.windowLevel = .alert + 1
-            window.backgroundColor = UIColor.black.withAlphaComponent(0.28)
-            let host = UIHostingController(rootView: ApprovalPromptView(operation: operation) { [weak self] approved in
-                self?.resolve(approved)
-            })
-            host.view.backgroundColor = .clear
-            window.rootViewController = host
-            previousKeyWindow = scene.windows.first(where: { $0.isKeyWindow })
-            window.makeKeyAndVisible()
-            self.window = window
-        }
+    private func present(_ operation:ApprovalOperation)async->Bool {
+        guard decision==nil,!Task.isCancelled else{return false}
+        let scenes=UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}
+        guard let scene=scenes.first(where:{$0.activationState == .foregroundActive || $0.activationState == .foregroundInactive}) else{return false}
+        let decision=ApprovalDecision()
+        self.decision=decision;operationID=operation.id
+        scene.windows.first(where:{$0.isKeyWindow})?.endEditing(true)
+        let window=UIWindow(windowScene:scene)
+        window.windowLevel = .alert+1
+        window.backgroundColor=UIColor.black.withAlphaComponent(0.28)
+        let host=UIHostingController(rootView:ApprovalPromptView(operation:operation){[weak self] approved in self?.resolve(approved,id:operation.id)})
+        host.view.backgroundColor = .clear;window.rootViewController=host
+        previousKeyWindow=scene.windows.first(where:{$0.isKeyWindow})
+        window.makeKeyAndVisible();self.window=window
+        return await decision.wait{[weak self] in self?.resolve(false,id:operation.id)}
     }
-
-    private func resolve(_ approved: Bool) {
-        continuation?.resume(returning: approved)
-        continuation = nil
-        active = false
-        window?.isHidden = true
-        previousKeyWindow?.makeKey()
-        previousKeyWindow = nil
-        window = nil
+    private func resolve(_ approved:Bool,id:UUID) {
+        guard operationID==id else{return}
+        decision?.resolve(approved);decision=nil;operationID=nil
+        window?.isHidden=true;window=nil
+        previousKeyWindow?.makeKey();previousKeyWindow=nil
     }
 
     private func record(_ operation: ApprovalOperation, mode: ApprovalMode, approved: Bool) {
@@ -138,29 +151,27 @@ private struct ApprovalPromptView: View {
     let operation: ApprovalOperation
     let onDecision: (Bool) -> Void
 
-    var body: some View {
-        ZStack {
-            Color.clear.ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 16) {
-                Label(operation.title, systemImage: icon)
-                    .font(.headline)
-                Text(operation.detail)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 12) {
-                    Button("拒绝", role: .destructive) { onDecision(false) }
-                        .buttonStyle(.bordered)
-                    Spacer()
-                    Button("允许") { onDecision(true) }
-                        .buttonStyle(.borderedProminent)
+    var body:some View {
+        GeometryReader{geometry in
+            VStack(spacing:16){
+                HStack(alignment:.top){
+                    Label(operation.title,systemImage:icon).font(.headline)
+                    Spacer(minLength:8)
+                    Button{onDecision(false)}label:{Image(systemName:"xmark.circle.fill").font(.title2)}
+                        .accessibilityLabel("取消本次操作")
                 }
+                MarkdownContentView(markdown:operation.detail)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                HStack(spacing:12){
+                    Button("拒绝",role:.destructive){onDecision(false)}.buttonStyle(.bordered)
+                    Spacer()
+                    Button("允许"){onDecision(true)}.buttonStyle(.borderedProminent)
+                }.fixedSize(horizontal:false,vertical:true)
             }
-            .padding(24)
-            .frame(maxWidth: 420)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .shadow(color: .black.opacity(0.18), radius: 30, y: 12)
-            .padding(32)
+            .padding(20)
+            .frame(width:max(0,min(520,geometry.size.width-24)),height:max(0,min(640,geometry.size.height-24)))
+            .background(.regularMaterial,in:RoundedRectangle(cornerRadius:24,style:.continuous))
+            .frame(maxWidth:.infinity,maxHeight:.infinity)
         }
     }
 
