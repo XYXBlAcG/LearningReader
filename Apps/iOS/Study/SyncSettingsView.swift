@@ -16,7 +16,6 @@ struct SyncSettingsView: View {
     @State private var issue: String?
     @State private var account = ""
     @State private var login = false
-    @State private var forceOverwrite = false
     @State private var externalPath: String?
 
     private var targetName: String {
@@ -38,12 +37,12 @@ struct SyncSettingsView: View {
                         .disabled(syncing || account.isEmpty || model.selected?.repository == nil)
                     if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary) }
                     if let issue { Text(issue).foregroundStyle(.red) }
-                    if externalPath != nil {
+                    if let externalPath {
                         Button("仍然覆盖非知序文件", role: .destructive) {
-                            forceOverwrite = true
-                            externalPath = nil
-                            sync()
+                            self.externalPath = nil
+                            sync(forcePath: externalPath)
                         }
+                        .disabled(syncing)
                     }
                 }
                 Section {
@@ -65,7 +64,8 @@ struct SyncSettingsView: View {
         catch { account = "" }
     }
 
-    private func sync() {
+    private func sync(forcePath: String? = nil) {
+        guard !syncing else { return }
         guard let course = model.selected, let repository = course.repository else {
             issue = "当前课程不是 GitHub 课程，无法同步。"
             return
@@ -73,7 +73,7 @@ struct SyncSettingsView: View {
         let target = repository
         let main = (try? Repository(mainRepositoryName.isEmpty ? target.fullName : mainRepositoryName)) ?? target
         let courseKey = course.repositoryID.map { "github:\($0):\(course.branch):\(course.configuration.root)" } ?? "local:" + course.id
-        syncing = true; issue = nil; status = "准备同步…"
+        syncing = true; issue = nil; status = "准备同步…"; externalPath = nil
         Task {
             do {
                 let token = try await model.githubAccessToken()
@@ -82,7 +82,7 @@ struct SyncSettingsView: View {
                 let manifestFile = try await client.read(repository: target, path: ".zhixu/manifest.json", branch: "zhixu", token: token)
                 var manifest = try SyncDecoding.manifest(manifestFile?.data)
                 let remoteFile = try await client.read(repository: target, path: ".zhixu/data.json", branch: "zhixu", token: token)
-                try validateOwnership(path: ".zhixu/data.json", remote: remoteFile, manifest: manifest)
+                try validateOwnership(path: ".zhixu/data.json", remote: remoteFile, manifest: manifest, forcePath: forcePath)
                 let remote = try SyncDecoding.payload(remoteFile?.data)
                 guard remote.courseKey.isEmpty || remote.courseKey==courseKey else{throw ReaderError.course("远程数据不属于当前课程，已停止同步")}
                 if let error=annotations.issue ?? study.issue ?? classroom.issue ?? journal.issue {throw ReaderError.course(error)}
@@ -116,14 +116,14 @@ struct SyncSettingsView: View {
                 let mainManifestFile = try await client.read(repository: main, path: ".zhixu/manifest.json", branch: "zhixu", token: token)
                 var mainManifest = try SyncDecoding.manifest(mainManifestFile?.data)
                 let configFile = try await client.read(repository: main, path: ".zhixu/config/ai.json", branch: "zhixu", token: token)
-                try validateOwnership(path: ".zhixu/config/ai.json", remote: configFile, manifest: mainManifest)
+                try validateOwnership(path: ".zhixu/config/ai.json", remote: configFile, manifest: mainManifest, forcePath: forcePath)
                 let configData = try await syncSettings(client: client, repository: main, branch: "zhixu", token: token, existing: configFile)
                 mainManifest.files[".zhixu/config/ai.json"] = SyncFileRecord(sha256: StudySource.hash(String(decoding: configData, as: UTF8.self)))
                 let mainManifestData = try JSONEncoder().encode(mainManifest)
                 _ = try await client.write(repository: main, path: ".zhixu/manifest.json", branch: "zhixu", message: "知序同步：文件清单", data: mainManifestData, sha: mainManifestFile?.sha, token: token)
                 if let error=annotations.issue ?? study.issue ?? classroom.issue ?? journal.issue {throw ReaderError.course(error)}
                 try baselines.save(merged,key:baselineKey)
-                await MainActor.run { status="已同步 · \(sha.prefix(8))";forceOverwrite = false; externalPath = nil; syncing = false }
+                await MainActor.run { status="已同步 · \(sha.prefix(8))"; externalPath = nil; syncing = false }
             } catch {
                 await MainActor.run {
                     syncing = false
@@ -148,8 +148,8 @@ struct SyncSettingsView: View {
         try await client.createBranch(repository: repository, branch: branch, from: head, token: token)
     }
 
-    private func validateOwnership(path: String, remote: GitHubFile?, manifest: SyncManifest) throws {
-        guard let remote, manifest.files[path]?.createdBy != "zhixu", !forceOverwrite else { return }
+    private func validateOwnership(path: String, remote: GitHubFile?, manifest: SyncManifest, forcePath: String?) throws {
+        guard let remote, manifest.files[path]?.createdBy != "zhixu", forcePath != path else { return }
         throw SyncOwnershipError.external(path)
     }
 

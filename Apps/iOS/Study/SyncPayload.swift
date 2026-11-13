@@ -51,11 +51,19 @@ struct SyncPayload: Codable {
         result.journal.deviceID = self.journal.deviceID
         var deleted=remote.deletedKeys ?? [:]
         for (key,date) in deletedKeys ?? [:] {deleted[key]=max(date,deleted[key] ?? .distantPast)}
+        func keep<T>(_ items:[T],key:(T)->String,updated:(T)->Date)->[T] {
+            items.filter { item in
+                let itemKey=key(item)
+                guard let deletedAt=deleted[itemKey] else{return true}
+                guard deletedAt > updated(item) else{deleted.removeValue(forKey:itemKey);return true}
+                return false
+            }
+        }
+        result.annotations=keep(result.annotations,key:{"annotation:"+$0.id.uuidString},updated:{$0.updatedAt})
+        result.studies=keep(result.studies,key:{"study:"+$0.id.uuidString},updated:{$0.updatedAt})
+        result.lessons=keep(result.lessons,key:{"lesson:"+$0.id.uuidString},updated:{$0.updatedAt ?? $0.date})
+        result.journal.chapters=keep(result.journal.chapters,key:{"chapter:"+$0.id.uuidString},updated:{$0.updatedAt})
         result.deletedKeys=deleted
-        result.annotations.removeAll{deleted["annotation:"+$0.id.uuidString] != nil}
-        result.studies.removeAll{deleted["study:"+$0.id.uuidString] != nil}
-        result.lessons.removeAll{deleted["lesson:"+$0.id.uuidString] != nil}
-        result.journal.chapters.removeAll{deleted["chapter:"+$0.id.uuidString] != nil}
         result.updatedAt = Date()
         return result
     }
