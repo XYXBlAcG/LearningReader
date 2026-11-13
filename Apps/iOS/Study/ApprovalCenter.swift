@@ -2,19 +2,19 @@ import SwiftUI
 import UIKit
 
 enum ApprovalMode: String, CaseIterable, Identifiable {
-    case ask, ai, all
+    case ask, rules = "ai", all
     var id: String { rawValue }
     var title: String {
         switch self {
         case .ask: return "需要批准"
-        case .ai: return "AI 帮我批准"
+        case .rules: return "按规则自动批准"
         case .all: return "完全批准"
         }
     }
     var detail: String {
         switch self {
         case .ask: return "修改、删除和批量创建前询问你。"
-        case .ai: return "AI 按安全规则自动批准；风险较高的操作仍会询问你。"
+        case .rules: return "按固定安全规则自动批准；删除多条、批量创建超过 20 条等高风险操作仍会询问。"
         case .all: return "不再询问，所有操作直接执行。"
         }
     }
@@ -49,8 +49,8 @@ final class ApprovalCenter {
         switch mode {
         case .all:
             approved = true
-        case .ai:
-            if ApprovalAIPolicy.approves(operation) {
+        case .rules:
+            if ApprovalRulePolicy.approves(operation) {
                 approved = true
             } else {
                 approved = await present(operation)
@@ -100,6 +100,7 @@ final class ApprovalCenter {
         let entry: [String: Any] = [
             "date": ISO8601DateFormatter().string(from: Date()),
             "mode": mode.rawValue,
+            "modeTitle": mode.title,
             "kind": String(describing: operation.kind),
             "title": operation.title,
             "count": operation.count,
@@ -120,7 +121,7 @@ final class ApprovalCenter {
     }
 }
 
-enum ApprovalAIPolicy {
+enum ApprovalRulePolicy {
     static func approves(_ operation: ApprovalOperation) -> Bool {
         switch operation.kind {
         case .create, .modify:

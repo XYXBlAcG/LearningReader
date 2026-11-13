@@ -233,12 +233,17 @@ extension LearningHomeTests {
         try? FileManager.default.removeItem(at:output)
     }
 
-    func testApprovalAIPolicyBoundaries() {
-        XCTAssertTrue(ApprovalAIPolicy.approves(.init(kind:.modify,title:"修改",detail:"",count:1)))
-        XCTAssertTrue(ApprovalAIPolicy.approves(.init(kind:.delete,title:"删除",detail:"",count:1)))
-        XCTAssertFalse(ApprovalAIPolicy.approves(.init(kind:.delete,title:"批量删除",detail:"",count:2)))
-        XCTAssertTrue(ApprovalAIPolicy.approves(.init(kind:.bulkCreate,title:"批量创建",detail:"",count:20)))
-        XCTAssertFalse(ApprovalAIPolicy.approves(.init(kind:.bulkCreate,title:"批量创建",detail:"",count:21)))
+    func testApprovalRulePolicyBoundaries() {
+        XCTAssertTrue(ApprovalRulePolicy.approves(.init(kind:.modify,title:"修改",detail:"",count:1)))
+        XCTAssertTrue(ApprovalRulePolicy.approves(.init(kind:.delete,title:"删除",detail:"",count:1)))
+        XCTAssertFalse(ApprovalRulePolicy.approves(.init(kind:.delete,title:"批量删除",detail:"",count:2)))
+        XCTAssertTrue(ApprovalRulePolicy.approves(.init(kind:.bulkCreate,title:"批量创建",detail:"",count:20)))
+        XCTAssertFalse(ApprovalRulePolicy.approves(.init(kind:.bulkCreate,title:"批量创建",detail:"",count:21)))
+    }
+
+    func testStoredApprovalModeKeepsRuleBasedSetting() {
+        XCTAssertEqual(ApprovalMode(rawValue:"ai"),.rules)
+        XCTAssertEqual(ApprovalMode.rules.title,"按规则自动批准")
     }
 
     func testZhixuURLRoutesParseQueries() throws {
