@@ -71,7 +71,7 @@ struct AgentTaskReport:Codable,Identifiable {
             case "create_exercise":kind="exercise";title=step.arguments["title"] ?? "习题草稿"
             case "create_flashcard":kind="flashcard";title=step.arguments["title"] ?? "闪卡草稿"
             case "stage_output","create_course_exercise","publish_staged_exercise":
-                kind=object["published"] as? Bool == true ? "course_exercise":"staged"
+                kind=(object["published"] as? Bool == true || object["savedLocally"] as? Bool == true) ? "course_exercise":"staged"
                 title=object["title"] as? String ?? step.arguments["title"] ?? result[id]?.title ?? "暂存产物"
             default:continue
             }

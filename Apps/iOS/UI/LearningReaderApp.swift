@@ -55,6 +55,7 @@ struct LearningView: View {
     @StateObject private var interaction = AIInteraction()
     @EnvironmentObject private var ai: AIWorkspace
     @Environment(\.scenePhase) private var scenePhase
+    @State private var localCourseFiles=false
     @State private var courses = false
     @State private var settings = false
     @State private var about=false
@@ -233,7 +234,7 @@ struct LearningView: View {
     }
     @ViewBuilder private var courseSidebar:some View {
         if let snapshot=model.snapshot {
-            CourseCatalogView(snapshot:snapshot,courseID:model.selected?.id ?? "",reader:reader,visibility:catalogVisibility,html:webWorkspace,pdf:pdfLibrary,notes:handwrittenNotes,onOpenPDF:openPDF,onCourses:{courses=true},onStudies:{localStudies=true},onAgent:{openAgent()},onOpen:open,showsNotes:sizeClass == .regular,selectedNoteID:selectedNoteID,onCreateNote:createNote,onOpenNote:openNote,onDeleteNote:deleteNote).id(snapshot.id)
+            CourseCatalogView(snapshot:snapshot,courseID:model.selected?.id ?? "",reader:reader,visibility:catalogVisibility,html:webWorkspace,pdf:pdfLibrary,notes:handwrittenNotes,onOpenPDF:openPDF,onCourses:{courses=true},onStudies:{localStudies=true},onAgent:{openAgent()},onLocalFiles:{localCourseFiles=true},onOpen:open,showsNotes:sizeClass == .regular,selectedNoteID:selectedNoteID,onCreateNote:createNote,onOpenNote:openNote,onDeleteNote:deleteNote).id(snapshot.id)
         } else {
             CourseCatalogEmptyView(html:webWorkspace,pdf:pdfLibrary,notes:handwrittenNotes,onOpenPDF:openPDF,onCourses:{courses=true},onStudies:{localStudies=true},onAgent:{openAgent()},showsNotes:sizeClass == .regular,selectedNoteID:selectedNoteID,onCreateNote:createNote,onOpenNote:openNote,onDeleteNote:deleteNote)
         }
@@ -307,6 +308,7 @@ struct LearningView: View {
     private var personalPresentations:some View {
         studyPresentations
             .sheet(isPresented: $courses) { CourseLibraryView(model: model) }
+            .sheet(isPresented:$localCourseFiles){if let source=model.selected{CourseLocalFilesView(model:model,source:source)}}
             .sheet(item:$personalAnnotation){AnnotationEditor(item:$0)}
             .sheet(isPresented:$annotationLibrary){AnnotationLibraryView()}
             .confirmationDialog("选择笔记或讲解",isPresented:$chooseMark,titleVisibility:.visible){

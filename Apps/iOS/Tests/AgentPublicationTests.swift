@@ -41,6 +41,16 @@ final class AgentPublicationTests:XCTestCase {
         let blocked=await tools.execute(tool:"publish_staged_exercise",arguments:["courseID":courseID,"targetPath":target,"artifactID":conflict.id.uuidString])
         XCTAssertEqual(blocked?.status,.error)
         XCTAssertEqual(try String(contentsOf:course.appendingPathComponent(target),encoding:.utf8),try tools.staging.read(operationID).body)
+        let files=try await model.localCourseFiles(try XCTUnwrap(model.selected))
+        let file=try XCTUnwrap(files.first{$0.path==target})
+        let renamed="数学练习/移动.md"
+        try await model.moveLocalCourseFile(file,source:try XCTUnwrap(model.selected),to:renamed)
+        XCTAssertTrue(FileManager.default.fileExists(atPath:course.appendingPathComponent(renamed).path))
+        let movedFiles=try await model.localCourseFiles(try XCTUnwrap(model.selected))
+        try await model.deleteLocalCourseFile(try XCTUnwrap(movedFiles.first{$0.path==renamed}),source:try XCTUnwrap(model.selected))
+        let remaining=try await model.localCourseFiles(try XCTUnwrap(model.selected))
+        do{try await model.deleteLocalCourseFile(try XCTUnwrap(remaining.first),source:try XCTUnwrap(model.selected));XCTFail("an empty required section should be rejected")}catch{}
+        XCTAssertEqual(try String(contentsOf:course.appendingPathComponent("数学练习/a.md"),encoding:.utf8),"# 原有题目")
     }
 }
 

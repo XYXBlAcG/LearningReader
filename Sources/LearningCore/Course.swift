@@ -70,6 +70,20 @@ public enum CoursePath {
     public static func valid(_ value: String) -> Bool {
         !value.isEmpty && !value.contains("\\") && !value.contains("\0") && value.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
     }
+    public static func destination(_ path:String,in root:URL)throws->URL {
+        guard valid(path) else{throw ReaderError.invalidPath}
+        var target=root.standardizedFileURL.resolvingSymlinksInPath()
+        let parts=path.split(separator:"/")
+        for (index,part) in parts.enumerated() {
+            target.appendPathComponent(String(part))
+            do {
+                let attributes=try FileManager.default.attributesOfItem(atPath:target.path)
+                let type=attributes[.type] as? FileAttributeType
+                guard type != .typeSymbolicLink,index==parts.count-1 || type == .typeDirectory else{throw ReaderError.invalidPath}
+            }catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {}
+        }
+        return target
+    }
     public static func file(_ path: String, in root: URL) throws -> URL {
         guard valid(path) else { throw ReaderError.invalidPath }
         let canonical = root.standardizedFileURL.resolvingSymlinksInPath()

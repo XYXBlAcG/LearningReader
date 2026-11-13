@@ -19,7 +19,7 @@ public final class GitHubSyncClient: @unchecked Sendable {
         let (data, response) = try await send(path: path, method: "GET", token: token)
         guard let http = response as? HTTPURLResponse else { throw ReaderError.unavailable(0) }
         if http.statusCode == 404 { return nil }
-        try NetworkSession.validate(response)
+        try GitHubRequestError.validate(data:data,response:response)
         struct Envelope: Decodable { struct Object: Decodable { let sha: String }; let object: Object }
         return try JSONDecoder().decode(Envelope.self, from: data).object.sha
     }
@@ -27,10 +27,10 @@ public final class GitHubSyncClient: @unchecked Sendable {
     public func createBranch(repository: Repository, branch: String, from sha: String, token: String) async throws {
         let path = "/repos/" + repository.fullName + "/git/refs"
         let body: [String: Any] = ["ref": "refs/heads/" + branch, "sha": sha]
-        let (_, response) = try await send(path: path, method: "POST", token: token, body: body)
+        let (data, response) = try await send(path: path, method: "POST", token: token, body: body)
         guard let http = response as? HTTPURLResponse else { throw ReaderError.unavailable(0) }
         if http.statusCode == 422 { return }
-        try NetworkSession.validate(response)
+        try GitHubRequestError.validate(data:data,response:response)
     }
 
     public func read(repository: Repository, path: String, branch: String, token: String) async throws -> GitHubFile? {
@@ -39,7 +39,7 @@ public final class GitHubSyncClient: @unchecked Sendable {
         let (data, response) = try await send(path: url, method: "GET", token: token)
         guard let http = response as? HTTPURLResponse else { throw ReaderError.unavailable(0) }
         if http.statusCode == 404 { return nil }
-        try NetworkSession.validate(response)
+        try GitHubRequestError.validate(data:data,response:response)
         struct Envelope: Decodable { let content: String; let encoding: String; let sha: String }
         let file = try JSONDecoder().decode(Envelope.self, from: data)
         guard file.encoding == "base64", let content = Data(base64Encoded: file.content.replacingOccurrences(of: "\n", with: "")) else { throw ReaderError.invalidSnapshot }
@@ -51,7 +51,7 @@ public final class GitHubSyncClient: @unchecked Sendable {
         var body: [String: Any] = ["message": message, "content": data.base64EncodedString(), "branch": branch]
         if let sha { body["sha"] = sha }
         let (responseData, response) = try await send(path: "/repos/" + repository.fullName + "/contents/" + escaped, method: "PUT", token: token, body: body)
-        try NetworkSession.validate(response)
+        try GitHubRequestError.validate(data:responseData,response:response)
         struct Envelope: Decodable { struct Commit: Decodable { let sha: String }; let commit: Commit }
         return try JSONDecoder().decode(Envelope.self, from: responseData).commit.sha
     }

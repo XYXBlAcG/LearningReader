@@ -71,3 +71,20 @@ private final class CreationFixture:URLProtocol {
     }
     override func stopLoading(){}
 }
+
+extension CourseFileWriterTests {
+    func testNativeFolderMoveAndDeletePreserveOtherFiles()throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let data=Data("本地题目".utf8)
+        _=try CourseFileWriter.create(data:data,path:"练习/原题.md",root:root)
+        _=try CourseFileWriter.create(data:Data("其他题目".utf8),path:"练习/其他.md",root:root)
+        XCTAssertThrowsError(try CourseFileWriter.move(path:"练习/原题.md",to:"练习/其他.md",root:root))
+        try CourseFileWriter.move(path:"练习/原题.md",to:"练习/章节/新名.md",root:root)
+        XCTAssertEqual(try Data(contentsOf:root.appendingPathComponent("练习/章节/新名.md")),data)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:root.appendingPathComponent("练习/原题.md").path))
+        try CourseFileWriter.delete(path:"练习/章节/新名.md",root:root)
+        XCTAssertEqual(try String(contentsOf:root.appendingPathComponent("练习/其他.md"),encoding:.utf8),"其他题目")
+        XCTAssertThrowsError(try CourseFileWriter.delete(path:"../outside.md",root:root))
+    }
+}

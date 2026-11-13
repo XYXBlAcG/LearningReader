@@ -50,7 +50,11 @@ struct ConnectionView: View {
                 Section {
                     Link("注册 GitHub App", destination: URL(string: "https://github.com/settings/apps/new")!)
                     Link("管理 GitHub App 仓库授权", destination: URL(string: "https://github.com/settings/installations")!)
+                    #if os(iOS)
+                    Text("启用 Device Flow；只阅读课程时 Contents 设为 Read-only；需要手动提交课程文件或个人数据同步时改为 Read and write。授权需要访问的仓库；修改权限后需在安装设置中批准新增权限，再重新登录。填写 Client ID；无需 Client Secret 或私钥。").font(.caption).foregroundStyle(.secondary)
+                    #else
                     Text("启用 Device Flow；只阅读课程时 Contents 设为 Read-only；需要个人数据同步时改为 Read and write。授权需要学习的私有仓库。填写 Client ID；无需 Client Secret 或私钥。").font(.caption).foregroundStyle(.secondary)
+                    #endif
                     if let revision = model.snapshot?.revision { LabeledContent("离线版本", value: String(revision.prefix(10))) }
                 }
             }

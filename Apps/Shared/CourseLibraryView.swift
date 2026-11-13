@@ -7,6 +7,8 @@ struct CourseLibraryView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var adding = false
     #if os(iOS)
+    @State private var localFilesSource:CourseSource?
+    @State private var removingSource:CourseSource?
     @StateObject private var webWorkspace = WebWorkspaceModel()
     #endif
     var body: some View {
@@ -26,7 +28,12 @@ struct CourseLibraryView: View {
                         Spacer()
                         if model.library.selectedID == source.id { Image(systemName: "checkmark").foregroundStyle(.tint) }
                         Menu {
-                            Button("移除课程及离线副本", role: .destructive) { Task { await model.remove(source) } }.disabled(model.syncing)
+                            #if os(iOS)
+                            Button("本地文件与提交",systemImage:"folder.badge.gearshape"){localFilesSource=source}
+                            Button("移除课程及本机文件",role:.destructive){removingSource=source}.disabled(model.syncing)
+                            #else
+                            Button("移除课程及离线副本",role:.destructive){Task{await model.remove(source)}}.disabled(model.syncing)
+                            #endif
                         } label: { Image(systemName: "ellipsis") }
                     }.padding(.vertical, 4)
                 }
@@ -42,6 +49,10 @@ struct CourseLibraryView: View {
         }
         #if os(iOS)
         .modifier(WebWorkspaceHost(model: webWorkspace))
+        .sheet(item:$localFilesSource){source in CourseLocalFilesView(model:model,source:source)}
+        .confirmationDialog("移除课程及本机文件？",isPresented:Binding(get:{removingSource != nil},set:{if !$0{removingSource=nil}}),titleVisibility:.visible){
+            Button("移除",role:.destructive){if let source=removingSource{Task{await model.remove(source)}};removingSource=nil}
+        }message:{Text("该课程尚未提交的本地文件也会删除。请先保存需要保留的内容。GitHub 原文和导入的原始文件夹不受影响。") }
         #endif
         .frame(minWidth: 320, minHeight: 420)
     }

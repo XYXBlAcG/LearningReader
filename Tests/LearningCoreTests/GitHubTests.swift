@@ -37,6 +37,20 @@ final class GitHubTests: XCTestCase {
         } catch ReaderError.authorization { }
     }
 
+    func testWriteDiagnosticsRetainStatusAndPermissionWithoutToken()async throws {
+        let session=session();defer{session.invalidateAndCancel()}
+        FixtureProtocol.response={_ in (403,Data(#"{"message":"Resource not accessible by integration"}"#.utf8))}
+        do {
+            _=try await GitHubSyncClient(session:session).write(repository:Repository("course/private"),path:"exercise.md",branch:"main",message:"创建",data:Data("新题".utf8),sha:nil,token:"secret-fixture")
+            XCTFail("write should fail")
+        }catch let error as GitHubRequestError {
+            XCTAssertEqual(error.status,403)
+            XCTAssertTrue(error.localizedDescription.contains("Contents"))
+            XCTAssertTrue(error.localizedDescription.contains("Resource not accessible"))
+            XCTAssertFalse(error.localizedDescription.contains("secret-fixture"))
+        }
+    }
+
     private func session() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [FixtureProtocol.self]

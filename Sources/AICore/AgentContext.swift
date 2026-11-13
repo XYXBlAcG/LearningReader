@@ -40,7 +40,7 @@ public struct AgentExchange:Codable,Identifiable,Sendable {
             value["arguments"]=arguments.filter{!excluded.contains($0.key)}.mapValues{String($0.prefix(200))}
             var metadata:[String:Any]=[:]
             if let object=(try? JSONSerialization.jsonObject(with:Data(outcome.output.utf8))) as? [String:Any] {
-                for key in ["id","total","totalCharacters","path","revision","offset","nextOffset","nextPage","verification","scheduled","duplicate","artifactID","targetPath","courseID","published","contentRetained","retryTool","fingerprint"] {metadata[key]=object[key]}
+                for key in ["id","total","totalCharacters","path","revision","offset","nextOffset","nextPage","verification","scheduled","duplicate","artifactID","targetPath","courseID","published","savedLocally","uploadedToGitHub","contentRetained","retryTool","fingerprint"] {metadata[key]=object[key]}
             }
             value["metadata"]=metadata
             value["compacted"]=true
@@ -117,8 +117,8 @@ public struct AgentToolDefinition:Encodable,Sendable {
         .init("list_local_pdfs","列已导入 PDF",["offset","limit"]),
         .init("read_pdf","读取 PDF 文本页，无文本不代表已识图；课堂附件需 lessonID",["id","lessonID","page","pages"],required:["id"]),
         .init("stage_output","持久暂存 Markdown 全文并返回 artifactID；传 title/body，或仅传 fromCallID 从本次任务的旧工具参数恢复已生成内容，无需重新输出正文",["title","body","fromCallID"],scope:.context,effect:.write),
-        .init("publish_staged_exercise","按 artifactID 将暂存 Markdown 发布为课程练习新文件。targetPath 为课程根目录内的新目标路径，不是来源。失败保留暂存；同内容幂等，不覆盖不同内容",["artifactID","courseID","targetPath"],required:["artifactID","courseID","targetPath"],effect:.write),
-        .init("create_course_exercise","在指定课程练习分组新建 Markdown，先自动暂存全文。目标 targetPath 可以不存在；若失败，用返回的 artifactID 调用 publish_staged_exercise，不重新生成正文",["title","question","answer","courseID","targetPath"],required:["title","question","answer","courseID"],effect:.write),
+        .init("publish_staged_exercise","按 artifactID 将暂存 Markdown 保存为本地课程练习新文件；不访问 GitHub，不要求 GitHub 授权，用户之后自行手动提交。targetPath 为课程根目录内的新目标路径，不是来源。失败保留暂存；同内容幂等，不覆盖不同内容",["artifactID","courseID","targetPath"],required:["artifactID","courseID","targetPath"],effect:.write),
+        .init("create_course_exercise","在指定课程练习分组本地新建 Markdown，不访问 GitHub；先自动暂存全文。目标 targetPath 可以不存在；若失败，用返回的 artifactID 调用 publish_staged_exercise，不重新生成正文",["title","question","answer","courseID","targetPath"],required:["title","question","answer","courseID"],effect:.write),
         .init("list_exercises","列本地习题草稿",["offset","limit"]),
         .init("read_exercise","读取草稿",["id"],required:["id"]),
         .init("create_exercise","创建待核验的练习草稿，附 Markdown 答案，不写课程仓库、不自动复习",["title","question","answer","courseID","sourcePath"],required:["title","question","answer"],effect:.write),

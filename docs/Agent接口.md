@@ -118,13 +118,13 @@ HTTP 200 只表示接口响应成功，不代表 Agent 动作有效。连接诊�
 
 ## 课程文件与暂存产物
 
-课程文件创建入口：[课程发布](../Apps/iOS/Study/AgentCoursePublication.swift)、[ReaderModel](../Apps/Shared/ReaderModel.swift)；目录约束与新建写入：[CourseFileWriter](../Sources/LearningCore/CourseFileWriter.swift)。目标使用 `courseID` 与 `targetPath`，相对课程根目录，必须属于既有练习分组。GitHub 使用该课程绑定的仓库与分支；本地使用授权文件夹。不同内容的已有文件不覆盖，同内容重试返回已有结果。写入成功与目录刷新结果分别返回。
+课程文件入口：[本地工作区集成](../Apps/iOS/Study/ReaderCourseWorkspace.swift)、[持久化与课程合并](../Sources/LearningCore/CourseWorkspace.swift)、[路径约束](../Sources/LearningCore/CourseFileWriter.swift)。工具协议以 [AgentToolDefinition](../Sources/AICore/AgentContext.swift) 为准；`courseID` 与 `targetPath` 指定既有课程练习分组中的新路径。iOS 工具只保存本地文件，不调用 GitHub；成功以 `savedLocally` 表示，远端提交只由用户从[本地文件界面](../Apps/iOS/Study/CourseLocalFilesView.swift)发起。
 
-暂存入口：[AgentStagingStore](../Sources/AICore/AgentStagingStore.swift)。`stage_output` 接收 `title/body`，或用 `fromCallID` 直接恢复本任务旧调用中的正文／题目答案；返回 `artifactID`。`publish_staged_exercise` 只传 ID 和目标即可发布。`create_course_exercise` 自动先暂存，失败返回可重用 ID，不需要模型重新输出长正文。暂存内容通过“习题草稿 → 暂存产物”查看，或由既有个人资料工具使用 `type=staged_outputs` 分页读取。
+暂存入口：[AgentStagingStore](../Sources/AICore/AgentStagingStore.swift)。`stage_output` 支持直接暂存或从本任务旧调用恢复正文；课程创建失败保留 `artifactID`，可用 `publish_staged_exercise` 重试本地保存，无需模型重写。暂存内容可从“本地文件与提交”保存到课程，或通过个人资料工具的 `staged_outputs` 类型读取。
 
 批准窗口复用 Markdown 与公式阅读组件，正文在屏幕安全区域内滚动，决定按钮保持可见；取消等待会关闭对应窗口。Agent 禁止下滑手势关闭，使用顶部“完成”退出；输入栏的键盘按钮收起键盘，发送时自动结束输入。
 
-回归入口：[课程文件测试](../Tests/LearningCoreTests/CourseFileWriterTests.swift)、[暂存测试](../Tests/AICoreTests/AgentStagingTests.swift)、[发布集成测试](../Apps/iOS/Tests/AgentPublicationTests.swift)、[批准生命周期测试](../Apps/iOS/Tests/ApprovalDecisionTests.swift)。长篇五题预览、窄屏／横屏／大字号按钮可达性与键盘操作由用户本人手动验收。
+回归入口：[课程文件测试](../Tests/LearningCoreTests/CourseFileWriterTests.swift)、[暂存测试](../Tests/AICoreTests/AgentStagingTests.swift)、[暂存保存集成测试](../Apps/iOS/Tests/AgentPublicationTests.swift)、[离线工作区集成测试](../Apps/iOS/Tests/CourseWorkspaceIntegrationTests.swift)、[批准生命周期测试](../Apps/iOS/Tests/ApprovalDecisionTests.swift)。长篇五题预览、窄屏／横屏／大字号按钮可达性与键盘操作由用户本人手动验收。
 
 ## 对话管理
 

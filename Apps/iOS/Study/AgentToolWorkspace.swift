@@ -119,9 +119,9 @@ struct AgentExerciseDraft:Codable,Identifiable {
             let target=try await model.agentCourseTarget(courseID:courseID,path:path)
             let approved=await ApprovalCenter.shared.request(.init(kind:.create,title:"创建课程习题",detail:target.description+"\n\n"+output.body,count:1))
             guard !Task.isCancelled else{return .error(try json(["message":"任务已取消，内容已暂存","artifactID":output.id.uuidString]))}
-            guard approved else{return .denied(try json(["message":"用户拒绝发布，内容已暂存","artifactID":output.id.uuidString]))}
-            let result=try await model.publishAgentCourseFile(target,markdown:output.body)
-            return .ok(try json(["id":output.id.uuidString,"artifactID":output.id.uuidString,"title":output.title,"courseID":courseID,"targetPath":result.path,"published":true,"fingerprint":output.fingerprint,"duplicate":result.duplicate,"revision":result.revision ?? "","refreshIssue":result.refreshIssue ?? "","summary":result.refreshIssue==nil ? "已创建："+result.path:"已创建；目录刷新未完成，请同步课程"]))
+            guard approved else{return .denied(try json(["message":"用户拒绝本地保存，内容已暂存","artifactID":output.id.uuidString]))}
+            let result=try await model.saveAgentCourseFile(target,markdown:output.body)
+            return .ok(try json(["id":output.id.uuidString,"artifactID":output.id.uuidString,"title":output.title,"courseID":courseID,"targetPath":result.path,"published":false,"savedLocally":true,"uploadedToGitHub":false,"fingerprint":output.fingerprint,"duplicate":result.duplicate,"revision":result.revision ?? "","refreshIssue":result.refreshIssue ?? "","summary":result.refreshIssue==nil ? "已保存到本地课程："+result.path:"本地内容已保存；目录刷新未完成，请重新打开课程"]))
         }catch{
             do{return .error(try json(["message":error.localizedDescription,"artifactID":output.id.uuidString,"id":output.id.uuidString,"contentRetained":true,"retryTool":"publish_staged_exercise"]))}
             catch{return .error(error.localizedDescription)}

@@ -14,6 +14,7 @@ struct CourseCatalogView: View {
     let onCourses: () -> Void
     var onStudies: (() -> Void)?
     var onAgent: (() -> Void)?
+    var onLocalFiles:(()->Void)?
     let onOpen: (ReaderDocumentTarget) -> Void
     var showsNotes = false
     var selectedNoteID: UUID?
@@ -150,6 +151,7 @@ struct CourseCatalogView: View {
             if let onAgent {
                 Button("知序 Agent", systemImage: "sparkles", action: onAgent)
             }
+            if let onLocalFiles{Button("本地文件与提交",systemImage:"folder.badge.gearshape",action:onLocalFiles)}
             Button("课程仓库", systemImage: "books.vertical", action: onCourses)
             if let onStudies {
                 Button("本地讲解", systemImage: "tray.full", action: onStudies)
@@ -196,6 +198,7 @@ struct CourseCatalogEmptyView: View {
     let onCourses: () -> Void
     let onStudies: () -> Void
     var onAgent: (() -> Void)?
+    var onLocalFiles:(()->Void)?
     var showsNotes = false
     var selectedNoteID: UUID?
     var onCreateNote: () -> Void = {}
