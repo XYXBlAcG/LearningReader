@@ -61,6 +61,7 @@ struct LearningView: View {
     @State private var annotationLibrary=false
     @State private var markChoices:[String]=[]
     @State private var chooseMark=false
+    @State private var toolbox=false
     @State private var glossaryPresentation:GlossaryPresentation?
     @State private var glossaryCatalog:CourseGlossaryCatalog?
     @State private var history = false
@@ -208,7 +209,7 @@ struct LearningView: View {
     }
     @ViewBuilder private var courseSidebar:some View {
         if let snapshot=model.snapshot {
-            CourseCatalogView(snapshot:snapshot,courseID:model.selected?.id ?? "",reader:reader,visibility:catalogVisibility,html:webWorkspace,pdf:pdfLibrary,notes:handwrittenNotes,onOpenPDF:openPDF,onCourses:{courses=true},onStudies:{localStudies=true},onAgent:{openAgent()},onGlossary:glossaryCatalog == nil ? nil : {openGlossary()},onLocalFiles:{localCourseFiles=true},onOpen:open,showsNotes:sizeClass == .regular,selectedNoteID:selectedNoteID,onCreateNote:createNote,onOpenNote:openNote,onDeleteNote:deleteNote).id(snapshot.id)
+            CourseCatalogView(snapshot:snapshot,courseID:model.selected?.id ?? "",reader:reader,visibility:catalogVisibility,html:webWorkspace,pdf:pdfLibrary,notes:handwrittenNotes,onOpenPDF:openPDF,onCourses:{courses=true},onStudies:{localStudies=true},onAgent:{openAgent()},onGlossary:glossaryCatalog == nil ? nil : {openGlossary()},onLocalFiles:{localCourseFiles=true},onToolbox:{toolbox=true},onOpen:open,showsNotes:sizeClass == .regular,selectedNoteID:selectedNoteID,onCreateNote:createNote,onOpenNote:openNote,onDeleteNote:deleteNote).id(snapshot.id)
         } else {
             CourseCatalogEmptyView(html:webWorkspace,pdf:pdfLibrary,notes:handwrittenNotes,onOpenPDF:openPDF,onCourses:{courses=true},onStudies:{localStudies=true},onAgent:{openAgent()},showsNotes:sizeClass == .regular,selectedNoteID:selectedNoteID,onCreateNote:createNote,onOpenNote:openNote,onDeleteNote:deleteNote)
         }
@@ -274,6 +275,7 @@ struct LearningView: View {
     private var personalPresentations:some View {
         studyPresentations
             .sheet(isPresented: $courses) { CourseLibraryView(model: model) }
+            .sheet(isPresented:$toolbox){if let snapshot=model.snapshot,let source=model.selected{ToolboxView(snapshot:snapshot,courseID:source.id,onOpen:open)}}
             .sheet(isPresented:$localCourseFiles){if let source=model.selected{CourseLocalFilesView(model:model,source:source)}}
             .sheet(item:$personalAnnotation){AnnotationEditor(item:$0)}
             .sheet(isPresented:$annotationLibrary){AnnotationLibraryView()}

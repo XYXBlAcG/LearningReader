@@ -55,6 +55,14 @@
       "items": {
         "type": "string"
       }
+    },
+    "toolboxRegistry": {
+      "type": "string",
+      "description": "工具注册表相对课程根目录的路径"
+    },
+    "toolboxBindings": {
+      "type": "string",
+      "description": "题目工具绑定 JSON 所在目录"
     }
   },
   "$defs": {

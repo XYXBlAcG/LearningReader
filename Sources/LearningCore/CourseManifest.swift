@@ -36,8 +36,10 @@ public struct CourseManifest: Codable, Sendable {
     public let redirects: String?
     public let workflow: CourseWorkflow?
     public let documents: [String]?
-    public static let propertyNames: Set<String> = ["schemaVersion", "title", "entry", "sections", "assets", "exclude", "redirects", "workflow", "documents"]
-    public init(schemaVersion: Int, title: String, entry: String, sections: [CourseSection], assets: [String], exclude: [String]? = nil, redirects: String? = nil, workflow: CourseWorkflow? = nil, documents: [String]? = nil) {
+    public let toolboxRegistry: String?
+    public let toolboxBindings: String?
+    public static let propertyNames: Set<String> = ["schemaVersion", "title", "entry", "sections", "assets", "exclude", "redirects", "workflow", "documents", "toolboxRegistry", "toolboxBindings"]
+    public init(schemaVersion: Int, title: String, entry: String, sections: [CourseSection], assets: [String], exclude: [String]? = nil, redirects: String? = nil, workflow: CourseWorkflow? = nil, documents: [String]? = nil, toolboxRegistry: String? = nil, toolboxBindings: String? = nil) {
         self.schemaVersion = schemaVersion
         self.title = title
         self.entry = entry
@@ -47,5 +49,7 @@ public struct CourseManifest: Codable, Sendable {
         self.redirects = redirects
         self.workflow = workflow
         self.documents = documents
+        self.toolboxRegistry = toolboxRegistry
+        self.toolboxBindings = toolboxBindings
     }
 }
