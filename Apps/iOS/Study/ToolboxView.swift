@@ -1,7 +1,7 @@
 import SwiftUI
 import LearningCore
 
-struct ToolboxView:View {
+@MainActor struct ToolboxView:View {
     let snapshot:CourseSnapshot
     let courseID:String
     let onOpen:(ReaderDocumentTarget)->Void
@@ -18,6 +18,12 @@ struct ToolboxView:View {
     @State private var favorites:Set<String>=[]
     @State private var recent=""
     @State private var selection:[String]=[]
+    init(snapshot:CourseSnapshot,courseID:String,onOpen:@escaping(ReaderDocumentTarget)->Void,filterIDs:Set<String>?=nil){
+        self.snapshot=snapshot;self.courseID=courseID;self.onOpen=onOpen;self.filterIDs=filterIDs
+        _catalog=State(initialValue:ToolboxCatalogCache.shared.value(for:snapshot))
+        _favorites=State(initialValue:Set(UserDefaults.standard.stringArray(forKey:"toolbox:"+courseID+":favorites") ?? []))
+        _recent=State(initialValue:UserDefaults.standard.string(forKey:"toolbox:"+courseID+":recent") ?? "")
+    }
     private var storageKey:String{"toolbox:"+courseID}
     private var visible:[ToolboxCard] {
         (catalog?.cards ?? []).filter{card in
@@ -45,7 +51,7 @@ struct ToolboxView:View {
                                 Button{selection.append(card.id)}label:{
                                     VStack(alignment:.leading,spacing:12){
                                         HStack{Text(card.subject).foregroundStyle(card.subject=="微积分" ? Color.blue:Color.teal);Spacer();if favorites.contains(card.id){Image(systemName:"star.fill").foregroundStyle(.orange)}}.font(.caption)
-                                        Text(card.name).font(.title3.weight(.semibold)).foregroundStyle(.primary)
+                                        FormulaSummary(source:card.name).font(.title3.weight(.semibold)).foregroundStyle(.primary)
                                         Text(card.id+" · "+(card.status=="preset" ? "未学预置":card.tier=="A" ? "必背核心":"扩展")).font(.caption).foregroundStyle(.secondary)
                                         FormulaSummary(source:card.summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(4)
                                     }.frame(maxWidth:.infinity,minHeight:145,alignment:.topLeading).padding(18).background(.background,in:RoundedRectangle(cornerRadius:20))
@@ -54,8 +60,11 @@ struct ToolboxView:View {
                         }
                         if visible.isEmpty{ContentUnavailableView("没有匹配的工具卡",systemImage:"rectangle.stack",description:Text("检查搜索或筛选条件；没有工具库的课程可继续正常阅读。"))}
                     }.padding()
-                }else if let issue{ContentUnavailableView("工具库无法读取",systemImage:"exclamationmark.triangle",description:Text(issue))}else{ProgressView("正在读取工具卡…").padding()}
+                }else if let issue{ContentUnavailableView("工具库无法读取",systemImage:"exclamationmark.triangle",description:Text(issue))}else{VStack(spacing:16){HStack{Label("筛选",systemImage:"line.3.horizontal.decrease");Spacer();Text("正在读取")}.foregroundStyle(.secondary).frame(height:36);LazyVGrid(columns:[GridItem(.adaptive(minimum:290),spacing:16)],spacing:16){ForEach(0..<6,id:\.self){_ in RoundedRectangle(cornerRadius:20).fill(.quaternary).frame(height:181)}}}.padding()}
             }.background(Color(uiColor:.systemGroupedBackground))
+            .overlay{if catalog==nil && issue==nil{ProgressView("正在读取工具卡…").padding(24).background(.regularMaterial,in:RoundedRectangle(cornerRadius:18))}}
+            .transaction{$0.animation=nil}
+            .presentationBackground(Color(uiColor:.systemGroupedBackground))
             .navigationTitle("解题工具箱")
             .searchable(text:$query,prompt:"搜索名称、工具 ID 或内容")
             .navigationDestination(for:String.self){id in
@@ -70,7 +79,7 @@ struct ToolboxView:View {
             .task(id:snapshot.id){
                 favorites=Set(UserDefaults.standard.stringArray(forKey:storageKey+":favorites") ?? [])
                 recent=UserDefaults.standard.string(forKey:storageKey+":recent") ?? ""
-                do{let loaded=try await BackgroundWork.run{try CourseToolbox.load(snapshot.course)};try Task.checkCancellation();catalog=loaded}catch is CancellationError{}catch{issue=error.localizedDescription}
+                do{let loaded=try await ToolboxCatalogCache.shared.catalog(snapshot);try Task.checkCancellation();catalog=loaded}catch is CancellationError{}catch{issue=error.localizedDescription}
             }
             .onChange(of:selection){_,value in if let id=value.last{recent=id;UserDefaults.standard.set(id,forKey:storageKey+":recent")}}
         }
@@ -101,11 +110,14 @@ struct ToolboxDetail:View {
                 if let linked=catalog.cards.first(where:{$0.card==pieces[0] && $0.anchor==anchor}){onCard(linked.id)}
                 else if let kind=catalog.documentKinds[pieces[0]]{onOpen(.init(kind:kind,path:pieces[0],anchor:anchor))}else{issue="链接目标未纳入当前课程"}
             },linkBase:card.card,scrollHeading:heading)
-            if card.status=="ready"{Button("回忆训练",systemImage:"rectangle.on.rectangle"){training=true}.buttonStyle(.borderedProminent).padding(.horizontal)}
-            Button("关联练习（\(catalog.bindings.filter{$0.tools.contains(card.id)}.count)）",systemImage:"list.bullet.rectangle"){exercises=true}.buttonStyle(.bordered).padding(.horizontal)
+            HStack {
+                if card.status=="ready"{Button("回忆训练",systemImage:"rectangle.on.rectangle"){training=true}.buttonStyle(.borderedProminent)}
+                Spacer(minLength:16)
+                Button("关联练习（\(catalog.bindings.filter{$0.tools.contains(card.id)}.count)）",systemImage:"list.bullet.rectangle"){exercises=true}.buttonStyle(.bordered)
+            }.controlSize(.regular).padding(.horizontal).padding(.vertical,10)
             if let issue{Text(issue).foregroundStyle(.red).font(.caption).padding()}
         }
-        .navigationTitle(card.name).navigationBarTitleDisplayMode(.inline)
+        .modifier(FormulaNavigationTitle(source:card.name))
         .toolbar{ToolbarItem(placement:.primaryAction){Menu("关联与导航",systemImage:"ellipsis.circle"){
             Menu("本卡目录"){
                 ForEach(card.body.components(separatedBy:"\n").filter{$0.hasPrefix("### ") || $0.hasPrefix("**")}.compactMap{line->String? in
@@ -118,7 +130,7 @@ struct ToolboxDetail:View {
                 if index>0{Button("上一张"){onCard(catalog.cards[index-1].id)}}
                 if index+1<catalog.cards.count{Button("下一张"){onCard(catalog.cards[index+1].id)}}
             }
-            ForEach(catalog.cards.filter{$0.id != card.id && card.body.range(of:"(?<![A-Z0-9-])"+NSRegularExpression.escapedPattern(for:$0.id)+"(?![A-Z0-9-])",options:.regularExpression) != nil}){related in Button(related.id+" "+related.name){onCard(related.id)}}
+            ForEach(catalog.cards.filter{$0.id != card.id && card.body.range(of:"(?<![A-Z0-9-])"+NSRegularExpression.escapedPattern(for:$0.id)+"(?![A-Z0-9-])",options:.regularExpression) != nil}){related in Button{onCard(related.id)}label:{FormulaSummary(source:related.id+" "+related.name)}}
             ForEach(Array(catalog.bindings.filter{$0.tools.contains(card.id)}.enumerated()),id:\.offset){_,row in Button((row.primary==card.id ? "主工具 · ":"次工具 · ")+row.title){onOpen(.init(kind:.exercise,path:row.file,anchor:row.link))}}
         }}}
         .sheet(isPresented:$training){ToolboxTrainingView(card:card,courseID:courseID)}

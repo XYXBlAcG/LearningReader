@@ -65,3 +65,15 @@ extension AgentContextTests {
         XCTAssertFalse(AgentRetryPolicy.permits(AIError.service(429),attempt:0))
     }
 }
+extension AgentContextTests {
+    func testConversationHistoryRespectsMessageAndByteLimits()throws {
+        var context=AgentContext(command:"本轮目标")
+        for i in 0..<24{context.append(tool:"list_notes",arguments:[:],outcome:.ok("结果 \(i)"))}
+        let history=(0..<12).map{AIMessage(role:.user,text:"历史 \($0) "+String(repeating:"上下文",count:1000))}
+        let messages=try context.messages(system:"规则",maximumBytes:20_000,history:history)
+        XCTAssertLessThanOrEqual(messages.count,AIInputBudget.maximumMessages)
+        XCTAssertLessThanOrEqual(messages.reduce(0){$0+$1.text.utf8.count}+"规则".utf8.count,20_000)
+        XCTAssertTrue(messages.contains{$0.text.contains("本轮目标")})
+        XCTAssertFalse(try AgentContext(command:"另一个会话").messages(system:"规则",maximumBytes:20_000).contains{$0.text.contains("历史")})
+    }
+}

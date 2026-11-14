@@ -147,10 +147,10 @@ async function renderMarkdown(md, anchor = "", snapshot = null) {
   if(window.READER_NATIVE_PANELS)for(const item of studyQuestions){
     const target=document.getElementById(item.anchor)?.parentElement;
     if(!target)continue;
-    const button=document.createElement('button');button.type='button';button.className='study-open text-btn';button.textContent='对照';
+    const button=document.createElement('button');button.type='button';button.className='study-open text-btn';ReaderIOSPresentation.actionIcon(button,'compare');
     button.onclick=()=>openReferenceStudy(button,item.id);
     const actions=document.createElement('span');actions.className='question-actions';actions.dataset.copyIgnore='true';
-    const copy=target.querySelector(':scope > .question-copy');actions.append(button);const tools=document.createElement('button');tools.type='button';tools.className='text-btn question-tools';tools.textContent='工具';tools.setAttribute('aria-label','查看关联工具');tools.onclick=()=>{const request=ReaderIOSPresentation.toolRequest(item.number);if(request)window.webkit.messageHandlers.mathReader.postMessage(request);};actions.append(tools);if(copy){copy.textContent='复制';actions.append(copy);}
+    const copy=target.querySelector(':scope > .question-copy');actions.append(button);const tools=document.createElement('button');tools.type='button';tools.className='text-btn question-tools';ReaderIOSPresentation.actionIcon(tools,'tools');tools.hidden=!ReaderIOSPresentation.toolsVisible();tools.setAttribute('aria-label','查看关联工具');tools.onclick=()=>{const request=ReaderIOSPresentation.toolRequest(item.number);if(request)window.webkit.messageHandlers.mathReader.postMessage(request);};actions.append(tools);if(copy){ReaderIOSPresentation.actionIcon(copy,'copy');actions.append(copy);}
     target.prepend(actions);
   }
   ReaderCodeBlocks.enhance($("article"));

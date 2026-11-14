@@ -32,9 +32,11 @@ final class ReaderController: ObservableObject {
         let scale=defaults.object(forKey:"readerFontScale") as? Double ?? 1
         let lineHeight=defaults.object(forKey:"readerLineHeight") as? Double ?? 1.8
         let width=defaults.object(forKey:"readerWidth") as? Double ?? 46
+        let showTools=defaults.bool(forKey:"showQuestionTools") ? "true":"false"
         let fontSize=17*scale
         let script="""
         (() => {
+          window.READER_SHOW_QUESTION_TOOLS=\(showTools);document.querySelectorAll('.question-tools').forEach(button=>button.hidden=!window.READER_SHOW_QUESTION_TOOLS);
           let style = document.getElementById('reader-appearance');
           if (!style) { style = document.createElement('style'); style.id = 'reader-appearance'; document.head.appendChild(style); }
           style.textContent = ':root{--fs:\(fontSize)px!important}.prose{max-width:\(width)rem!important;line-height:\(lineHeight)!important}';
@@ -96,6 +98,7 @@ struct ReaderSurface: PlatformReaderView {
         }
         var identity = "window.READER_SOURCE_ID=" + String(decoding: try! JSONEncoder().encode(sourceID), as: UTF8.self) + ";window.READER_LEGACY=" + (legacy ? "true" : "false") + ";"
         #if os(iOS)
+        identity += "window.READER_SHOW_QUESTION_TOOLS="+(UserDefaults.standard.bool(forKey:"showQuestionTools") ? "true":"false")+";"
         identity += "window.READER_GLOSSARY_MODE=" + String(decoding: try! JSONEncoder().encode(controller.glossaryMode), as: UTF8.self) + ";"
         #endif
         let seed = "window.READER_LEGACY_STATE=" + String(decoding: try! JSONEncoder().encode(legacy ? legacyState : [:]), as: UTF8.self) + ";"

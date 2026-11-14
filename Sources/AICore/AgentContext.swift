@@ -66,8 +66,9 @@ public struct AgentContext:Codable,Sendable {
         let start=max(0,min(offset,exchange.outcome.output.count)),size=max(1,min(limit,8000))
         return try Self.json(["id":id,"offset":start,"totalCharacters":exchange.outcome.output.count,"nextOffset":start+size<exchange.outcome.output.count ? start+size:NSNull(),"content":String(exchange.outcome.output.dropFirst(start).prefix(size))])
     }
-    public func messages(system:String,maximumBytes:Int)throws->[AIMessage] {
-        var recentCount=min((AIInputBudget.maximumMessages-1)/2,exchanges.count)
+    public func messages(system:String,maximumBytes:Int,history:[AIMessage]=[])throws->[AIMessage] {
+        var history=Array(history.suffix(AIInputBudget.maximumMessages-1))
+        var recentCount=min(max(0,(AIInputBudget.maximumMessages-1-history.count)/2),exchanges.count)
         let staged=Set(exchanges.compactMap{exchange->String? in
             guard ["stage_output","create_course_exercise","publish_staged_exercise","create_exercise","create_flashcard"].contains(exchange.tool),
                   let object=(try? JSONSerialization.jsonObject(with:Data(exchange.outcome.output.utf8))) as? [String:Any],
@@ -76,7 +77,7 @@ public struct AgentContext:Codable,Sendable {
         })
         while true {
             let checkpoint=try Self.json(["completed":exchanges.enumerated().filter{$0.offset<exchanges.count-recentCount || staged.contains($0.element.id)}.map{$0.element.payload(compacted:true)},"instruction":"这些是已经执行的工具，不要重复写入；compacted 不是原文，可用 read_tool_result 按 callID 重读。"])
-            var messages:[AIMessage]=[.init(role:.user,text:command+"\n\n任务检查点：\n"+checkpoint)]
+            var messages:[AIMessage]=history+[.init(role:.user,text:command+"\n\n任务检查点：\n"+checkpoint)]
             for exchange in exchanges.suffix(recentCount) where !staged.contains(exchange.id) {
                 let call=try Self.json(["calls":[["tool":exchange.tool,"arguments":exchange.arguments]]])
                 messages.append(.init(role:.assistant,text:call))
@@ -84,6 +85,7 @@ public struct AgentContext:Codable,Sendable {
             }
             let bytes=system.utf8.count+messages.reduce(0){$0+$1.text.utf8.count}
             if bytes<=maximumBytes {try AIInputBudget.validate(messages);return messages}
+            if !history.isEmpty{history.removeFirst();continue}
             guard recentCount>0 else{throw AIError.generation("Agent 上下文超过当前输入预算（\(maximumBytes) 字节）；用户目标与检查点未截断，请缩小任务范围。") }
             recentCount-=1
         }
@@ -130,6 +132,7 @@ public struct AgentToolDefinition:Encodable,Sendable {
         .init("update_note","修改指定笔记",["id","title","body"],required:["id"],scope:.notes,effect:.write),
         .init("append_note","追加笔记内容",["id","text"],required:["id","text"],scope:.notes,effect:.write),
         .init("delete_note","删除指定笔记，需要明确用户授权",["id"],required:["id"],scope:.notes,effect:.write),
+        .init("read_conversation_turn","分页读取本会话之前一轮的用户请求、结果和工具记录，使用 previousTaskID；不能读取其他会话",["taskID","offset","limit"],required:["taskID"],scope:.context),
         .init("read_tool_result","重读本次任务的完整工具结果，不调用外部资源",["id","offset","limit"],required:["id"],scope:.context)
     ]
     public static func validate(name:String,arguments:[String:String])throws {

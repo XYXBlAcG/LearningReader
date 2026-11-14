@@ -19,7 +19,7 @@ struct AgentToolInvocation {
     private let taskID:UUID
     private let handlers:[String:Handler]
     var toolCount:Int {handlers.count}
-    init(taskID:UUID,notes:AgentNoteStore,state:AgentRunState,workspace:AgentToolWorkspace,context:@escaping @MainActor ()->AgentContext,setPhase:@escaping @MainActor (AgentPhase)->Void) {
+    init(taskID:UUID,notes:AgentNoteStore,state:AgentRunState,workspace:AgentToolWorkspace,context:@escaping @MainActor ()->AgentContext,setPhase:@escaping @MainActor (AgentPhase)->Void,readConversationTurn:@escaping @MainActor (UUID)throws->String={_ in throw AIError.generation("该任务没有此前会话记录")}) {
         self.taskID=taskID
         var handlers:[String:Handler]=[:]
         for definition in AgentToolDefinition.all {
@@ -30,6 +30,14 @@ struct AgentToolInvocation {
                     handlers[name]={inv in
                         do{return .ok(try context().readResult(id:inv.arguments["id"] ?? "",offset:Int(inv.arguments["offset"] ?? "0") ?? 0,limit:Int(inv.arguments["limit"] ?? "4000") ?? 4000))}
                         catch{return .error(error.localizedDescription)}
+                    }
+                }else if name=="read_conversation_turn" {
+                    handlers[name]={inv in
+                        do {
+                            guard let id=UUID(uuidString:inv.arguments["taskID"] ?? "") else{throw AIError.generation("任务 ID 无效")}
+                            let text=try readConversationTurn(id),offset=min(text.count,max(0,Int(inv.arguments["offset"] ?? "0") ?? 0)),limit=min(8000,max(1,Int(inv.arguments["limit"] ?? "4000") ?? 4000))
+                            return Self.json(["taskID":id.uuidString,"offset":offset,"totalCharacters":text.count,"nextOffset":offset+limit<text.count ? offset+limit:NSNull(),"content":String(text.dropFirst(offset).prefix(limit))])
+                        }catch{return .error(error.localizedDescription)}
                     }
                 }else if name=="stage_output" {
                     handlers[name]={inv in

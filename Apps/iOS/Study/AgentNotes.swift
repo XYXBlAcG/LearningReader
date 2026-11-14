@@ -246,25 +246,29 @@ struct AgentNoteEditor: View {
     private func save() { saveNow() }
 }
 
-struct AgentWorkspaceView: View {
+struct AgentConversationPanel: View {
     @ObservedObject var notes: AgentNoteStore
     var onClose: (() -> Void)? = nil
     @EnvironmentObject private var ai: AIWorkspace
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
-    @StateObject private var runner = AgentRunner()
+    @ObservedObject var runner:AgentRunner
+    @ObservedObject var sessions:AgentConversationStore
+    let conversationID:UUID
+    @State private var conversations=false
     @State private var exercises=false
     @State private var history=false
     @State private var clearConversation=false
     @FocusState private var composerFocused:Bool
-    @State private var command: String
+    @Binding private var command: String
     @State private var path: [UUID] = []
     @AppStorage("agentApprovalMode") private var approvalMode = ApprovalMode.ask.rawValue
 
-    init(notes: AgentNoteStore, initialCommand: String = "", initialNoteID: UUID? = nil, onClose: (() -> Void)? = nil) {
+    init(notes: AgentNoteStore, initialNoteID: UUID? = nil, onClose: (() -> Void)? = nil,runner:AgentRunner,sessions:AgentConversationStore,conversationID:UUID) {
+        self.runner=runner;self.sessions=sessions;self.conversationID=conversationID
         self.notes = notes
         self.onClose = onClose
-        _command = State(initialValue: initialCommand)
+        _command = Binding(get:{sessions.conversations.first{$0.id==conversationID}?.draft ?? ""},set:{sessions.updateDraft(conversationID,$0)})
         _path = State(initialValue: initialNoteID.map { [$0] } ?? [])
     }
 
@@ -272,10 +276,15 @@ struct AgentWorkspaceView: View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
                 header
+                if sessions.blocked {Button("另一个会话正在运行 · 返回该会话"){if let id=sessions.runningID{sessions.select(id)}}.font(.caption).padding()}
+                if let issue=sessions.issue{Text(issue).foregroundStyle(.red).padding()}
                 if let issue=notes.issue {Text(issue).foregroundStyle(.red).padding()}
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 18) {
+                            ForEach(runner.previousTurns,id:\.id){turn in
+                                VStack(alignment:.leading,spacing:10){Text("你").font(.caption).foregroundStyle(.secondary);Text(turn.command).textSelection(.enabled);if let result=turn.result{MarkdownContentView(markdown:result).frame(height:260)}}
+                            }
                             if runner.command.isEmpty && runner.steps.isEmpty && runner.result == nil {
                                 emptyState
                             } else {
@@ -314,7 +323,7 @@ struct AgentWorkspaceView: View {
                 composer
             }
             .background(Color(uiColor:.systemBackground))
-            .navigationTitle("知序 Agent")
+            .navigationTitle(sessions.selected?.title ?? "知序 Agent")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Color(uiColor:.systemBackground), for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
@@ -322,17 +331,20 @@ struct AgentWorkspaceView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("完成") { close() } }
                 ToolbarItemGroup(placement:.primaryAction) {
                     Menu {
-                        Button("对话历史",systemImage:"clock.arrow.circlepath"){history=true}
-                        Button("归档当前对话",systemImage:"archivebox"){runner.archiveConversation()}.disabled(runner.command.isEmpty)
+                        Button("新建会话",systemImage:"square.and.pencil"){sessions.create()}
+                        Button("管理会话",systemImage:"bubble.left.and.bubble.right"){conversations=true}
+                        Button("任务历史",systemImage:"clock.arrow.circlepath"){history=true}
+                        Button("归档当前对话",systemImage:"archivebox"){sessions.archive(conversationID,true)}.disabled(runner.running)
                         Button("清空当前对话",systemImage:"trash",role:.destructive){clearConversation=true}.disabled(runner.command.isEmpty)
                     }label:{Image(systemName:"clock.arrow.circlepath")}.accessibilityLabel("对话管理")
                     Button("习题草稿",systemImage:"doc.text"){exercises=true}
                 }
             }
             .confirmationDialog("清空当前 Agent 对话？",isPresented:$clearConversation,titleVisibility:.visible){
-                Button("清空对话",role:.destructive){runner.clearConversation()}
+                Button("清空对话",role:.destructive){sessions.delete(conversationID)}
             }message:{Text("会停止当前任务并删除对话与断点，保留已创建的课程文件、笔记和暂存产物。")}
             .sheet(isPresented:$exercises){AgentExercisesView()}
+            .sheet(isPresented:$conversations){AgentConversationsView(store:sessions)}
             .sheet(isPresented:$history){AgentHistoryView(store:.shared,onRemoveFromRecent:runner.dismissConversation)}
             .navigationDestination(for: UUID.self) { id in
                 AgentNoteEditor(noteID: id, store: notes, onDelete: { path.removeAll() })
@@ -341,7 +353,7 @@ struct AgentWorkspaceView: View {
         }
         .interactiveDismissDisabled(true)
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { AgentBackgroundTasks.shared.continueRun(runner) }
+            if phase == .background,let id=sessions.runningID { AgentBackgroundTasks.shared.continueRun(sessions.runner(id)) }
         }
     }
 
@@ -434,7 +446,7 @@ struct AgentWorkspaceView: View {
                     ShareLink(item:String(decoding:(try? JSONEncoder().encode(runner.diagnostics)) ?? Data(),as:UTF8.self)){Label("导出连接诊断",systemImage:"square.and.arrow.up")}.font(.caption)
                 }
                 if runner.canResume {
-                    Button("从断点继续") { runner.run(command: runner.command, notes: notes, ai: ai, resume:true) }
+                    Button("从断点继续") { if !sessions.blocked{runner.run(command: runner.command, notes: notes, ai: ai, resume:true)} }.disabled(sessions.blocked)
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                 }
@@ -533,7 +545,7 @@ struct AgentWorkspaceView: View {
                             .foregroundStyle(AppTheme.accent)
                             .frame(width: 44, height: 44)
                     }
-                    .disabled(command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(sessions.blocked || command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityLabel("开始")
                 }
             }
@@ -545,7 +557,8 @@ struct AgentWorkspaceView: View {
 
     private func startAgent() {
         let value = command.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return }
+        guard !value.isEmpty,!sessions.blocked else { return }
+        if sessions.selected?.title=="新会话"{sessions.rename(conversationID,String(value.prefix(60)))}
         composerFocused=false
         runner.run(command: value, notes: notes, ai: ai)
         command = ""

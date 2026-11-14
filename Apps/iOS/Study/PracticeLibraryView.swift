@@ -1,8 +1,12 @@
 import SwiftUI
 import PracticeCore
+import LearningCore
+import AICore
 import UniformTypeIdentifiers
 
 struct PracticeLibraryView:View {
+    let model:ReaderModel?
+    @State private var sourceLabels:[String:String]=[:]
     var courseTitles: [String: String] = [:]
     @EnvironmentObject private var practice:PracticeWorkspace
     @EnvironmentObject private var library:StudyWorkspace
@@ -12,7 +16,7 @@ struct PracticeLibraryView:View {
     @State private var search = ""
     @State private var course = ""
     @State private var kind = ""
-    init(courseTitles:[String:String]=[:],initialFilter:Int=0){self.courseTitles=courseTitles;_filter=State(initialValue:initialFilter)}
+    init(courseTitles:[String:String]=[:],initialFilter:Int=0,model:ReaderModel?=nil){self.model=model;self.courseTitles=courseTitles;_filter=State(initialValue:initialFilter)}
     private var visible:[PracticeItem] {
         practice.items
             .filter { item in
@@ -23,7 +27,7 @@ struct PracticeLibraryView:View {
                 }
             }
             .filter { (course.isEmpty || $0.source?.courseID == course) && (kind.isEmpty || $0.kind == kind) }
-            .filter { search.isEmpty || ($0.title + $0.question + ($0.source?.path ?? "")).localizedCaseInsensitiveContains(search) }
+            .filter { search.isEmpty || ($0.title + $0.question + ($0.source.map{sourceLabels[PracticeSourceLabels.key($0)] ?? $0.path} ?? "")).localizedCaseInsensitiveContains(search) }
             .sorted { $0.card.due < $1.card.due }
     }
     var body:some View {
@@ -44,10 +48,30 @@ struct PracticeLibraryView:View {
                     } else { ContentUnavailableView("暂无到期题目", systemImage: "checkmark.circle") }
                 }
                 ForEach(Array(visible.prefix(filter==0 ? practice.settings.dailyLimit : visible.count))){item in
-                    NavigationLink{PracticeDetailView(id:item.id, queue: visible.map(\.id))}label:{VStack(alignment:.leading){Text(item.title);Text(item.card.due.formatted()).font(.caption).foregroundStyle(.secondary)}}
+                    NavigationLink{PracticeDetailView(id:item.id, queue: visible.map(\.id))}label:{VStack(alignment:.leading,spacing:5){
+                        FormulaSummary(source:item.title)
+                        if let source=item.source {
+                            FormulaSummary(source:sourceLabels[PracticeSourceLabels.key(source)] ?? PracticeSourceLabels.fallback(source)).font(.caption).foregroundStyle(.secondary)
+                            Text(courseTitles[source.courseID] ?? "本地学习内容").font(.caption2).foregroundStyle(.secondary)
+                        }
+                        Text(item.card.due.formatted()).font(.caption2).foregroundStyle(.secondary)
+                    }}
                 }
 
             }.navigationTitle("学习记录")
+            .task(id:(model?.snapshot?.id ?? "")+practice.items.compactMap{$0.source.map{PracticeSourceLabels.key($0)}}.sorted().joined()) {
+                guard let model else{return}
+                var loaded:[String:String]=[:]
+                for courseID in Set(practice.items.compactMap{$0.source?.courseID}) {
+                    do {
+                        let snapshot=try await model.agentSnapshot(courseID:courseID)
+                        let labels=try await BackgroundWork.run{try PracticeSourceLabels.labels(snapshot:snapshot,courseID:courseID)}
+                        try Task.checkCancellation()
+                        loaded.merge(labels){_,new in new}
+                    }catch is CancellationError{return}catch{}
+                }
+                sourceLabels=loaded
+            }
             .searchable(text: $search, prompt: "搜索题目或来源")
             .toolbar {
                 ToolbarItem(placement:.cancellationAction){Button("完成"){dismiss()}}

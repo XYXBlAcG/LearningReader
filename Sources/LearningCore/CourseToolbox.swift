@@ -31,6 +31,7 @@ public struct CourseToolbox:Sendable {
         return Set(bindings.filter{$0.file==path && $0.number==number}.flatMap(\.tools))
     }
     public static func load(_ course:IndexedCourse)throws->Self {
+        guard try course.root.resourceValues(forKeys:[.isDirectoryKey]).isDirectory==true else{throw ReaderError.missingContent}
         let available=try CourseIndexer.files(root:course.root,excluding:course.manifest.exclude ?? [])
         let registries=course.manifest.toolboxRegistry.map{[$0]} ?? available.filter{URL(fileURLWithPath:$0).lastPathComponent=="工具注册表.json"}
         guard registries.count<=1 else{throw ReaderError.course("课程中存在多个工具注册表")}

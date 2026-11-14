@@ -37,7 +37,7 @@ struct ToolboxTrainingView:View {
                             }
                         }
                     }
-                } header:{Text(card.name)} footer:{Text("先回忆，再显示参考内容；选择不会、模糊或掌握。更新卡片内容不会重置复习进度。")}
+                } header:{FormulaSummary(source:card.name)} footer:{Text("先回忆，再显示参考内容；选择不会、模糊或掌握。更新卡片内容不会重置复习进度。")}
                 Section {
                     Button("将所选训练加入复习") {save(start:false)}.disabled(selected.isEmpty)
                     Button("开始所选回忆训练") {save(start:true)}.disabled(selected.isEmpty)

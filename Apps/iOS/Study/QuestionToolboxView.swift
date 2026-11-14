@@ -41,7 +41,7 @@ struct QuestionToolboxView:View {
                     .navigationTitle("关联工具").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}
             }}
         }.task(id:question.id){
-            do{let catalog=try await BackgroundWork.run{try CourseToolbox.load(context.snapshot.course)};try Task.checkCancellation();ids=catalog.toolIDs(path:question.path,number:question.number)}catch is CancellationError{}catch{issue=error.localizedDescription}
+            do{let catalog=try await ToolboxCatalogCache.shared.catalog(context.snapshot);try Task.checkCancellation();ids=catalog.toolIDs(path:question.path,number:question.number)}catch is CancellationError{}catch{issue=error.localizedDescription}
         }
     }
 }

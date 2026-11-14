@@ -24,3 +24,11 @@ struct FormulaSummary:View {
         content
     }
 }
+
+struct FormulaNavigationTitle:ViewModifier {
+    let source:String
+    func body(content:Content)->some View {
+        content.navigationTitle(source).navigationBarTitleDisplayMode(.inline)
+            .toolbar{ToolbarItem(placement:.principal){FormulaSummary(source:source).font(.headline).lineLimit(1)}}
+    }
+}

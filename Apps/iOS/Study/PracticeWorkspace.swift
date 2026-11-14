@@ -27,7 +27,7 @@ final class PracticeWorkspace:NSObject,ObservableObject,UNUserNotificationCenter
     func refreshToolbox(snapshot:CourseSnapshot,courseID:String)async {
         guard items.contains(where:{$0.kind=="toolbox" && $0.source?.courseID==courseID}) else{return}
         do {
-            let catalog=try await BackgroundWork.run{try CourseToolbox.load(snapshot.course)}
+            let catalog=try await ToolboxCatalogCache.shared.catalog(snapshot)
             try Task.checkCancellation()
             saveToolboxRecalls(catalog.cards.flatMap{$0.recalls(courseID:courseID)},enroll:false)
         }catch is CancellationError{}catch{issue=error.localizedDescription}

@@ -33,10 +33,10 @@ struct AgentHistoryView:View {
                     }
                 }
             }
-            .navigationTitle("Agent 对话")
+            .navigationTitle("任务历史")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar{ToolbarItem(placement:.cancellationAction){Button("完成"){dismiss()}}}
-            .confirmationDialog("删除此对话及断点？",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}}),titleVisibility:.visible){
+            .confirmationDialog("删除此任务及断点？",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}}),titleVisibility:.visible){
                 Button("删除",role:.destructive){if let id=deleting,store.delete(id){onRemoveFromRecent(id)};deleting=nil}
             }message:{Text("已创建的课程文件、笔记和暂存产物会保留。")}
             .safeAreaInset(edge:.bottom){if let issue=store.issue{Text(issue).font(.caption).foregroundStyle(.red).padding()}}

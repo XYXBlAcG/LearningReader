@@ -50,6 +50,7 @@ struct LearningView: View {
     @AppStorage("readerFontScale") private var readerFontScale=1.0
     @AppStorage("readerLineHeight") private var readerLineHeight=1.8
     @AppStorage("readerWidth") private var readerWidth=46.0
+    @AppStorage("showQuestionTools") private var showQuestionTools=false
     @AppStorage("glossaryMode") private var glossaryMode="once"
     @StateObject private var interaction = AIInteraction()
     @EnvironmentObject private var ai: AIWorkspace
@@ -93,6 +94,7 @@ struct LearningView: View {
         .task(id:model.snapshot?.id){if let snapshot=model.snapshot,let source=model.selected{await ai.practice.refreshToolbox(snapshot:snapshot,courseID:source.id)}}
         .tint(AppTheme.accent)
         .modifier(AIHost(interaction:interaction))
+        .onChange(of:showQuestionTools){_,_ in reader.applyAppearance()}
         .onChange(of:handwrittenNotes.issue){_,value in if let value{toast.show(value)}}
         .onChange(of:agentNotes.issue){_,value in if let value{toast.show(value)}}
         .modifier(WebWorkspaceHost(model:webWorkspace))
@@ -170,7 +172,7 @@ struct LearningView: View {
     }
     private var homeTab:some View {
         NavigationStack {
-            LearningHomeView(model:model,reader:reader,journal:journal,onContinue:{openStudy()},onReview:startReview,onOpen:openLocation,onSettings:{settings=true},onCourses:{if sizeClass == .regular {courses=true}else{tab = .catalog}},onClassroom:{classrooms=true},onSearch:{globalSearch=true},onPractice:{practiceFilter=$0;practiceLibrary=true},onPDF:{pdfReader=true},onAgent:{openAgent()},onGlossary:{openGlossary()},hasGlossary:glossaryCatalog != nil,onAskAI:{context in homeAIContext=context;openAssistant(.ask)})
+            LearningHomeView(model:model,reader:reader,journal:journal,onContinue:{openStudy()},onReview:startReview,onOpen:openLocation,onSettings:{settings=true},onCourses:{courses=true},onClassroom:{classrooms=true},onSearch:{globalSearch=true},onPractice:{practiceFilter=$0;practiceLibrary=true},onPDF:{pdfReader=true},onAgent:{openAgent()},onGlossary:{openGlossary()},hasGlossary:glossaryCatalog != nil,onAskAI:{context in homeAIContext=context;openAssistant(.ask)})
                 .navigationDestination(isPresented:homeStudyBinding) {
                     StudyScreenLazy(presented:homeStudyBinding,content:{AnyView(studyScreen)})
                 }
@@ -271,12 +273,13 @@ struct LearningView: View {
             .sheet(item:$glossaryPresentation){presentation in NativeGlossaryView(presentation:presentation,onOpen:open)}
             .sheet(isPresented:$exportPaper){ExerciseExportView(reader:reader)}
             .sheet(item:$annotationRecord){record in NavigationStack{SavedStudyView(initial:record,onSource:{source in annotationRecord=nil;ai.study.onOpenSource?(source)})}}
-            .sheet(isPresented:$practiceLibrary){PracticeLibraryView(courseTitles: Dictionary(uniqueKeysWithValues: model.library.sources.map { ($0.id, $0.title) }),initialFilter:practiceFilter)}
+            .sheet(isPresented:$practiceLibrary){PracticeLibraryView(courseTitles: Dictionary(uniqueKeysWithValues: model.library.sources.map { ($0.id, $0.title) }),initialFilter:practiceFilter,model:model)}
             .sheet(isPresented:$localStudies){StudyLibraryView(courseID:model.selected?.id)}
             .sheet(isPresented:$report){PersonalReportView(courses:model.library.sources,journal:journal,classroom:classroom)}
     }
     private var personalPresentations:some View {
         studyPresentations
+            .sheet(item:$model.syncPresentation){_ in CourseSyncPopup(model:model,onDismiss:{model.syncPresentation=nil},onRetry:{model.syncPresentation=nil;model.sync()})}
             .sheet(isPresented: $courses) { CourseLibraryView(model: model) }
             .sheet(item:$questionTools){question in if let snapshot=model.snapshot,let source=model.selected{QuestionToolboxView(context:.init(snapshot:snapshot,courseID:source.id,open:open),question:question)}}
             .sheet(isPresented:$toolbox){if let snapshot=model.snapshot,let source=model.selected{ToolboxView(snapshot:snapshot,courseID:source.id,onOpen:open)}}

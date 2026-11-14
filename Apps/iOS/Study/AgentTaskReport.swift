@@ -118,9 +118,9 @@ struct AgentTaskReport:Codable,Identifiable {
             try FileManager.default.createDirectory(at:marker.deletingLastPathComponent(),withIntermediateDirectories:true)
             try Data().write(to:marker,options:.atomic)
             var files=[root.appendingPathComponent(id.uuidString+".json"),checkpointDirectory.appendingPathComponent(id.uuidString+".json")]
-            let latest=checkpointURL ?? checkpointDirectory.appendingPathComponent("latest.json")
-            if checkpointURL != nil{files.append(latest.deletingLastPathComponent().appendingPathComponent(id.uuidString+".json"))}
-            if FileManager.default.fileExists(atPath:latest.path) {
+            let latestURLs=Set([checkpointURL ?? checkpointDirectory.appendingPathComponent("latest.json"),checkpointDirectory.appendingPathComponent("latest.json")])
+            if let checkpointURL{files.append(checkpointURL.deletingLastPathComponent().appendingPathComponent(id.uuidString+".json"))}
+            for latest in latestURLs where FileManager.default.fileExists(atPath:latest.path) {
                 let object=try JSONSerialization.jsonObject(with:Data(contentsOf:latest)) as? [String:Any]
                 if ((object?["context"] as? [String:Any])?["id"] as? String)?.lowercased()==id.uuidString.lowercased(){files.append(latest)}
             }

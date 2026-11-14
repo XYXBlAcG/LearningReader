@@ -58,8 +58,7 @@ struct PracticeDetailView: View {
         }
         .padding(.top, 8)
         .padding(.bottom, 10)
-        .navigationTitle(item.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(FormulaNavigationTitle(source:item.title))
         .toolbar { menu(item) }
         .sheet(isPresented: $notes) { PracticeNoteEditor(item: item) }
         .sheet(isPresented: $evidence) { ReviewEvidenceEditor() }
@@ -114,11 +113,11 @@ struct PracticeDetailView: View {
             }
             VStack(alignment: .leading, spacing: 16) {
                 if showsAnswer {
-                    Text(item.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    FormulaSummary(source:item.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                     MarkdownContentView(markdown: item.answer.isEmpty ? "暂无参考答案，可在题目笔记中补充或稍后处理。" : item.answer, onHeight: { answerHeight = $0 })
                         .frame(height: max(1, answerHeight))
                 } else {
-                    Text(item.title).font(.title3.weight(.semibold))
+                    FormulaSummary(source:item.title).font(.title3.weight(.semibold))
                     MarkdownContentView(markdown: item.question, onHeight: { questionHeight = $0 })
                         .frame(height: max(1, questionHeight))
                 }

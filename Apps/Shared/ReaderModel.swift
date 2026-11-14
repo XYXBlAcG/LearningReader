@@ -10,12 +10,15 @@ final class ReaderModel: ObservableObject {
     @Published private(set) var authorized = false
     @Published private(set) var account = ""
     @Published private(set) var status = "添加课程，开始学习"
+    #if os(iOS)
+    @Published var syncPresentation:CourseSyncProgress?
+    #endif
     @Published var issue: String?
     @Published var draft: CourseDraft?
     @Published var preparing = false
     @Published var workflowRunning = false
     @Published var workflowLog: String?
-    private let client = GitHubClient()
+    private let client:GitHubClient
     private let authorization = DeviceAuthorization()
     private let directory: URL
     private var generation = UUID()
@@ -36,9 +39,10 @@ final class ReaderModel: ObservableObject {
     }
     private var libraryURL: URL { directory.appendingPathComponent("library.json") }
 
-    init(directory:URL?=nil) {
+    init(directory:URL?=nil,client:GitHubClient=GitHubClient()) {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         self.directory = directory ?? support.appendingPathComponent("LearningReader")
+        self.client=client
     }
 
     func start() async {
@@ -85,6 +89,9 @@ final class ReaderModel: ObservableObject {
     }
 
     func signOut() {
+        #if os(iOS)
+        syncPresentation=nil
+        #endif
         operation?.cancel()
         generation = UUID()
         syncing = false
@@ -97,6 +104,9 @@ final class ReaderModel: ObservableObject {
     }
 
     func select(_ source: CourseSource) async {
+        #if os(iOS)
+        syncPresentation=nil
+        #endif
         operation?.cancel()
         generation = UUID()
         snapshot = nil
@@ -132,6 +142,11 @@ final class ReaderModel: ObservableObject {
         lastAttempt = Date()
         syncing = true
         let ticket = generation
+        #if os(iOS)
+        let progressID=UUID()
+        var presented=source.localPath==nil && !automatic
+        if presented{syncPresentation = .init(id:progressID,course:source.title,phase:.checking)}
+        #endif
         operation = Task {
             defer { if generation == ticket { syncing = false } }
             do {
@@ -151,13 +166,26 @@ final class ReaderModel: ObservableObject {
                     let revision = try await client.latestCommit(repository: repository, branch: source.branch, token: token)
                     try Task.checkCancellation()
                     guard generation == ticket else { return }
-                    if revision == snapshot?.revision { status = "已是最新 · " + Date().formatted(date: .omitted, time: .shortened); return }
+                    if revision == snapshot?.revision {
+                        status = "已是最新 · " + Date().formatted(date: .omitted, time: .shortened)
+                        #if os(iOS)
+                        if syncPresentation?.id==progressID{syncPresentation?.phase = .completed;syncPresentation?.upToDate=true;syncPresentation?.detail="课程已是最新，可继续离线阅读。"}
+                        #endif
+                        return
+                    }
                     status = "正在下载课程…"
+                    #if os(iOS)
+                    presented=true
+                    syncPresentation = .init(id:progressID,course:source.title,phase:.downloading)
+                    #endif
                     let archive = try await client.download(revision: revision, repository: repository, token: token)
                     defer { try? FileManager.default.removeItem(at: archive) }
                     try Task.checkCancellation()
                     guard generation == ticket else { return }
                     status = "正在生成目录与知识关联…"
+                    #if os(iOS)
+                    if syncPresentation?.id==progressID{syncPresentation?.phase = .indexing}
+                    #endif
                     prepared = try await BackgroundWork.run {
                         let base=try store.install(archive: archive, revision: revision, configuration: source.configuration)
                         #if os(iOS)
@@ -173,11 +201,19 @@ final class ReaderModel: ObservableObject {
                 if let index = library.sources.firstIndex(where: { $0.id == source.id }) { library.sources[index].title = prepared.course.manifest.title }
                 try library.save(at: libraryURL)
                 status = "已同步 · " + Date().formatted(date: .omitted, time: .shortened)
+                #if os(iOS)
+                if syncPresentation?.id==progressID{syncPresentation?.phase = .completed;syncPresentation?.detail="更新完成，课程和本地文件已就绪。"}
+                #endif
             } catch is CancellationError { }
             catch {
                 guard generation == ticket else { return }
                 status = snapshot == nil ? "下载未完成" : "同步未完成 · 离线内容保留"
-                if !automatic { issue = error.localizedDescription }
+                #if os(iOS)
+                if syncPresentation?.id==progressID{let failedPhase=syncPresentation?.phase;syncPresentation?.failureStage=failedPhase;syncPresentation?.phase = .failed;syncPresentation?.detail=error.localizedDescription+(snapshot==nil ? "":"\n已下载的离线内容仍可阅读。")}
+                else if !presented && !automatic{issue=error.localizedDescription}
+                #else
+                if !automatic {issue=error.localizedDescription}
+                #endif
             }
         }
     }
@@ -306,7 +342,7 @@ final class ReaderModel: ObservableObject {
     #if os(iOS)
     func replaceLocalSnapshot(_ prepared:CourseSnapshot,source:CourseSource) {
         guard selected?.id==source.id else{return}
-        operation?.cancel();generation=UUID();syncing=false
+        operation?.cancel();generation=UUID();syncing=false;syncPresentation=nil
         snapshot=prepared;status="本地内容已保存"
     }
     #endif

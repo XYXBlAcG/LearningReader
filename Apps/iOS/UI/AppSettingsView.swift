@@ -12,6 +12,7 @@ struct AppSettingsView: View {
     @State private var about = false
     @State private var pdfReader = false
     @AppStorage("agentApprovalMode") private var approvalMode = ApprovalMode.ask.rawValue
+    @AppStorage("showQuestionTools") private var showQuestionTools=false
     @AppStorage("glossaryMode") private var glossaryMode = "once"
     var body: some View {
         NavigationStack {
@@ -21,6 +22,7 @@ struct AppSettingsView: View {
                     Button("PDF 文件") { pdfReader = true }
                 }
                 Section("阅读") {
+                    Toggle("显示题目工具按钮",isOn:$showQuestionTools)
                     NavigationLink("阅读外观") { ReaderAppearanceSettingsView() }
                     Picker("术语自动标注",selection:$glossaryMode) {
                         Text("每篇首次出现").tag("once")

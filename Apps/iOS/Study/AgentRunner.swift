@@ -65,6 +65,7 @@ private struct AgentCheckpoint:Codable {
     var result:String?
     var invalidResponse:String?
     var diagnostics:[AgentRequestDiagnostic]=[]
+    var priorTaskIDs:[UUID]?
 }
 
 @MainActor final class AgentRunner:ObservableObject {
@@ -88,16 +89,19 @@ private struct AgentCheckpoint:Codable {
         let duration=elapsed>0 ? elapsed:diagnostics.reduce(0){$0+($1.elapsed ?? 0)}
         return .init(toolCalls:toolCalls,failures:failures,inputTokens:inputTokens,outputTokens:outputTokens,totalTokens:totalTokens,elapsed:duration)
     }
+    private let continuesConversation:Bool
     private let client:AIClient
     private let checkpointURL:URL
     private let reportStore:AgentReportStore
     private var checkpoint:AgentCheckpoint?
+    private var turnCache:[UUID:AgentCheckpoint]=[:]
     private var task:Task<Void,Never>?
     private var clock:Task<Void,Never>?
     private var generation=UUID()
     private var requestStartedAt=Date()
 
-    init(client:AIClient=AIClient(),checkpointURL:URL?=nil,reportStore:AgentReportStore?=nil){
+    init(client:AIClient=AIClient(),checkpointURL:URL?=nil,reportStore:AgentReportStore?=nil,continuesConversation:Bool=false){
+        self.continuesConversation=continuesConversation
         self.client=client
         self.checkpointURL=checkpointURL ?? FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("LearningReader/AgentRuns/latest.json")
         self.reportStore=reportStore ?? .shared
@@ -126,7 +130,10 @@ private struct AgentCheckpoint:Codable {
             checkpoint?.spent=0
             checkpoint?.system=rules+"\n\n"+AgentPrompts.system
         }else{
+            if let checkpoint{turnCache[checkpoint.context.id]=checkpoint}
+            let prior=continuesConversation ? ((checkpoint?.priorTaskIDs ?? [])+(checkpoint.map{[$0.context.id]} ?? [])):[]
             checkpoint=AgentCheckpoint(context:AgentContext(command:command),profileID:profile.id,system:rules+"\n\n"+AgentPrompts.system,startedAt:Date(),model:profile.modelID)
+            checkpoint?.priorTaskIDs=prior
             steps=[];diagnostics=[];invalidResponse=nil
         }
         guard let saved=checkpoint else{return}
@@ -147,15 +154,15 @@ private struct AgentCheckpoint:Codable {
                 state.created=saved.context.exchanges.filter{$0.tool=="create_note" && $0.status == .ok}.count
                 state.deleted=saved.context.exchanges.filter{$0.tool=="delete_note" && $0.status == .ok}.count
                 let toolbox=AgentToolbox(taskID:saved.context.id,notes:notes,state:state,workspace:.shared,context:{
-                    self.checkpoint?.context ?? saved.context
-                },setPhase:{[weak self] phase in guard let self,self.generation==token else{return};self.phase=phase})
+                    self.checkpoint?.context.id==saved.context.id ? self.checkpoint!.context:saved.context
+                },setPhase:{[weak self] phase in guard let self,self.generation==token else{return};self.phase=phase},readConversationTurn:{id in try self.readConversationTurn(id,allowed:saved.priorTaskIDs ?? [])})
                 var turn=diagnostics.map(\.step).max() ?? 0
                 while let context=checkpoint?.context {
                     guard (checkpoint?.spent ?? 0)<AgentLimits.toolCalls else{throw AIError.generation("已达到本次运行 \(AgentLimits.toolCalls) 次工具调用上限，可从断点继续。")}
                     try Task.checkCancellation()
                     turn+=1
                     let step=turn
-                    let messages=try context.messages(system:saved.system,maximumBytes:AgentContext.inputBudget(profile:profile))
+                    let messages=try context.messages(system:saved.system,maximumBytes:AgentContext.inputBudget(profile:profile),history:try conversationMessages())
                     let request=AIRequest(profile:profile,key:key,system:saved.system,messages:messages,sessionID:context.id.uuidString,responseFormat:[.chatCompletions,.responses].contains(profile.api) ? .jsonObject:.text)
                     let output=try await generate(request,step:step,token:token)
                     try Task.checkCancellation();guard generation==token else{return}
@@ -227,6 +234,35 @@ private struct AgentCheckpoint:Codable {
                 }
             }
         }
+    }
+    private func loadTurn(_ id:UUID)throws->AgentCheckpoint {
+        if let saved=turnCache[id]{return saved}
+        let saved=try JSONDecoder().decode(AgentCheckpoint.self,from:Data(contentsOf:checkpointURL.deletingLastPathComponent().appendingPathComponent(id.uuidString+".json")))
+        turnCache[id]=saved
+        return saved
+    }
+    var previousTurns:[(id:UUID,command:String,result:String?)] {
+        (checkpoint?.priorTaskIDs ?? []).compactMap{id in
+            guard !reportStore.isDeleted(id),let saved=try? loadTurn(id) else{return nil}
+            return (id,saved.context.command,saved.result)
+        }
+    }
+    private func readConversationTurn(_ id:UUID,allowed:[UUID])throws->String {
+        guard allowed.contains(id),!reportStore.isDeleted(id) else{throw AIError.generation("只能读取本会话此前的任务")}
+        let saved=try loadTurn(id)
+        let steps=try JSONSerialization.jsonObject(with:JSONEncoder().encode(saved.context.exchanges))
+        let data=try JSONSerialization.data(withJSONObject:["taskID":id.uuidString,"user":saved.context.command,"result":saved.result ?? "未完成","steps":steps],options:[.sortedKeys])
+        return String(decoding:data,as:UTF8.self)
+    }
+    private func conversationMessages()throws->[AIMessage] {
+        var messages:[AIMessage]=[]
+        for id in (checkpoint?.priorTaskIDs ?? []).suffix(6) where !reportStore.isDeleted(id) {
+            let saved=try loadTurn(id)
+            let metadata=saved.context.exchanges.suffix(12).map{exchange in ["tool":exchange.tool,"arguments":exchange.arguments.filter{!["body","question","answer","text"].contains($0.key)}.mapValues{String($0.prefix(300))},"summary":String(exchange.summary.prefix(600))] as [String:Any]}
+            let content=try JSONSerialization.data(withJSONObject:["previousTaskID":id.uuidString,"user":String(saved.context.command.prefix(2500)),"result":String((saved.result ?? "此前任务未完成；未完成操作不可当作已执行。").prefix(4000)),"toolReferences":metadata],options:[.sortedKeys])
+            messages.append(.init(role:.user,text:"本会话之前的记录（已执行内容不要重复写入）：\n"+String(decoding:content,as:UTF8.self)))
+        }
+        return messages
     }
     private func generate(_ request:AIRequest,step:Int,token:UUID)async throws->String {
         for attempt in 0...1 {

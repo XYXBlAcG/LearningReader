@@ -128,4 +128,9 @@ HTTP 200 只表示接口响应成功，不代表 Agent 动作有效。连接诊�
 
 ## 对话管理
 
-Agent 顶部的对话管理菜单提供历史、归档当前对话与清空当前对话。历史页区分“最近”和“已归档”，左滑可归档、恢复或删除。删除同时清除该任务的历史与断点，迟到保存不会恢复已删除记录；已创建的课程文件、AI 笔记与暂存产物保留。归档后不自动恢复到当前窗口，可在归档列表恢复到最近列表。实现入口：[AgentReportStore](../Apps/iOS/Study/AgentTaskReport.swift)、[AgentHistoryView](../Apps/iOS/Study/AgentHistoryView.swift)、[AgentRunner](../Apps/iOS/Study/AgentRunner.swift)。
+Agent 顶部菜单支持新建会话与管理会话；会话列表可切换、重命名、归档、恢复和删除。草稿、历史上下文与断点按会话隔离，同一时间运行一个任务；切换会话不停止原任务。任务历史保留各轮的步骤、来源与产物。删除会话会停止其任务并清除对应记录及断点，保留课程文件、AI 笔记和暂存产物。
+
+- [会话元数据与运行实例](../Apps/iOS/Study/AgentConversationStore.swift)
+- [会话管理界面](../Apps/iOS/Study/AgentConversationsView.swift)
+- [跨轮上下文与只读历史工具](../Apps/iOS/Study/AgentRunner.swift)、[上下文预算](../Sources/AICore/AgentContext.swift)
+- [隔离、恢复与删除回归](../Apps/iOS/Tests/AgentConversationTests.swift)

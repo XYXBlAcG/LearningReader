@@ -121,10 +121,10 @@
   }
 
   function setState(button, text, state, view) {
-    button.textContent = text;
+    if(button.classList.contains("question-action")){view.ReaderIOSPresentation.actionIcon(button,state)}else{button.textContent = text;}
     button.dataset.state = state;
     view.setTimeout(() => {
-      button.textContent = button.closest(".question-actions") ? "复制":"⧉";
+      if(button.classList.contains("question-action")){view.ReaderIOSPresentation.actionIcon(button,"copy")}else{button.textContent="⧉";}
       delete button.dataset.state;
     }, 1400);
   }
