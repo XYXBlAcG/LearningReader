@@ -14,14 +14,23 @@ final class PracticeWorkspace:NSObject,ObservableObject,UNUserNotificationCenter
     @Published private(set) var session: ReviewSession?
     @Published var issue:String?
     private var store:PracticeStore?
-    override init() {
+    init(storeURL:URL?=nil) {
         super.init()
         UNUserNotificationCenter.current().delegate=self
         do {
             let root=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
-            store=try PracticeStore(url:root.appendingPathComponent("LearningReader/Practice/library.json"))
+            store=try PracticeStore(url:storeURL ?? root.appendingPathComponent("LearningReader/Practice/library.json"))
             reload()
         } catch {issue=error.localizedDescription}
+    }
+    func saveToolboxRecalls(_ recalls:[RecallExercise],enroll:Bool){guard enroll || items.contains(where:{$0.kind=="toolbox"}) else{return};perform{try store?.saveRecalls(recalls,enroll:enroll)}}
+    func refreshToolbox(snapshot:CourseSnapshot,courseID:String)async {
+        guard items.contains(where:{$0.kind=="toolbox" && $0.source?.courseID==courseID}) else{return}
+        do {
+            let catalog=try await BackgroundWork.run{try CourseToolbox.load(snapshot.course)}
+            try Task.checkCancellation()
+            saveToolboxRecalls(catalog.cards.flatMap{$0.recalls(courseID:courseID)},enroll:false)
+        }catch is CancellationError{}catch{issue=error.localizedDescription}
     }
     func captureCheckpoint(_ location:CheckpointLocation,courseID:String) {
         guard settings.automaticMistakes else {return}

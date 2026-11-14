@@ -38,14 +38,17 @@ struct PracticeDetailView: View {
     private func session(_ item: PracticeItem) -> some View {
         VStack(spacing: 12) {
             progressHeader(item)
+            QuestionToolboxButton(source:item.kind=="toolbox" && !flipped ? nil:item.source).font(.caption)
             ScrollView {
                 ZStack {
                     face(item, showsAnswer: false)
                         .opacity(flipped ? 0 : 1)
                         .allowsHitTesting(!flipped)
+                        .accessibilityHidden(flipped)
                     face(item, showsAnswer: true)
                         .opacity(flipped ? 1 : 0)
                         .allowsHitTesting(flipped)
+                        .accessibilityHidden(!flipped)
                 }
                 .animation(.easeInOut(duration: 0.22), value: flipped)
                 .padding(.horizontal, 16)
@@ -72,7 +75,7 @@ struct PracticeDetailView: View {
     private func progressHeader(_ item: PracticeItem) -> some View {
         VStack(spacing: 6) {
             HStack(spacing: 8) {
-                Text(item.kind == "knowledge" ? "闪卡" : "问答题")
+                Text((item.kind == "knowledge" || item.kind == "toolbox") ? "闪卡" : "问答题")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(tint(item))
                 if let session = practice.session {
@@ -98,10 +101,10 @@ struct PracticeDetailView: View {
     private func face(_ item: PracticeItem, showsAnswer: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(systemName: item.kind == "knowledge" ? "rectangle.stack" : "questionmark.circle")
+                Image(systemName: (item.kind == "knowledge" || item.kind == "toolbox") ? "rectangle.stack" : "questionmark.circle")
                     .font(.caption)
                     .foregroundStyle(tint(item))
-                Text(showsAnswer ? "参考答案" : (item.kind == "knowledge" ? "先回忆，再翻面" : "先作答，再看答案"))
+                Text(showsAnswer ? "参考答案" : ((item.kind == "knowledge" || item.kind == "toolbox") ? "先回忆，再翻面" : "先作答，再看答案"))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
@@ -213,7 +216,7 @@ struct PracticeDetailView: View {
         ToolbarItem(placement: .primaryAction) {
             Menu {
                 Button("题目笔记", systemImage: "square.and.pencil") { notes = true }
-                Button("补充或修改参考答案", systemImage: "text.book.closed") { editingAnswer = true }
+                if item.kind != "toolbox"{Button("补充或修改参考答案", systemImage: "text.book.closed") { editingAnswer = true }}
                 NavigationLink("历史作答") { ReviewHistoryView(item: item) }
                 if flipped {
                     Button("隐藏答案") {
@@ -271,7 +274,7 @@ struct PracticeDetailView: View {
     }
 
     private func tint(_ item: PracticeItem) -> Color {
-        item.kind == "knowledge" ? AppTheme.assistant : AppTheme.review
+        (item.kind == "knowledge" || item.kind == "toolbox") ? AppTheme.assistant : AppTheme.review
     }
 
     private func symbol(_ choice: ReviewConfidence) -> String {

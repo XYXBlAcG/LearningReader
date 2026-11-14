@@ -20,6 +20,10 @@ extension ToolboxTests {
         XCTAssertEqual(catalog.cards.count,66)
         XCTAssertEqual(catalog.cards.filter{$0.status=="ready"}.count,62)
         XCTAssertEqual(catalog.bindings.count,498)
+        for binding in catalog.bindings{XCTAssertEqual(catalog.toolIDs(path:binding.file,number:binding.number),Set(binding.tools))}
+        XCTAssertTrue(catalog.toolIDs(path:"不存在.md",number:1).isEmpty)
+        XCTAssertTrue(catalog.toolIDs(path:catalog.bindings[0].file,number:nil).isEmpty)
+        for card in catalog.cards where card.status=="ready"{XCTAssertEqual(ToolboxRecall.fields(card.body).count,3,card.id)}
         XCTAssertTrue(catalog.cards.filter{$0.status=="ready"}.allSatisfy{!$0.summary.isEmpty && !$0.body.isEmpty})
     }
 }

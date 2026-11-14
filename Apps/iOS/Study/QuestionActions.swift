@@ -16,6 +16,7 @@ struct QuestionActions:View {
     var body:some View {
         VStack(spacing:4) {
             HStack(spacing:32) {
+                QuestionToolboxButton(source:question.source).labelStyle(.iconOnly)
                 Button {if record?.favorite==true {save(favorite:false)} else if ask {review=defaultReview;choosing=true}else{review=defaultReview;save(favorite:true)}} label:{Image(systemName:record?.favorite==true ? "star.fill":"star")}.tint(record?.favorite==true ? .orange:.accentColor).accessibilityLabel("收藏题目")
                 Button {practice.editQuestion(question){_ in};if practice.issue==nil {editing=true}} label:{Image(systemName:record?.notes.isEmpty==false ? "note.text":"square.and.pencil")}.accessibilityLabel("题目笔记")
             }.buttonStyle(.borderless).font(.title3).padding(8)

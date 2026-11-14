@@ -5,6 +5,7 @@ struct ToolboxView:View {
     let snapshot:CourseSnapshot
     let courseID:String
     let onOpen:(ReaderDocumentTarget)->Void
+    var filterIDs:Set<String>?=nil
     @Environment(\.dismiss) private var dismiss
     @State private var catalog:CourseToolbox?
     @State private var issue:String?
@@ -20,7 +21,7 @@ struct ToolboxView:View {
     private var storageKey:String{"toolbox:"+courseID}
     private var visible:[ToolboxCard] {
         (catalog?.cards ?? []).filter{card in
-            (presets || card.status=="ready") && (subject.isEmpty || card.subject==subject) && (tier.isEmpty || card.tier==tier) && (family.isEmpty || card.family==family) && (!favoritesOnly || favorites.contains(card.id)) && (query.isEmpty || [card.name,card.id,card.summary,card.body].contains{$0.localizedCaseInsensitiveContains(query)})
+            (filterIDs==nil || filterIDs!.contains(card.id)) && (presets || card.status=="ready") && (subject.isEmpty || card.subject==subject) && (tier.isEmpty || card.tier==tier) && (family.isEmpty || card.family==family) && (!favoritesOnly || favorites.contains(card.id)) && (query.isEmpty || [card.name,card.id,card.summary,card.body].contains{$0.localizedCaseInsensitiveContains(query)})
         }
     }
     var body:some View {
@@ -69,14 +70,14 @@ struct ToolboxView:View {
             .task(id:snapshot.id){
                 favorites=Set(UserDefaults.standard.stringArray(forKey:storageKey+":favorites") ?? [])
                 recent=UserDefaults.standard.string(forKey:storageKey+":recent") ?? ""
-                do{catalog=try await BackgroundWork.run{try CourseToolbox.load(snapshot.course)}}catch{issue=error.localizedDescription}
+                do{let loaded=try await BackgroundWork.run{try CourseToolbox.load(snapshot.course)};try Task.checkCancellation();catalog=loaded}catch is CancellationError{}catch{issue=error.localizedDescription}
             }
             .onChange(of:selection){_,value in if let id=value.last{recent=id;UserDefaults.standard.set(id,forKey:storageKey+":recent")}}
         }
     }
 }
 
-private struct ToolboxDetail:View {
+struct ToolboxDetail:View {
     let card:ToolboxCard
     let catalog:CourseToolbox
     let courseID:String
@@ -87,6 +88,7 @@ private struct ToolboxDetail:View {
     @State private var issue:String?
     @State private var heading:MarkdownScrollTarget?
     @State private var exercises=false
+    @State private var training=false
     private var key:String{"toolbox:"+courseID+":"+card.id+":position"}
     var body:some View {
         VStack(alignment:.leading,spacing:0){
@@ -99,6 +101,7 @@ private struct ToolboxDetail:View {
                 if let linked=catalog.cards.first(where:{$0.card==pieces[0] && $0.anchor==anchor}){onCard(linked.id)}
                 else if let kind=catalog.documentKinds[pieces[0]]{onOpen(.init(kind:kind,path:pieces[0],anchor:anchor))}else{issue="链接目标未纳入当前课程"}
             },linkBase:card.card,scrollHeading:heading)
+            if card.status=="ready"{Button("回忆训练",systemImage:"rectangle.on.rectangle"){training=true}.buttonStyle(.borderedProminent).padding(.horizontal)}
             Button("关联练习（\(catalog.bindings.filter{$0.tools.contains(card.id)}.count)）",systemImage:"list.bullet.rectangle"){exercises=true}.buttonStyle(.bordered).padding(.horizontal)
             if let issue{Text(issue).foregroundStyle(.red).font(.caption).padding()}
         }
@@ -118,6 +121,7 @@ private struct ToolboxDetail:View {
             ForEach(catalog.cards.filter{$0.id != card.id && card.body.range(of:"(?<![A-Z0-9-])"+NSRegularExpression.escapedPattern(for:$0.id)+"(?![A-Z0-9-])",options:.regularExpression) != nil}){related in Button(related.id+" "+related.name){onCard(related.id)}}
             ForEach(Array(catalog.bindings.filter{$0.tools.contains(card.id)}.enumerated()),id:\.offset){_,row in Button((row.primary==card.id ? "主工具 · ":"次工具 · ")+row.title){onOpen(.init(kind:.exercise,path:row.file,anchor:row.link))}}
         }}}
+        .sheet(isPresented:$training){ToolboxTrainingView(card:card,courseID:courseID)}
         .sheet(isPresented:$exercises){NavigationStack{List{ForEach(Array(catalog.bindings.filter{$0.tools.contains(card.id)}.enumerated()),id:\.offset){_,row in Button((row.primary==card.id ? "主工具 · ":"次工具 · ")+row.title){exercises=false;onOpen(.init(kind:.exercise,path:row.file,anchor:row.link))}}}.navigationTitle("关联练习").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){exercises=false}}}}}
         .id(card.id)
     }

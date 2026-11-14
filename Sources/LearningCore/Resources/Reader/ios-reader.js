@@ -1,6 +1,7 @@
 (function(root){
 'use strict';
 root.ReaderIOSPresentation={
+ toolRequest(number){return Number.isSafeInteger(number)&&number>0?{type:'toolbox',number}:null;},
  outlineTitle(heading){
   const copy=heading.cloneNode(true);copy.querySelectorAll('button,[data-copy-ignore]').forEach(node=>node.remove());return copy.textContent.trim();
  },

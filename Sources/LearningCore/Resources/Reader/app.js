@@ -150,7 +150,7 @@ async function renderMarkdown(md, anchor = "", snapshot = null) {
     const button=document.createElement('button');button.type='button';button.className='study-open text-btn';button.textContent='对照';
     button.onclick=()=>openReferenceStudy(button,item.id);
     const actions=document.createElement('span');actions.className='question-actions';actions.dataset.copyIgnore='true';
-    const copy=target.querySelector(':scope > .question-copy');actions.append(button);if(copy){copy.textContent='复制';actions.append(copy);}
+    const copy=target.querySelector(':scope > .question-copy');actions.append(button);const tools=document.createElement('button');tools.type='button';tools.className='text-btn question-tools';tools.textContent='工具';tools.setAttribute('aria-label','查看关联工具');tools.onclick=()=>{const request=ReaderIOSPresentation.toolRequest(item.number);if(request)window.webkit.messageHandlers.mathReader.postMessage(request);};actions.append(tools);if(copy){copy.textContent='复制';actions.append(copy);}
     target.prepend(actions);
   }
   ReaderCodeBlocks.enhance($("article"));

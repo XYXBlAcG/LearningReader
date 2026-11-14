@@ -26,6 +26,10 @@ public struct CourseToolbox:Sendable {
     public let cards:[ToolboxCard]
     public let bindings:[ToolboxBinding]
     public let documentKinds:[String:DocumentKind]
+    public func toolIDs(path:String,number:Int?)->Set<String>{
+        guard let number,number>0 else{return []}
+        return Set(bindings.filter{$0.file==path && $0.number==number}.flatMap(\.tools))
+    }
     public static func load(_ course:IndexedCourse)throws->Self {
         let available=try CourseIndexer.files(root:course.root,excluding:course.manifest.exclude ?? [])
         let registries=course.manifest.toolboxRegistry.map{[$0]} ?? available.filter{URL(fileURLWithPath:$0).lastPathComponent=="工具注册表.json"}

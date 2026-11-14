@@ -62,6 +62,7 @@ struct LearningView: View {
     @State private var markChoices:[String]=[]
     @State private var chooseMark=false
     @State private var toolbox=false
+    @State private var questionTools:ToolboxQuestion?
     @State private var glossaryPresentation:GlossaryPresentation?
     @State private var glossaryCatalog:CourseGlossaryCatalog?
     @State private var history = false
@@ -88,6 +89,8 @@ struct LearningView: View {
             pageBackground.ignoresSafeArea()
             assistantHost
         }
+        .environment(\.toolboxContext,model.snapshot.flatMap{snapshot in model.selected.map{source in ToolboxContext(snapshot:snapshot,courseID:source.id,open:{target in reference=nil;open(target)})}})
+        .task(id:model.snapshot?.id){if let snapshot=model.snapshot,let source=model.selected{await ai.practice.refreshToolbox(snapshot:snapshot,courseID:source.id)}}
         .tint(AppTheme.accent)
         .modifier(AIHost(interaction:interaction))
         .onChange(of:handwrittenNotes.issue){_,value in if let value{toast.show(value)}}
@@ -275,6 +278,7 @@ struct LearningView: View {
     private var personalPresentations:some View {
         studyPresentations
             .sheet(isPresented: $courses) { CourseLibraryView(model: model) }
+            .sheet(item:$questionTools){question in if let snapshot=model.snapshot,let source=model.selected{QuestionToolboxView(context:.init(snapshot:snapshot,courseID:source.id,open:open),question:question)}}
             .sheet(isPresented:$toolbox){if let snapshot=model.snapshot,let source=model.selected{ToolboxView(snapshot:snapshot,courseID:source.id,onOpen:open)}}
             .sheet(isPresented:$localCourseFiles){if let source=model.selected{CourseLocalFilesView(model:model,source:source)}}
             .sheet(item:$personalAnnotation){AnnotationEditor(item:$0)}
@@ -327,6 +331,7 @@ struct LearningView: View {
                         openStudy()
                     }
                 }
+                reader.onToolbox={path,number in questionTools=ToolboxQuestion(path:path,number:number)}
                 reader.onReference={items,document,selectedID in
                     var questions=items
                     for index in questions.indices {questions[index].source?.courseID=model.selected?.id ?? ""}

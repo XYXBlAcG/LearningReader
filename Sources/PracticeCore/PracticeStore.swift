@@ -77,6 +77,20 @@ public final class PracticeStore {
         let item=PracticeItem(title:title,question:question,answer:answer,source:source,kind:kind,card:Card(due:Date()))
         next.items.append(item);try save(next);return item.id
     }
+    public func saveRecalls(_ exercises:[RecallExercise],enroll:Bool)throws {
+        guard exercises.allSatisfy({!$0.answer.isEmpty && !$0.source.courseID.isEmpty && !$0.source.path.isEmpty && !$0.source.anchor.isEmpty}) else{throw CocoaError(.fileReadCorruptFile)}
+        var next=archive
+        for exercise in exercises {
+            if let index=next.items.firstIndex(where:{$0.kind=="toolbox" && $0.source?.courseID==exercise.source.courseID && $0.source?.path==exercise.source.path && $0.source?.anchor==exercise.source.anchor}) {
+                next.items[index].title=exercise.title;next.items[index].question=exercise.question;next.items[index].answer=exercise.answer;next.items[index].source=exercise.source
+                if enroll{next.items[index].scheduled=true}
+            }else if enroll {
+                var item=PracticeItem(title:exercise.title,question:exercise.question,answer:exercise.answer,source:exercise.source,kind:"toolbox",card:Card(due:Date()))
+                item.scheduled=true;next.items.append(item)
+            }
+        }
+        try save(next)
+    }
     public func update(_ id:UUID,change:(inout PracticeItem)->Void) throws {
         var next=archive
         guard let index=next.items.firstIndex(where:{$0.id==id}) else {throw CocoaError(.fileNoSuchFile)}

@@ -42,6 +42,7 @@ final class ReaderController: ObservableObject {
         """
         webView?.evaluateJavaScript(script)
     }
+    var onToolbox:((String,Int)->Void)?
     var onReference:(([StudyQuestion],String,String)->Void)?
     var onMark:((@escaping @MainActor () async throws -> AIMaterial,Bool)->Void)?
     var onSelection: ((AISelectionCommand) -> Void)?
@@ -184,6 +185,7 @@ struct ReaderSurface: PlatformReaderView {
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             #if os(iOS)
+            if message.webView === controller.webView,message.frameInfo.isMainFrame,message.frameInfo.request.url?.scheme=="mathreader",message.frameInfo.request.url?.host=="local",let body=message.body as? [String:Any],body["type"] as? String=="toolbox",let number=body["number"] as? Int,number>0,let path=controller.state?.path {controller.onToolbox?(path,number);return}
             if message.webView === controller.webView,message.frameInfo.isMainFrame,message.frameInfo.request.url?.path=="/reader/index.html",message.frameInfo.request.url?.scheme=="mathreader",let body=message.body as? [String:Any],body["type"] as? String=="glossary",let ids=body["ids"] as? [String] {controller.onGlossary?(ids);return}
             if message.webView === controller.webView,message.frameInfo.isMainFrame,message.frameInfo.request.url?.scheme=="mathreader",message.frameInfo.request.url?.host=="local",let body=message.body as? [String:Any],body["type"] as? String=="annotation",let ids=body["ids"] as? [String] {controller.onAnnotation?(ids);return}
             if message.webView === controller.webView,message.frameInfo.isMainFrame,
@@ -193,6 +195,8 @@ struct ReaderSurface: PlatformReaderView {
                     var questions=try JSONDecoder().decode([StudyQuestion].self,from:JSONSerialization.data(withJSONObject:body["questions"] ?? []))
                     for index in questions.indices {
                         questions[index].source=StudySource(courseID:"",kind:controller.state?.documentKind ?? "exercise",path:controller.state?.path ?? "",anchor:questions[index].anchor,fingerprint:StudySource.hash(body["document"] as? String ?? ""))
+                        let questionNumber=questions[index].number
+                        questions[index].source?.questionNumber=questionNumber
                     }
                     controller.onReference?(questions,body["document"] as? String ?? "",body["selectedID"] as? String ?? "")
                 } catch { onError(error.localizedDescription) }

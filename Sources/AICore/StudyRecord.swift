@@ -7,16 +7,18 @@ public struct StudySource:Codable,Equatable,Sendable {
     public var kind:String
     public var path:String
     public var anchor:String
+    public var questionNumber:Int?=nil
     public var fingerprint:String
     public static func hash(_ content:String)->String { SHA256.hash(data:Data(content.utf8)).map{String(format:"%02x",$0)}.joined() }
     public init(courseID:String="",kind:String="",path:String="",anchor:String="",fingerprint:String="",courseKey:String="") {
         self.courseID=courseID;self.courseKey=courseKey;self.kind=kind;self.path=path;self.anchor=anchor;self.fingerprint=fingerprint
     }
     private enum CodingKeys:String,CodingKey {
-        case courseID,courseKey,kind,path,anchor,fingerprint
+        case courseID,courseKey,kind,path,anchor,fingerprint,questionNumber
     }
     public init(from decoder: Decoder) throws {
         let values=try decoder.container(keyedBy:CodingKeys.self)
+        questionNumber=try values.decodeIfPresent(Int.self,forKey:.questionNumber)
         courseID=try values.decodeIfPresent(String.self,forKey:.courseID) ?? ""
         courseKey=try values.decodeIfPresent(String.self,forKey:.courseKey) ?? ""
         kind=try values.decodeIfPresent(String.self,forKey:.kind) ?? ""
@@ -32,6 +34,7 @@ public struct StudySource:Codable,Equatable,Sendable {
         try values.encode(path,forKey:.path)
         try values.encode(anchor,forKey:.anchor)
         try values.encode(fingerprint,forKey:.fingerprint)
+        try values.encodeIfPresent(questionNumber,forKey:.questionNumber)
     }
 }
 
@@ -84,6 +87,7 @@ public struct StudyRecord:Codable,Equatable,Identifiable,Sendable {
 }
 
 public struct StudyQuestion:Codable,Identifiable,Sendable {
+    public var number:Int?=nil
     public let id:String
     public let label:String
     public var question:String

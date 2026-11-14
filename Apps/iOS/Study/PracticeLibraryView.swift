@@ -36,7 +36,7 @@ struct PracticeLibraryView:View {
                         Text(courseTitles[id] ?? "课程 " + String(id.suffix(6))).tag(id)
                     }
                 }
-                Picker("类型", selection: $kind) { Text("全部").tag(""); Text("题目").tag("question"); Text("知识点").tag("knowledge") }
+                Picker("类型", selection: $kind) { Text("全部").tag(""); Text("题目").tag("question"); Text("知识点").tag("knowledge"); Text("工具卡").tag("toolbox") }
                 if filter == 0 {
                     Text("到期 \(visible.count) 题 · 每轮最多 \(practice.settings.dailyLimit) 题").foregroundStyle(.secondary)
                     if let id = practice.session?.current ?? visible.first?.id {
