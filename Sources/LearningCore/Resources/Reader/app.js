@@ -80,7 +80,7 @@ let mathTypesetQueue = Promise.resolve();
 let checkpointView=null;
 let glossaryView=null,glossaryGeneration=0;
 const glossaryReady=fetch(DATA_SOURCE.glossaryUrl()).then(response=>{if(!response.ok)throw new Error('HTTP '+response.status);return response.json();}).then(data=>({data}),error=>({error}));
-let glossaryMode=readerStorage.getItem('reader_glossary_mode')||'once';
+let glossaryMode=window.READER_GLOSSARY_MODE||readerStorage.getItem('reader_glossary_mode')||'once';
 $('glossaryMode').value=glossaryMode;
 function changeGlossaryMode(value){
   glossaryMode=value;readerStorage.setItem('reader_glossary_mode',value);$('glossaryMode').value=value;

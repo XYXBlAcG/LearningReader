@@ -31,34 +31,44 @@ struct AssistantPanelView: View {
     let agentNoteID: UUID?
     let onOpen: (ReaderDocumentTarget) -> Void
 
+    private var hasTools: Bool { snapshot != nil && reader.state?.hasDocument == true }
+    private var availableTabs: [AssistantTab] { hasTools ? [.tools, .ask, .agent] : [.ask, .agent] }
+
     var body: some View {
         VStack(spacing: 0) {
             Picker("助手", selection: $tab) {
-                ForEach(AssistantTab.allCases) { item in
+                ForEach(availableTabs) { item in
                     Label(item.title, systemImage: item.symbol).tag(item)
                 }
             }
             .pickerStyle(.segmented)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            Group {
-                switch tab {
-                case .tools:
+            ZStack {
+                if hasTools {
                     ReaderToolsView(snapshot: snapshot, reader: reader, presented: $presented, onOpen: onOpen)
-                case .ask:
-                    HomeAIView(context: aiContext, onClose: { presented = false })
-                        .id(aiContext?.title ?? "ask")
-                case .agent:
-                    AgentWorkspaceView(
-                        notes: agentNotes,
-                        initialCommand: agentCommand,
-                        initialNoteID: agentNoteID,
-                        onClose: { presented = false }
-                    )
-                    .id((agentCommand) + (agentNoteID?.uuidString ?? ""))
+                        .opacity(tab == .tools ? 1 : 0)
+                        .allowsHitTesting(tab == .tools)
+                        .accessibilityHidden(tab != .tools)
                 }
+                HomeAIView(context: aiContext, onClose: { presented = false })
+                    .id(aiContext?.title ?? "ask")
+                    .opacity(tab == .ask ? 1 : 0)
+                    .allowsHitTesting(tab == .ask)
+                    .accessibilityHidden(tab != .ask)
+                AgentWorkspaceView(notes: agentNotes, initialCommand: agentCommand, initialNoteID: agentNoteID, onClose: { presented = false })
+                    .id(agentCommand + (agentNoteID?.uuidString ?? ""))
+                    .opacity(tab == .agent ? 1 : 0)
+                    .allowsHitTesting(tab == .agent)
+                    .accessibilityHidden(tab != .agent)
             }
         }
         .inspectorColumnWidth(min: 320, ideal: 380, max: 520)
+        .onAppear { normalizeTab() }
+        .onChange(of: hasTools) { _, _ in normalizeTab() }
+    }
+
+    private func normalizeTab() {
+        if tab == .tools && !hasTools { tab = .ask }
     }
 }

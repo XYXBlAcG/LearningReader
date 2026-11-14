@@ -6,7 +6,7 @@
 
 OpenCode Go 在“设置 → AI 服务 → 添加 OpenCode Go”中配置：只填写 API Key，读取模型目录后选择模型；协议、基础地址、上下文、输出上限、图片能力和价格自动带出。请求会带 `x-opencode-session`，支持 `https://opencode.ai/zen/go/v1` 与 `https://opencode.ai/inference/go/openai/v1`。服务列表中的“OpenCode Go 剩余额度”显示 5 小时/本周/本月的剩余百分比与重置时间；其他服务不显示额度，也不显示本机消费金额。实现见 [OpenCode](../Sources/AICore/OpenCode.swift)、[用量账本](../Sources/AICore/AIUsage.swift) 与 [OpenCode 界面](../Apps/iOS/AI/OpenCodeProfileEditor.swift)。
 
-打开“设置 → AI 服务与提示词”，添加服务，填写接口类型、HTTPS 基础地址、API Key 和模型 ID。自定义服务须兼容所选协议；地址可包含网关前缀和 API 版本。最终请求地址在编辑页显示。支持的协议及默认地址以 [AIProtocol](../Sources/AICore/AIConfiguration.swift) 为准。
+首页助手卡与阅读页右侧按钮打开同一个助手页，顶部切换问 AI / Agent，切换保留会话与运行状态。打开“设置 → AI 服务与提示词”，添加服务，填写接口类型、HTTPS 基础地址、API Key 和模型 ID。自定义服务须兼容所选协议；地址可包含网关前缀和 API 版本。最终请求地址在编辑页显示。支持的协议及默认地址以 [AIProtocol](../Sources/AICore/AIConfiguration.swift) 为准。
 
 设置 → 讲解方式可开启“先提示后答案”：首次只给针对当前题目的提示，点击“继续完整讲解”后再生成完整过程。开启后仍使用同一模型、上下文和教学规范。回答页顶部显示来源文件路径与选段标记。提供全文时，回答中的 [S1] 等章节编号会按材料标题校验，只显示有效来源并可复制路径；选段模式不生成编号。
 

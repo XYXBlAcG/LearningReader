@@ -14,6 +14,7 @@ struct CourseCatalogView: View {
     let onCourses: () -> Void
     var onStudies: (() -> Void)?
     var onAgent: (() -> Void)?
+    var onGlossary:(()->Void)?
     var onLocalFiles:(()->Void)?
     let onOpen: (ReaderDocumentTarget) -> Void
     var showsNotes = false
@@ -150,6 +151,9 @@ struct CourseCatalogView: View {
         Section("工具") {
             if let onAgent {
                 Button("知序 Agent", systemImage: "sparkles", action: onAgent)
+            }
+            if let onGlossary {
+                Button("课程术语库", systemImage: "text.book.closed", action: onGlossary)
             }
             if let onLocalFiles{Button("本地文件与提交",systemImage:"folder.badge.gearshape",action:onLocalFiles)}
             Button("课程仓库", systemImage: "books.vertical", action: onCourses)

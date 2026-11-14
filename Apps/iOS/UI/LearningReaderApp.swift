@@ -32,7 +32,6 @@ struct LearningView: View {
     @StateObject private var reader = ReaderController()
     @StateObject private var journal=LearningJournal()
     @StateObject private var classroom=ClassroomWorkspace()
-    @StateObject private var homeLayout=HomeLayoutStore()
     @StateObject private var catalogVisibility=CatalogVisibilityStore()
     @StateObject private var webWorkspace=WebWorkspaceModel()
     @StateObject private var pdfLibrary=LocalPDFLibrary()
@@ -42,7 +41,6 @@ struct LearningView: View {
     @State private var classrooms=false
     @State private var tab=LearningTab.home
     @State private var selectedNoteID:UUID?
-    @State private var agentWorkspace=false
     @State private var pendingAgentCommand=""
     @State private var pendingAgentNoteID:UUID?
     @State private var urlCreateDates:[Date]=[]
@@ -52,18 +50,19 @@ struct LearningView: View {
     @AppStorage("readerFontScale") private var readerFontScale=1.0
     @AppStorage("readerLineHeight") private var readerLineHeight=1.8
     @AppStorage("readerWidth") private var readerWidth=46.0
+    @AppStorage("glossaryMode") private var glossaryMode="once"
     @StateObject private var interaction = AIInteraction()
     @EnvironmentObject private var ai: AIWorkspace
     @Environment(\.scenePhase) private var scenePhase
     @State private var localCourseFiles=false
     @State private var courses = false
     @State private var settings = false
-    @State private var about=false
     @State private var personalAnnotation:CourseAnnotation?
     @State private var annotationLibrary=false
     @State private var markChoices:[String]=[]
     @State private var chooseMark=false
     @State private var glossaryPresentation:GlossaryPresentation?
+    @State private var glossaryCatalog:CourseGlossaryCatalog?
     @State private var history = false
     @State private var localStudies=false
     @State private var practiceLibrary=false
@@ -147,10 +146,7 @@ struct LearningView: View {
         if sizeClass == .regular {
             NavigationSplitView {
                 courseSidebar
-                    .toolbar {
-                        ToolbarItem(placement:.topBarLeading){syncButton}
-                        navigationMenu
-                    }
+                    .toolbar { ToolbarItem(placement:.topBarLeading){syncButton} }
             } detail: {
                 iPadDetail
             }
@@ -170,11 +166,10 @@ struct LearningView: View {
     }
     private var homeTab:some View {
         NavigationStack {
-            LearningHomeView(model:model,reader:reader,journal:journal,layout:homeLayout,onContinue:{openStudy()},onReview:startReview,onOpen:openLocation,onSettings:{settings=true},onCourses:{if sizeClass == .regular {courses=true}else{tab = .catalog}},onClassroom:{classrooms=true},onSearch:{globalSearch=true},onPractice:{practiceFilter=$0;practiceLibrary=true},onPDF:{pdfReader=true},onAskAI:sizeClass == .regular ? {context in homeAIContext=context;openAssistant(.ask)} : nil)
+            LearningHomeView(model:model,reader:reader,journal:journal,onContinue:{openStudy()},onReview:startReview,onOpen:openLocation,onSettings:{settings=true},onCourses:{if sizeClass == .regular {courses=true}else{tab = .catalog}},onClassroom:{classrooms=true},onSearch:{globalSearch=true},onPractice:{practiceFilter=$0;practiceLibrary=true},onPDF:{pdfReader=true},onAgent:{openAgent()},onGlossary:{openGlossary()},hasGlossary:glossaryCatalog != nil,onAskAI:{context in homeAIContext=context;openAssistant(.ask)})
                 .navigationDestination(isPresented:homeStudyBinding) {
                     StudyScreenLazy(presented:homeStudyBinding,content:{AnyView(studyScreen)})
                 }
-                .toolbar { navigationMenu }
         }
     }
     private var catalogTab:some View {
@@ -183,10 +178,7 @@ struct LearningView: View {
                 .navigationDestination(isPresented:catalogStudyBinding) {
                     StudyScreenLazy(presented:catalogStudyBinding,content:{AnyView(studyScreen)})
                 }
-                .toolbar {
-                    ToolbarItem(placement:.topBarLeading){syncButton}
-                    navigationMenu
-                }
+                .toolbar { ToolbarItem(placement:.topBarLeading){syncButton} }
         }
     }
     private var homeStudyBinding:Binding<Bool> {
@@ -201,10 +193,7 @@ struct LearningView: View {
             readerContent.opacity(reviewID==nil ? 1:0).allowsHitTesting(reviewID==nil).accessibilityHidden(reviewID != nil)
             if let reviewID {
                 PracticeDetailView(id:reviewID)
-                    .toolbar {
-                        ToolbarItem(placement:.topBarLeading){Button("回到正文"){self.reviewID=nil}}
-                        navigationMenu
-                    }
+                    .toolbar { ToolbarItem(placement:.topBarLeading){Button("回到正文"){self.reviewID=nil}} }
             }
         }
         .toolbar(.hidden, for:.tabBar)
@@ -217,49 +206,26 @@ struct LearningView: View {
         .disabled(model.syncing || model.selected == nil)
         .accessibilityLabel("从 GitHub 同步课程")
     }
-    @ToolbarContentBuilder private var navigationMenu:some ToolbarContent {
-        ToolbarItem(placement:.topBarTrailing){Menu{
-            if sizeClass != .regular {
-                Section("页面"){ForEach(LearningTab.allCases){page in Button(page.title,systemImage:page.symbol){studyPresented=false;tab=page}}}
-            }
-            Section("学习工具") {
-                        Button("知序 Agent",systemImage:"sparkles"){openAgent()}
-                        Button("本地讲解",systemImage:"tray.full"){localStudies=true}
-                        Button("课程术语库",systemImage:"text.book.closed"){reader.send("glossary")}.disabled(reader.state?.hasDocument != true)
-                        Button("今日复习与错题集",systemImage:"star"){practiceFilter=0;practiceLibrary=true}
-                Button("课程仓库",systemImage:"books.vertical"){courses=true}
-            }
-            Button("设置",systemImage:"gearshape"){settings=true}
-        }label:{Image(systemName:"ellipsis.circle")}.accessibilityLabel("页面、学习工具与设置")}
-    }
     @ViewBuilder private var courseSidebar:some View {
         if let snapshot=model.snapshot {
-            CourseCatalogView(snapshot:snapshot,courseID:model.selected?.id ?? "",reader:reader,visibility:catalogVisibility,html:webWorkspace,pdf:pdfLibrary,notes:handwrittenNotes,onOpenPDF:openPDF,onCourses:{courses=true},onStudies:{localStudies=true},onAgent:{openAgent()},onLocalFiles:{localCourseFiles=true},onOpen:open,showsNotes:sizeClass == .regular,selectedNoteID:selectedNoteID,onCreateNote:createNote,onOpenNote:openNote,onDeleteNote:deleteNote).id(snapshot.id)
+            CourseCatalogView(snapshot:snapshot,courseID:model.selected?.id ?? "",reader:reader,visibility:catalogVisibility,html:webWorkspace,pdf:pdfLibrary,notes:handwrittenNotes,onOpenPDF:openPDF,onCourses:{courses=true},onStudies:{localStudies=true},onAgent:{openAgent()},onGlossary:glossaryCatalog == nil ? nil : {openGlossary()},onLocalFiles:{localCourseFiles=true},onOpen:open,showsNotes:sizeClass == .regular,selectedNoteID:selectedNoteID,onCreateNote:createNote,onOpenNote:openNote,onDeleteNote:deleteNote).id(snapshot.id)
         } else {
             CourseCatalogEmptyView(html:webWorkspace,pdf:pdfLibrary,notes:handwrittenNotes,onOpenPDF:openPDF,onCourses:{courses=true},onStudies:{localStudies=true},onAgent:{openAgent()},showsNotes:sizeClass == .regular,selectedNoteID:selectedNoteID,onCreateNote:createNote,onOpenNote:openNote,onDeleteNote:deleteNote)
         }
     }
     @ViewBuilder private var readerMenu:some View {
-        Button("加入章节回顾",systemImage:"calendar.badge.plus"){chapterSource=currentLocation}.disabled(currentLocation==nil)
-        Button("搜索", systemImage: "magnifyingglass") { globalSearch = true }
-        Button("前进", systemImage: "chevron.right") { reader.send("forward") }.disabled(reader.state?.canForward != true)
-        Button("历史记录", systemImage: "clock") { history = true }
-        Button("今日复习与错题集",systemImage:"star"){practiceFilter=0;practiceLibrary=true}
-        Section("讲一讲") {
-            Button("拍照提问", systemImage: "camera") { interaction.media = .camera }
-            Button("选择图片", systemImage: "photo") { interaction.media = .library }
-        }
-        Button("对应笔记或练习", systemImage: "arrow.left.arrow.right") { reader.send("counterpart") }.disabled(reader.state?.counterpart.isEmpty != false)
-        Button(reader.state?.pinned == true ? "取消置顶" : "置顶本页", systemImage: "pin") { reader.send("pin") }
-        Button("导出试卷 PDF",systemImage:"printer") {exportPaper=true}
-            .disabled(reader.state?.documentKind != "exercise" || reader.state?.hasDocument != true)
-        Section("阅读") {
-            Button(reader.state?.previews == true ? "关闭三维预览" : "开启三维预览", systemImage: "cube") { reader.send("previews") }
+        Section("学习") {
+            Button("加入章节回顾",systemImage:"calendar.badge.plus"){chapterSource=currentLocation}.disabled(currentLocation==nil)
+            Button("课程术语库",systemImage:"text.book.closed"){openGlossary()}.disabled(glossaryCatalog == nil)
+            Button("对应笔记或练习", systemImage: "arrow.left.arrow.right") { reader.send("counterpart") }.disabled(reader.state?.counterpart.isEmpty != false)
+            Button("导出试卷 PDF",systemImage:"printer") {exportPaper=true}
+                .disabled(reader.state?.documentKind != "exercise" || reader.state?.hasDocument != true)
         }
         Section {
-            Button("刷新课程", systemImage: "arrow.clockwise") { model.sync() }.disabled(model.syncing || model.selected == nil)
-            Button("设置", systemImage: "gearshape") { settings = true }
-            Button("关于",systemImage:"info.circle"){about=true}
+            Button("搜索", systemImage: "magnifyingglass") { globalSearch = true }
+            Button("历史记录", systemImage: "clock") { history = true }
+            Button(reader.state?.pinned == true ? "取消置顶" : "置顶本页", systemImage: "pin") { reader.send("pin") }
+            Button(reader.state?.previews == true ? "关闭三维预览" : "开启三维预览", systemImage: "cube") { reader.send("previews") }
         }
     }
     private var readerContent:some View {
@@ -329,11 +295,9 @@ struct LearningView: View {
     }
     private var readerDetail:some View {
         personalPresentations
-            .sheet(isPresented:$about){AboutView()}
-            .sheet(isPresented:$agentWorkspace,onDismiss:{pendingAgentCommand="";pendingAgentNoteID=nil}){AgentWorkspaceView(notes:agentNotes,initialCommand:pendingAgentCommand,initialNoteID:pendingAgentNoteID)}
             .sheet(isPresented:$classrooms){ClassroomLibraryView(workspace:classroom,model:model,source:currentLocation)}
             .sheet(item:$chapterSource){source in ChapterReviewEditor(source:source,journal:journal,onRead:{openLocation(source)})}
-            .sheet(isPresented: $settings) { AppSettingsView(model: model,reader:reader,journal:journal,classroom:classroom,homeLayout:homeLayout,pdfLibrary:pdfLibrary) }
+            .sheet(isPresented: $settings) { AppSettingsView(model: model,journal:journal,classroom:classroom,pdfLibrary:pdfLibrary) }
             .sheet(isPresented: $pdfReader) { PDFLibraryView(library:pdfLibrary) }
             .sheet(item:$selectedPDF) { file in PDFReaderView(title:file.name,url:pdfLibrary.fileURL(for:file),documentID:file.id) }
             .sheet(isPresented: $globalSearch) {
@@ -344,6 +308,7 @@ struct LearningView: View {
                 Button("知道了") { model.issue = nil }
             } message: { Text(model.issue ?? "") }
             .task {
+                reader.glossaryMode=glossaryMode
                 AgentToolWorkspace.shared.connect(model:model,ai:ai,classroom:classroom,journal:journal,pdfs:pdfLibrary)
                 ai.practice.onOpenQuestion=startReview
                 ai.study.onOpenSource={source in
@@ -367,12 +332,7 @@ struct LearningView: View {
                 }
                 ai.practice.onOpen={practiceFilter=0;practiceLibrary=true}
                 reader.onCheckpointMistake={ai.practice.captureCheckpoint($0,courseID:$1)}
-                reader.onGlossary={ids in
-                    do {
-                        guard let data=model.snapshot?.course.indices["glossary.json"] else {throw ReaderError.invalidIndex}
-                        glossaryPresentation=GlossaryPresentation(catalog:try JSONDecoder().decode(CourseGlossaryCatalog.self,from:data),courseID:model.selected?.id ?? "",selected:ids)
-                    }catch{model.issue=error.localizedDescription}
-                }
+                reader.onGlossary={ids in openGlossary(ids)}
                 reader.onAnnotationStatus={ids in let next=Set(ids);if ai.annotations.unresolved != next {ai.annotations.unresolved=next}}
                 reader.onAnnotation={ids in if ids.count>1 {markChoices=ids;chooseMark=true}else if let id=ids.first {openMark(id)}}
                 reader.onMark={load,note in
@@ -395,6 +355,7 @@ struct LearningView: View {
                 reader.selectionActions=ai.settings.actions
                 reader.annotationData={ai.study.annotations(courseID:model.selected?.id ?? "")+ai.annotations.marks(courseID:model.selected?.id ?? "")}
                 await model.start()
+                loadGlossaryCatalog()
                 reader.refreshAnnotations()
             }
             .onReceive(ai.annotations.$items){_ in Task{@MainActor in reader.refreshAnnotations()}}
@@ -402,10 +363,12 @@ struct LearningView: View {
             .onReceive(ai.study.$hiddenAnnotations){_ in Task{@MainActor in reader.refreshAnnotations()}}
             .onReceive(NotificationCenter.default.publisher(for:UIApplication.significantTimeChangeNotification)){_ in ai.practice.refresh()}
             .onReceive(ai.$settings) { reader.selectionActions=$0.actions }
-            .onChange(of: model.library.selectedID) { _ in reader.state = nil }
+            .onChange(of: model.library.selectedID) { _ in reader.state = nil;loadGlossaryCatalog() }
+            .onChange(of: model.snapshot?.id) { _, _ in loadGlossaryCatalog() }
             .onChange(of: readerFontScale) { _, _ in reader.applyAppearance() }
             .onChange(of: readerLineHeight) { _, _ in reader.applyAppearance() }
             .onChange(of: readerWidth) { _, _ in reader.applyAppearance() }
+            .onChange(of: glossaryMode) { _, mode in reader.glossaryMode=mode;if reader.webView != nil {reader.send("glossaryMode",payload:["mode":mode])} }
             .onChange(of: scenePhase) { value in if value == .active { ai.practice.refresh();model.sync(automatic: true) } else {ai.study.flush()} }
     }
     private var currentLocation:LearningLocation? {
@@ -494,8 +457,7 @@ struct LearningView: View {
     private func openAgent(command:String="",noteID:UUID?=nil) {
         pendingAgentCommand=command
         pendingAgentNoteID=noteID
-        if sizeClass == .regular { openAssistant(.agent) }
-        else { agentWorkspace=true }
+        openAssistant(.agent)
     }
     private func createAgentNoteFromURL(title:String,body:String) {
         let now=Date()
@@ -532,9 +494,17 @@ struct LearningView: View {
         if let item=ai.annotations.items.first(where:{$0.id==id && $0.source.courseID==model.selected?.id}){personalAnnotation=item}
         else if let record=ai.study.record(id),record.source?.courseID==model.selected?.id {annotationRecord=record}
     }
+    private func loadGlossaryCatalog() {
+        guard let data=model.snapshot?.course.indices["glossary.json"] else { glossaryCatalog=nil;return }
+        glossaryCatalog=try? CourseGlossary.decodeCatalog(data)
+    }
+    private func openGlossary(_ selected:[String]=[]) {
+        guard let catalog=glossaryCatalog else { model.issue="当前课程没有术语库。";return }
+        glossaryPresentation=GlossaryPresentation(catalog:catalog,courseID:model.selected?.id ?? "",selected:selected)
+    }
     private var courseGlossary: CourseGlossaryContext? {
         guard let data=model.snapshot?.course.indices["glossary.json"] else { return nil }
-        return try? CourseGlossaryContext(data:data,courseID:model.selected?.id ?? "",mode:reader.state?.glossaryMode ?? "once") { target in
+        return try? CourseGlossaryContext(data:data,courseID:model.selected?.id ?? "",mode:glossaryMode) { target in
             reference=nil
             open(target)
         }

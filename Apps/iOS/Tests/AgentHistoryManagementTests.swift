@@ -27,16 +27,4 @@ final class AgentHistoryManagementTests:XCTestCase {
         XCTAssertTrue(AgentReportStore(root:reports,checkpointDirectory:root).reports.isEmpty)
         XCTAssertEqual(try Data(contentsOf:artifact),Data("保留产物".utf8))
     }
-    @MainActor func testEvidenceModuleCanMoveHideAndSurviveReload()throws {
-        let name="HomeLayoutTests-"+UUID().uuidString
-        let defaults=try XCTUnwrap(UserDefaults(suiteName:name))
-        defer{defaults.removePersistentDomain(forName:name)}
-        let store=HomeLayoutStore(defaults:defaults)
-        XCTAssertEqual(store.visibleModules.first,.evidence)
-        store.move(from:IndexSet(integer:0),to:store.layout.order.count)
-        XCTAssertEqual(store.visibleModules.last,.evidence)
-        store.setVisible(.evidence,false)
-        let restored=HomeLayoutStore(defaults:defaults)
-        XCTAssertFalse(restored.visibleModules.contains(.evidence));XCTAssertEqual(restored.layout.order.last,.evidence)
-    }
 }

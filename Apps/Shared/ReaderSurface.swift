@@ -21,6 +21,7 @@ final class ReaderController: ObservableObject {
     var annotationData:(()->[[String:String]])?
     var onCheckpointMistake:((CheckpointLocation,String)->Void)?
     var onGlossary:(([String])->Void)?
+    var glossaryMode:String = "once"
     var onAnnotationStatus:(([String])->Void)?
     var onAnnotation:(([String])->Void)?
     func refreshAnnotations(){
@@ -92,7 +93,10 @@ struct ReaderSurface: PlatformReaderView {
         if let source = try? ReaderAssets.nativeFetch {
             configuration.userContentController.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
-        let identity = "window.READER_SOURCE_ID=" + String(decoding: try! JSONEncoder().encode(sourceID), as: UTF8.self) + ";window.READER_LEGACY=" + (legacy ? "true" : "false") + ";"
+        var identity = "window.READER_SOURCE_ID=" + String(decoding: try! JSONEncoder().encode(sourceID), as: UTF8.self) + ";window.READER_LEGACY=" + (legacy ? "true" : "false") + ";"
+        #if os(iOS)
+        identity += "window.READER_GLOSSARY_MODE=" + String(decoding: try! JSONEncoder().encode(controller.glossaryMode), as: UTF8.self) + ";"
+        #endif
         let seed = "window.READER_LEGACY_STATE=" + String(decoding: try! JSONEncoder().encode(legacy ? legacyState : [:]), as: UTF8.self) + ";"
         configuration.userContentController.addUserScript(WKUserScript(source: identity + seed, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         #if os(iOS)

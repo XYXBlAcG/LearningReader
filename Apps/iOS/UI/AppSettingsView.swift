@@ -2,10 +2,8 @@ import SwiftUI
 
 struct AppSettingsView: View {
     @ObservedObject var model: ReaderModel
-    @ObservedObject var reader:ReaderController
     @ObservedObject var journal:LearningJournal
     @ObservedObject var classroom:ClassroomWorkspace
-    @ObservedObject var homeLayout:HomeLayoutStore
     @ObservedObject var pdfLibrary:LocalPDFLibrary
     @Environment(\.dismiss) private var dismiss
     @State private var github = false
@@ -14,21 +12,21 @@ struct AppSettingsView: View {
     @State private var about = false
     @State private var pdfReader = false
     @AppStorage("agentApprovalMode") private var approvalMode = ApprovalMode.ask.rawValue
+    @AppStorage("glossaryMode") private var glossaryMode = "once"
     var body: some View {
         NavigationStack {
             Form {
                 Section("学习") {
-                    NavigationLink("首页模块") { HomeLayoutSettingsView(layout:homeLayout) }
                     NavigationLink("复习与提醒") { PracticeSettingsView() }
                     Button("PDF 文件") { pdfReader = true }
                 }
                 Section("阅读") {
                     NavigationLink("阅读外观") { ReaderAppearanceSettingsView() }
-                    Picker("术语自动标注",selection:Binding(get:{reader.state?.glossaryMode ?? "once"},set:{reader.send("glossaryMode",payload:["mode":$0])})) {
+                    Picker("术语自动标注",selection:$glossaryMode) {
                         Text("每篇首次出现").tag("once")
                         Text("全部出现位置").tag("all")
                         Text("关闭自动标注").tag("off")
-                    }.disabled(reader.state?.hasDocument != true)
+                    }
                 }
                 Section("AI") {
                     Button("AI 服务与提示词") { ai = true }

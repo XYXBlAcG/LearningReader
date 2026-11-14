@@ -1,8 +1,32 @@
 import Foundation
 import JavaScriptCore
 
+public struct CourseGlossaryCatalog: Decodable, Sendable {
+    public struct Term: Decodable, Identifiable, Hashable, Sendable {
+        public struct Note: Decodable, Hashable, Sendable {
+            public let kind: DocumentKind
+            public let path: String
+            public let anchor: String
+            public let label: String
+            public let documentLabel: String
+            public var target: ReaderDocumentTarget { .init(kind: kind, path: path, anchor: anchor) }
+        }
+        public let id: String
+        public let term: String
+        public let aliases: [String]
+        public let subject: String
+        public let body: String
+        public let notes: [Note]
+        public let related: [String]
+    }
+    public let terms: [Term]
+}
+
 public enum CourseGlossary {
     public static let directories = ["术语", "glossary"]
+    public static func decodeCatalog(_ data: Data) throws -> CourseGlossaryCatalog {
+        try JSONDecoder().decode(CourseGlossaryCatalog.self, from: data)
+    }
     public static func contains(_ path: String) -> Bool {
         directories.contains(String(path.split(separator: "/").first ?? ""))
     }

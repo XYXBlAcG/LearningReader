@@ -313,10 +313,10 @@ struct AgentWorkspaceView: View {
                 }
                 composer
             }
-            .background(AppTheme.pageBackground)
+            .background(Color(uiColor:.systemBackground))
             .navigationTitle("知序 Agent")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(AppTheme.pageBackground, for: .navigationBar)
+            .toolbarBackground(Color(uiColor:.systemBackground), for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("完成") { close() } }

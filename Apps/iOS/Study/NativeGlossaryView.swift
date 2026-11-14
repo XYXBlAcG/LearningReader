@@ -1,26 +1,6 @@
 import SwiftUI
 import LearningCore
 
-struct CourseGlossaryCatalog:Decodable {
-    struct Term:Decodable,Identifiable,Hashable {
-        struct Note:Decodable,Hashable {
-            let kind:DocumentKind
-            let path:String
-            let anchor:String
-            let label:String
-            let documentLabel:String
-            var target:ReaderDocumentTarget {.init(kind:kind,path:path,anchor:anchor)}
-        }
-        let id:String
-        let term:String
-        let aliases:[String]
-        let subject:String
-        let body:String
-        let notes:[Note]
-        let related:[String]
-    }
-    let terms:[Term]
-}
 struct GlossaryPresentation:Identifiable {
     let id=UUID()
     let catalog:CourseGlossaryCatalog

@@ -78,13 +78,6 @@ final class LearningHomeTests:XCTestCase {
         XCTAssertThrowsError(try AIStudyItemValidator.parse(empty, sourceText: ""))
     }
 
-    func testHomeLayoutDecodesLegacyCalendarKey() throws {
-        let data = Data(#"{"order":["askAI","review"],"hidden":["review"],"showCalendar":false}"#.utf8)
-        let layout = try JSONDecoder().decode(HomeLayout.self, from: data)
-        XCTAssertEqual(layout.order, [.askAI, .review])
-        XCTAssertEqual(layout.hidden, Set([.review]))
-    }
-
     func testJournalRoundTripAndChapterReviewHasOneIdentity() throws {
         let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:url)}
