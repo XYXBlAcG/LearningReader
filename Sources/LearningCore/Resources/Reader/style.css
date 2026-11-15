@@ -1040,6 +1040,8 @@ body.native-reader #article { padding-bottom: calc(140px + env(safe-area-inset-b
 }
 
 .native-reader .question-actions {gap:4px;}
-.native-reader .question-actions .question-action {box-sizing:border-box;position:static;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;min-height:36px;padding:7px;border:0;border-radius:9px;background:var(--card);color:var(--accent);opacity:1;vertical-align:middle;cursor:pointer;}
+.native-reader .question-actions .question-action {box-sizing:border-box;position:static;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;min-height:30px;padding:5px;border:0;border-radius:6px;background:transparent;color:var(--ink);opacity:1;vertical-align:middle;cursor:pointer;}
 .native-reader .question-actions .question-action[hidden] {display:none;}
 .native-reader .question-actions .question-action:focus-visible {outline:2px solid currentColor;outline-offset:2px;}
+
+.native-reader .question-action-symbol {display:block;width:18px;height:18px;background:currentColor;mask-size:contain;mask-position:center;mask-repeat:no-repeat;}

@@ -63,7 +63,6 @@ import LearningCore
                 }else if let issue{ContentUnavailableView("工具库无法读取",systemImage:"exclamationmark.triangle",description:Text(issue))}else{VStack(spacing:16){HStack{Label("筛选",systemImage:"line.3.horizontal.decrease");Spacer();Text("正在读取")}.foregroundStyle(.secondary).frame(height:36);LazyVGrid(columns:[GridItem(.adaptive(minimum:290),spacing:16)],spacing:16){ForEach(0..<6,id:\.self){_ in RoundedRectangle(cornerRadius:20).fill(.quaternary).frame(height:181)}}}.padding()}
             }.background(Color(uiColor:.systemGroupedBackground))
             .overlay{if catalog==nil && issue==nil{ProgressView("正在读取工具卡…").padding(24).background(.regularMaterial,in:RoundedRectangle(cornerRadius:18))}}
-            .transaction{$0.animation=nil}
             .presentationBackground(Color(uiColor:.systemGroupedBackground))
             .navigationTitle("解题工具箱")
             .searchable(text:$query,prompt:"搜索名称、工具 ID 或内容")

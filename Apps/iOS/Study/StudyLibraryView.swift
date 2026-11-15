@@ -154,7 +154,7 @@ struct SavedStudyView:View {
             }
             Button(library.hiddenAnnotations.contains(record.id.uuidString) ? "恢复原文高亮":"取消原文高亮"){library.toggleAnnotation(record.id)}
             Button("修改讲解内容",systemImage:"pencil"){editedAnswer=version?.answer ?? "";editingAnswer=true}
-            Button("复制讲解",systemImage:"doc.on.doc"){UIPasteboard.general.string=version?.transcript}
+            Button("复制讲解",systemImage:QuestionActionIcon.copy.symbol){UIPasteboard.general.string=version?.transcript}
             Button("导出 Markdown",systemImage:"square.and.arrow.up"){
                 var markdown="# "+record.title+"\n\n## 题目\n\n"+record.question+"\n\n## 讲解\n\n"+(version?.transcript ?? "")
                 if let image=record.initial.image {markdown="![题图](data:"+image.mimeType+";base64,"+image.data.base64EncodedString()+")\n\n"+markdown}

@@ -4,6 +4,16 @@ import ZIPFoundation
 @testable import LearningReader
 
 final class CourseSyncPresentationTests:XCTestCase {
+    @MainActor func testBrowserIconsUseTheNativeSymbols()throws {
+        let icons=try XCTUnwrap(JSONSerialization.jsonObject(with:Data(QuestionActionIcon.browserJSON.utf8)) as? [String:String])
+        XCTAssertEqual(icons.count,QuestionActionIcon.allCases.count)
+        XCTAssertEqual(QuestionActionIcon.copy.symbol,"doc.on.doc")
+        for icon in QuestionActionIcon.allCases {
+            let encoded=try XCTUnwrap(icons[icon.rawValue]?.split(separator:",").last)
+            XCTAssertNotNil(Data(base64Encoded:String(encoded)))
+        }
+    }
+
     @MainActor func testManualCheckAndDownloadFailureKeepOfflineSnapshot()async throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:root)}
@@ -28,7 +38,9 @@ final class CourseSyncPresentationTests:XCTestCase {
         for _ in 0..<500{if !model.syncing{break};try await Task.sleep(for:.milliseconds(10))}
         XCTAssertEqual(model.syncPresentation?.phase,.completed)
         XCTAssertEqual(model.syncPresentation?.upToDate,true)
+        let presentationID=model.syncPresentation?.id
         SyncPresentationFixture.updated=true;model.sync()
+        XCTAssertEqual(model.syncPresentation?.id,presentationID)
         for _ in 0..<500{if !model.syncing{break};try await Task.sleep(for:.milliseconds(10))}
         XCTAssertEqual(model.syncPresentation?.phase,.failed)
         XCTAssertEqual(model.syncPresentation?.failureStage,.downloading)

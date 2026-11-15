@@ -279,7 +279,7 @@ struct LearningView: View {
     }
     private var personalPresentations:some View {
         studyPresentations
-            .sheet(item:$model.syncPresentation){_ in CourseSyncPopup(model:model,onDismiss:{model.syncPresentation=nil},onRetry:{model.syncPresentation=nil;model.sync()})}
+            .sheet(item:$model.syncPresentation){progress in CourseSyncPopup(model:model,progress:progress,onRetry:{model.sync()})}
             .sheet(isPresented: $courses) { CourseLibraryView(model: model) }
             .sheet(item:$questionTools){question in if let snapshot=model.snapshot,let source=model.selected{QuestionToolboxView(context:.init(snapshot:snapshot,courseID:source.id,open:open),question:question)}}
             .sheet(isPresented:$toolbox){if let snapshot=model.snapshot,let source=model.selected{ToolboxView(snapshot:snapshot,courseID:source.id,onOpen:open)}}

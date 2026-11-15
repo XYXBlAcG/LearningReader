@@ -143,7 +143,7 @@ final class ReaderModel: ObservableObject {
         syncing = true
         let ticket = generation
         #if os(iOS)
-        let progressID=UUID()
+        let progressID=syncPresentation?.id ?? UUID()
         var presented=source.localPath==nil && !automatic
         if presented{syncPresentation = .init(id:progressID,course:source.title,phase:.checking)}
         #endif

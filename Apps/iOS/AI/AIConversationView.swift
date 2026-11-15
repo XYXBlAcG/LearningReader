@@ -66,7 +66,7 @@ struct AIConversationView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button("保存到本地",systemImage:"square.and.arrow.down"){save()}.disabled(!session.record.hasAnswer)
-                        Button("复制回答", systemImage: "doc.on.doc") { UIPasteboard.general.string = session.answer;toast.show("已复制回答",icon:"doc.on.doc") }.disabled(session.answer.isEmpty)
+                        Button("复制回答", systemImage: QuestionActionIcon.copy.symbol) { UIPasteboard.general.string = session.answer;toast.show("已复制回答",icon:QuestionActionIcon.copy.symbol) }.disabled(session.answer.isEmpty)
                         Button("重新讲解", systemImage: "arrow.clockwise") { session.retry() }.disabled(session.running)
                         Button("生成闪卡与题目", systemImage: "rectangle.stack.badge.plus") { generateStudyItems() }
                             .disabled(session.running || session.answer.isEmpty || generatingStudyItems)
@@ -123,7 +123,7 @@ struct AIConversationView: View {
                     ForEach(session.citations) { source in
                         Button {
                             UIPasteboard.general.string=[source.path,source.title].filter{!$0.isEmpty}.joined(separator:"\n")
-                            toast.show("已复制来源",icon:"doc.on.doc")
+                            toast.show("已复制来源",icon:QuestionActionIcon.copy.symbol)
                         } label: {
                             HStack(spacing:6) {
                                 Text("[\(source.id)]").font(.caption2.monospaced())

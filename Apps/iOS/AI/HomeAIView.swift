@@ -216,7 +216,7 @@ struct HomeAIView: View {
         Menu {
             if conversation != nil {
                 Button("保存到本地", systemImage: "square.and.arrow.down") { save() }
-                Button("复制回答", systemImage: "doc.on.doc") { copy() }
+                Button("复制回答", systemImage: QuestionActionIcon.copy.symbol) { copy() }
                 Button("新对话", systemImage: "square.and.pencil") { newConversation() }
             }
             Button("拍照提问", systemImage: "camera") { media = .camera }
@@ -306,6 +306,6 @@ struct HomeAIView: View {
     private func copy() {
         guard let conversation, !conversation.answer.isEmpty else { return }
         UIPasteboard.general.string = conversation.answer
-        toast.show("已复制回答", icon: "doc.on.doc")
+        toast.show("已复制回答", icon: QuestionActionIcon.copy.symbol)
     }
 }

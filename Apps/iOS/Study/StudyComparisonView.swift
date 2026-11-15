@@ -21,8 +21,8 @@ struct StudyComparisonView<Answer:View>:View {
                 HStack(spacing:6) {
                     Text("题目／所选内容").font(.caption).foregroundStyle(.secondary)
                     Spacer(minLength:8)
-                    Button { UIPasteboard.general.string=question;toast.show("已复制题目",icon:"doc.on.doc") } label:{
-                        Image(systemName:"doc.on.doc").font(.system(size:14,weight:.semibold)).frame(width:30,height:30).contentShape(Rectangle())
+                    Button { UIPasteboard.general.string=question;toast.show("已复制题目",icon:QuestionActionIcon.copy.symbol) } label:{
+                        Image(systemName:QuestionActionIcon.copy.symbol).font(.system(size:14,weight:.semibold)).frame(width:30,height:30).contentShape(Rectangle())
                     }.accessibilityLabel("复制题目")
                     Button { expanded=true } label:{
                         Image(systemName:"arrow.up.left.and.arrow.down.right").font(.system(size:14,weight:.semibold)).frame(width:30,height:30).contentShape(Rectangle())

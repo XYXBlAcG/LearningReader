@@ -98,6 +98,7 @@ struct ReaderSurface: PlatformReaderView {
         }
         var identity = "window.READER_SOURCE_ID=" + String(decoding: try! JSONEncoder().encode(sourceID), as: UTF8.self) + ";window.READER_LEGACY=" + (legacy ? "true" : "false") + ";"
         #if os(iOS)
+        identity += "window.READER_QUESTION_ICONS="+QuestionActionIcon.browserJSON+";"
         identity += "window.READER_SHOW_QUESTION_TOOLS="+(UserDefaults.standard.bool(forKey:"showQuestionTools") ? "true":"false")+";"
         identity += "window.READER_GLOSSARY_MODE=" + String(decoding: try! JSONEncoder().encode(controller.glossaryMode), as: UTF8.self) + ";"
         #endif
