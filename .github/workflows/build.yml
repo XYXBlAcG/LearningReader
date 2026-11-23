@@ -47,6 +47,8 @@ jobs:
           node Tools/test_reader.mjs
       - name: Core checks
         run: swift test --filter 'ToolboxRecallTests|RecallTests|ToolboxTests|CourseWorkspaceTests|CourseFileWriterTests|AgentStagingTests|AgentActionTests|AgentRepairTests|AgentContextTests|CourseTests|GitHubTests|WorkflowTests|HTMLImportTests|HTMLLibraryTests|ReviewSessionTests|WebPageTests|AITests|AITransportTests|AICitationTests|AISelectionTests|AIUsageTests|OpenCodeTests|StudySourceTests|CourseNavigationTests|CourseSearchTests|StudyRecordTests|StudyLibraryTests|CheckpointTests|CheckpointStoreTests|GlossaryTests|PracticeTests|LearningInsightTests|AnnotationTests'
+      - name: Keyboard core checks
+        run: swift test --package-path Apps/iOS/MathKeyboard
       - name: Course templates
         run: |
           swift run course validate Templates/minimal-course
@@ -96,6 +98,7 @@ jobs:
           test -d build/ipa/Payload/LearningReader.app/LearningReader_LearningCore.bundle
           cd build/ipa
           ditto -c -k --keepParent Payload LearningReader-unsigned.ipa
+          python3 ../../Tools/validate_keyboard_ipa.py LearningReader-unsigned.ipa
           shasum -a 256 LearningReader-unsigned.ipa > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:

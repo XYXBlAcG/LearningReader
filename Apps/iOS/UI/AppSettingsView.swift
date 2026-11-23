@@ -23,6 +23,7 @@ struct AppSettingsView: View {
                 Section("学习") {
                     NavigationLink("复习与提醒") { PracticeSettingsView() }
                     Button("PDF 文件") { pdfReader = true }
+                    NavigationLink("数学键盘", destination: KeyboardLayoutView.init)
                 }
                 Section("阅读") {
                     Toggle("显示题目工具按钮",isOn:$showQuestionTools)

@@ -19,3 +19,5 @@
 - [iOS 课堂资料与 AI 整理](课堂记录.md)
 
 - [iOS 解题工具箱](解题工具箱.md)
+
+- [知序数学键盘的安装、签名与验收](../Apps/iOS/MathKeyboard/README.md)

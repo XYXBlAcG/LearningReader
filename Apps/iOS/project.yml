@@ -8,11 +8,13 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
 configFiles:
-  Debug: ../../Config/iOS-Version.xcconfig
-  Release: ../../Config/iOS-Version.xcconfig
+  Debug: ../../Config/iOS-Debug.xcconfig
+  Release: ../../Config/iOS.xcconfig
 packages:
   LearningCore:
     path: ../..
+  MathKeyboard:
+    path: MathKeyboard
   SwiftMath:
     url: https://github.com/mgriebling/SwiftMath.git
     from: 1.7.3
@@ -23,9 +25,6 @@ targets:
   LearningReader:
     type: application
     platform: iOS
-    configFiles:
-      Debug: ../../Config/iOS-Debug.xcconfig
-      Release: ../../Config/iOS.xcconfig
     info:
       path: Generated-Info.plist
       properties:
@@ -66,8 +65,14 @@ targets:
         product: SwiftMath
       - package: ZIPFoundation
         product: ZIPFoundation
+      - package: MathKeyboard
+        product: MathEditorCore
+      - target: MathKeyboardExtension
+        embed: true
     settings:
       base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(inherited)
+        CODE_SIGN_ENTITLEMENTS: $(ZHIXU_KEYBOARD_GROUP_ENTITLEMENTS)
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: 知序
@@ -79,6 +84,39 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+  MathKeyboardExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: MathKeyboard/Extension
+    info:
+      path: Generated-MathKeyboard-Info.plist
+      properties:
+        CFBundleDisplayName: 知序数学
+        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleLocalizations: [zh-Hans]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            IsASCIICapable: true
+            PrimaryLanguage: zh-Hans
+            PrefersRightToLeft: false
+            RequestsOpenAccess: false
+    dependencies:
+      - package: MathKeyboard
+        product: MathEditorCore
+      - package: MathKeyboard
+        product: MathKeyboardUI
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(inherited).MathKeyboard
+        CODE_SIGN_ENTITLEMENTS: $(ZHIXU_KEYBOARD_GROUP_ENTITLEMENTS)
+        TARGETED_DEVICE_FAMILY: "1,2"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
   ReaderPDFTests:
     type: bundle.unit-test
     platform: iOS
