@@ -16,17 +16,39 @@ public struct CourseSearchIndex: Sendable {
         let heading: String
         let title: String
         let body: String
+        let quality: ContentQuality
     }
 
     private let entries: [Entry]
 
-    public init(data: Data) throws {
+    private struct ContentQuality: Sendable {
+        let lengthBonus: Int
+        let navigation: Bool
+
+        init(source: String?, path: String) {
+            let lines = source?.split(whereSeparator: \.isNewline) ?? []
+            let body = lines.filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("#") }
+            let prose = body.filter { !$0.contains("](") && !$0.contains("[[") }
+            let characters = prose.reduce(0) { $0 + $1.count }
+            let linked = body.count - prose.count
+            let filename = (path as NSString).lastPathComponent
+            let namedEntry = filename.contains("章节入口") || filename.contains("课程入口")
+            navigation = characters < 160 && (namedEntry || (linked >= 2 && linked * 2 >= body.count))
+            let bytes = source?.utf8.count ?? 0
+            lengthBonus = min(160, characters / 35 + bytes / 300)
+        }
+    }
+
+    public init(data: Data, documents: [CourseDocument] = []) throws {
         let payload = try JSONDecoder().decode(Payload.self, from: data)
+        let quality = Dictionary(documents.map { document in
+            (document.kind.rawValue + ":" + document.path, ContentQuality(source: document.source, path: document.path))
+        }, uniquingKeysWith: { first, _ in first })
         entries = payload.sections.map { section in
             let heading = Self.normalize(section.heading ?? "")
                 .replacingOccurrences(of: #"^(?:\d+[.、_\-\s]+|[a-z]+-\w+-\d+\s+)"#, with: "", options: .regularExpression)
             let title = Self.normalize(section.documentLabel?.components(separatedBy: " · ").last ?? "")
-            return Entry(section: section, heading: heading, title: title, body: Self.normalize(section.text))
+            return Entry(section: section, heading: heading, title: title, body: Self.normalize(section.text), quality: quality[section.kind.rawValue + ":" + section.path] ?? ContentQuality(source: nil, path: section.path))
         }
     }
 
@@ -56,8 +78,10 @@ public struct CourseSearchIndex: Sendable {
                 let nearby = entry.body[start...].prefix(120)
                 if terms.allSatisfy({ nearby.contains($0) }) { score += 90 }
             }
+            score += entry.quality.lengthBonus
+            if entry.quality.navigation, !phrase.contains("入口"), !phrase.contains("目录") { score -= 1600 }
             let key = section.kind.rawValue + ":" + section.path
-            if score > (best[key]?.score ?? -1) { best[key] = (index, score) }
+            if score > (best[key]?.score ?? Int.min) { best[key] = (index, score) }
         }
         return best.values.sorted { $0.score == $1.score ? $0.index < $1.index : $0.score > $1.score }.prefix(limit).map { match in
             let section = entries[match.index].section

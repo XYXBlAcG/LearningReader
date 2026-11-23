@@ -26,7 +26,6 @@ struct ExercisePrintStyle {
 @MainActor
 final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
     let web:WKWebView
-    private(set) var formulaFallbackCount=0
     private var loading:CheckedContinuation<Void,Error>?
     override init() {
         let configuration=WKWebViewConfiguration()
@@ -40,7 +39,6 @@ final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
     }
 
     func export(_ paper:ExercisePaper,header:Bool=true,footer:Bool=true,style:ExercisePrintStyle=ExercisePrintStyle()) async throws -> Data {
-        formulaFallbackCount = 0
         guard let questions = try await renderSection(.questions, paper: paper, header: header, footer: footer, inset: style.inset, fontSize: style.fontSize, columns: 1, tex: style.tex) else {
             throw ReaderError.course("试卷没有可打印的题目。")
         }
@@ -82,24 +80,9 @@ final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
             document.body.dataset.personalized='true';
             document.body.dataset.tex=tex ? 'true':'false';
             document.body.style.fontSize=size+'pt';
-            return await ReaderPaper.render(payload, tex, section);
+            return await ReaderPaper.render(payload, section);
             """, arguments: ["payload": payload, "tex": tex, "size": min(18,max(8,fontSize)), "section": section.rawValue], world: .page)
         guard rendered as? Bool == true else { return nil }
-        try Task.checkCancellation()
-        if tex {
-            let raw = try await web.readerJavaScript("return await ReaderPaper.collectFormulas()", world: .page)
-            if let result = raw as? [String: Any], result["mismatch"] as? Bool == false,
-               let list = result["formulas"] as? [[String: Any]] {
-                let requests = try JSONDecoder().decode([TeXFormulaRequest].self, from: JSONSerialization.data(withJSONObject: list))
-                let images = TeXFormulaRenderer.render(requests)
-                if formulaFallbackCount >= 0 { formulaFallbackCount += requests.count - images.count }
-                let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(images))
-                _ = try await web.readerJavaScript("return await ReaderPaper.applyFormulas(images)", arguments: ["images": encoded], world: .page)
-            } else {
-                formulaFallbackCount = -1
-                _ = try await web.readerJavaScript("return await ReaderPaper.render(payload, false, section)", arguments: ["payload": payload, "section": section.rawValue], world: .page)
-            }
-        }
         try Task.checkCancellation()
         _ = try await web.readerJavaScript("return document.getElementById('article').getBoundingClientRect().height;", world: .page)
         let pages = ExercisePageRenderer(title: paper.title, header: header, footer: footer, inset: inset, label: section == .answers ? "答案" : "题目", columnWidth: width)

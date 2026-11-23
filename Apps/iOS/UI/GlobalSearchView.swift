@@ -73,7 +73,7 @@ struct GlobalSearchView: View {
                                     Button { dismiss(); onOpenDocument(document.target) } label: {
                                         VStack(alignment: .leading, spacing: 4) {
                                             Text(document.title).lineLimit(2)
-                                            Text(document.snippet ?? document.path).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                            Text(document.subtitle ?? document.path).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                                         }
                                     }
                                 }

@@ -119,56 +119,39 @@
   output.querySelectorAll('video,audio,iframe').forEach(node=>{const label=document.createElement('p');label.textContent='多媒体内容请在应用中查看。';node.replaceWith(label);warnings.push('多媒体内容无法打印。');});
   return {title:options.title||'练习试卷',html:output.outerHTML,questionCount:ranges.length+checkpoints.length,warnings:[...new Set(warnings)]};
  }
- async function render(payload,nativeTex=false,section='questions'){
+ function mount(payload,section){
   const article=document.getElementById('article');
   const template=document.createElement('template');template.innerHTML=payload.html;
   const paper=template.content.querySelector('article.paper')||template.content;
   const answers=paper.querySelector('.paper-answers');
   window.ReaderPaperHasAnswers=!!answers;
   if(section==='answers'){
-   if(!answers){article.replaceChildren();return false;}
+   if(!answers){article.replaceChildren();return null;}
    article.replaceChildren(answers);
   }else{
    answers?.remove();
    article.replaceChildren(...paper.childNodes);
   }
   document.body.dataset.section=section;
-  const sources=[...article.querySelectorAll('[data-math-source]')].map(node=>({source:node.dataset.mathSource || node.textContent,block:node.dataset.mathBlock==='true'}));
-  window.ReaderPaperFormulaSources=sources;window.ReaderPaperNative=nativeTex;
-  if(nativeTex){await document.fonts?.ready;return true;}
-  await MathJax.startup.promise;await MathJax.typesetPromise([article]);
+  return article;
+ }
+ async function render(payload,section='questions'){
+  const article=mount(payload,section);
+  if(!article)return false;
+  await document.fonts.ready;
+  await MathJax.startup.promise;
+  await MathJax.typesetPromise([article]);
   if(article.querySelector('[data-mjx-error],mjx-merror,[data-mml-node="merror"]'))throw new Error('存在无法排版的公式，请核对原文。');
   await Promise.all([...article.querySelectorAll('img')].map(image=>image.decode()));
-  await document.fonts.ready;
-  return true;
- }
- async function collectFormulas(){
-  const article=document.getElementById('article'),sources=window.ReaderPaperFormulaSources || [];
-  const nodes=window.ReaderPaperNative ? [...article.querySelectorAll('[data-math-source]')] : [...article.querySelectorAll('mjx-container')];
-  if(nodes.length!==sources.length)return {formulas:[],mismatch:true,expected:sources.length,actual:nodes.length};
-  const formulas=nodes.map((node,index)=>{
-   const id=String(index),rect=node.getBoundingClientRect(),source=sources[index];
-   const parentWidth=source.block ? article.clientWidth : (node.parentElement?.clientWidth || article.clientWidth);
-   node.dataset.texId=id;
-   return {id,source:source.source,block:source.block,fontSize:parseFloat(getComputedStyle(node).fontSize) || 11,maxWidth:Math.max(1,parentWidth)};
-  });
-  return {formulas,mismatch:false,expected:sources.length,actual:nodes.length};
- }
- async function applyFormulas(images){
-  for(const item of images){
-   const container=document.querySelector('[data-tex-id="'+item.id+'"]');
-   if(!container)continue;
-   const image=document.createElement('img');
-   image.className='tex-formula'+(item.block?' tex-formula-block':'');
-   image.src=item.data;image.alt='';
-   image.style.width=item.width+'px';image.style.height=item.height+'px';
-   if(!item.block){image.style.display='inline-block';image.style.verticalAlign='middle';}
-   container.replaceWith(image);
+  for(const container of article.querySelectorAll('mjx-container[display="true"]')){
+   const svg=container.querySelector('svg');
+   const width=container.clientWidth;
+   if(svg&&width>0&&svg.getBoundingClientRect().width>width){
+    svg.style.width=width+'px';
+    svg.style.height='auto';
+   }
   }
-  await Promise.all([...document.getElementById('article').querySelectorAll('img')].map(image=>image.decode().catch(()=>{})));
-  const remaining=[...document.getElementById('article').querySelectorAll('[data-math-source][data-tex-id]')];
-  if(remaining.length){await MathJax.startup.promise;await MathJax.typesetPromise(remaining).catch(()=>{});}
   return true;
  }
- root.ReaderPaper={prepare,render,collectFormulas,applyFormulas};
+ root.ReaderPaper={prepare,mount,render};
 })(window);

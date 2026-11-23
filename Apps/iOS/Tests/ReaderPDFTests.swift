@@ -92,9 +92,13 @@ extension ReaderPDFTests {
         XCTAssertGreaterThan(try XCTUnwrap(PDFDocument(data:data)).pageCount,0)
         let font=try await renderer.web.readerJavaScript("await document.fonts.ready;return document.fonts.check('14pt \"Latin Modern Roman\"')",arguments:[:],world:.page)
         XCTAssertEqual(font as? Bool,true)
-        let formulas=try await renderer.web.readerJavaScript("return {math:document.querySelectorAll('mjx-container').length,tex:document.querySelectorAll('img.tex-formula').length,native:window.ReaderPaperNative,sources:(window.ReaderPaperFormulaSources||[]).length}",world:.page) as? [String:Any]
-        XCTAssertEqual(formulas?["tex"] as? Int,1)
-        XCTAssertEqual(formulas?["math"] as? Int,0)
+        let formulas = try await renderer.web.readerJavaScript("return {vector:document.querySelectorAll('mjx-container svg').length, images:document.querySelectorAll('img').length}", world: .page) as? [String: Any]
+        XCTAssertEqual(formulas?["vector"] as? Int, 1)
+        XCTAssertEqual(formulas?["images"] as? Int, 0)
+        let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "com.adobe.pdf")
+        attachment.name = "tex-typography-vector.pdf"
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 }
 

@@ -182,6 +182,7 @@ private struct AgentCheckpoint:Codable {
                     self.checkpoint?.context.id==saved.context.id ? self.checkpoint!.context:saved.context
                 },setPhase:{[weak self] phase in guard let self,self.generation==token else{return};self.phase=phase},readConversationTurn:{id in try self.readConversationTurn(id,allowed:saved.priorTaskIDs ?? [])})
                 var turn=diagnostics.map(\.step).max() ?? 0
+                var repairs = 0
                 while let context=checkpoint?.context {
                     guard (checkpoint?.spent ?? 0)<AgentLimits.toolCalls else{throw AIError.generation("已达到本次运行 \(AgentLimits.toolCalls) 次工具调用上限，可从断点继续。")}
                     try Task.checkCancellation()
@@ -192,24 +193,44 @@ private struct AgentCheckpoint:Codable {
                     let output=try await generate(request,step:step,token:token)
                     try Task.checkCancellation();guard generation==token else{return}
                     phase = .parsing(step)
-                    let action:AgentAction
-                    do{action=try AgentAction.decode(output)}
-                    catch{
-                        invalidResponse=output;checkpoint?.invalidResponse=output
-                        if !diagnostics.isEmpty {
-                            diagnostics[diagnostics.count-1].stage="action_decode"
-                            diagnostics[diagnostics.count-1].formatError=(error as? AgentActionError)?.rawValue ?? "invalidAction"
-                        }
-                        throw AIError.generation("Agent 动作解析失败："+error.localizedDescription+"可展开模型原文查看原因。")
+                    let inspected: (action: AgentAction?, issues: [AgentCallIssue], errorCode: String?)
+                    do {
+                        let parsed = try AgentAction.inspect(output)
+                        inspected = (parsed.action, parsed.issues, nil)
+                    } catch {
+                        inspected = (nil, [.init(path: "$", message: error.localizedDescription)], (error as? AgentActionError)?.rawValue)
                     }
-                    invalidResponse=nil;checkpoint?.invalidResponse=nil
+                    if inspected.issues.isEmpty {
+                        invalidResponse = nil
+                        checkpoint?.invalidResponse = nil
+                    } else {
+                        repairs += 1
+                        checkpoint?.spent += 1
+                        invalidResponse = output
+                        checkpoint?.invalidResponse = output
+                        if !diagnostics.isEmpty {
+                            diagnostics[diagnostics.count-1].stage = "action_decode"
+                            diagnostics[diagnostics.count-1].formatError = inspected.errorCode ?? inspected.issues.first?.path
+                        }
+                        for issue in inspected.issues {
+                            let id = checkpoint?.context.recordRepair(issue) ?? ""
+                            steps.append(.init(kind: .error, title: "修复工具调用", detail: "\(id) · \(issue.path)：\(issue.message)"))
+                        }
+                        try persist()
+                    }
+                    if inspected.action == nil {
+                        guard repairs <= 2 else { throw AIError.generation("Agent 动作解析失败：已尝试两次自动修复。可查看原文并从断点继续。") }
+                        continue
+                    }
+                    guard let action = inspected.action else { throw AIError.configuration }
                     if let thought=action.thought,!thought.isEmpty{steps.append(.init(kind:.plan,title:"思考",detail:thought))}
                     if action.done==true {
                         let message=action.message ?? "已完成"
                         checkpoint?.result=message;try persist();saveReport(.completed,result:message,issue:nil);result=message;phase = .completed;return
                     }
                     var skipRest=false
-                    for call in action.calls {
+                    for proposed in action.calls {
+                        var call = proposed
                         if (checkpoint?.spent ?? 0)>=AgentLimits.toolCalls {
                             try recordSkipped(call,"本次运行工具预算已用完，未执行。")
                             try Task.checkCancellation();guard generation==token else{return}
@@ -228,11 +249,22 @@ private struct AgentCheckpoint:Codable {
                                 self.phase = .approval(title)
                             }
                         }
-                        let outcome = await ApprovalCenter.$agentRequest.withValue(approval) {
-                            await toolbox.execute(tool: call.tool, arguments: call.arguments, callID: callID)
+                        let outcome: AgentToolResult
+                        do {
+                            if let current = checkpoint?.context { call = try current.resolveRepair(proposed) }
+                            if let previous = checkpoint?.context.writeAlreadyResolved(call, duringRepair: repairs > 0 || call.repairID != nil) {
+                                outcome = previous == .denied ? .denied("此前已拒绝此操作，未再次执行。") : .ok("此前已成功执行此操作，未重复写入。")
+                            } else {
+                                let invocation = call
+                                outcome = await ApprovalCenter.$agentRequest.withValue(approval) {
+                                    await toolbox.execute(tool: invocation.tool, arguments: invocation.arguments, callID: callID)
+                                }
+                            }
+                        } catch {
+                            outcome = .error(error.localizedDescription)
                         }
                         guard generation==token else{return}
-                        checkpoint?.context.append(id:callID,tool:call.tool,arguments:call.arguments,outcome:outcome)
+                        checkpoint?.context.append(id: callID, tool: call.tool, arguments: call.arguments, outcome: outcome, repairID: call.repairID)
                         guard let exchange=checkpoint?.context.exchanges.last else{throw AIError.configuration}
                         let kind:AgentStep.Kind
                         switch outcome.status {
@@ -252,6 +284,9 @@ private struct AgentCheckpoint:Codable {
                         try persist()
                         try Task.checkCancellation();guard generation==token else{return}
                         if AgentToolDefinition.all.first(where:{$0.name==call.tool})?.effect == .write,outcome.status != .ok {skipRest=true}
+                    }
+                    if !inspected.issues.isEmpty && repairs > 2 {
+                        throw AIError.generation("Agent 动作解析失败：已尝试两次自动修复。可查看原文并从断点继续。")
                     }
                 }
                 throw AIError.configuration

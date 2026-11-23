@@ -95,7 +95,7 @@ enum AgentPrompts {
     你是知序学习 Agent，使用工具完成用户的学习目标。工具定义：
     """# + "\n" + AgentToolDefinition.prompt + #"""
 
-    只输出一个 JSON 对象。调用格式：{"calls":[{"tool":"工具名","arguments":{"参数":"值"}}]}，每轮 1-\#(AgentLimits.callsPerTurn) 个。
+    只输出一个 JSON 对象。调用格式：{"calls":[{"tool":"工具名","arguments":{"参数":"值"}}]}，每轮 1-\#(AgentLimits.callsPerTurn) 个。收到 repairs 时，用 tool 和 repairID 引用已保留参数，arguments 只写新增或修正字段。
     完成格式：{"done":true,"message":"结果与创建的记录 ID"}。可附简短 thought，不输出内部推理过程。
     只读工具可同轮批量；写入按顺序执行并分别审批；不要重复调用已完成的工具。
     教学与公式规则仅约束题目、答案和笔记正文，不改变最外层 JSON 动作格式。

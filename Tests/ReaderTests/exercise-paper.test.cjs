@@ -88,10 +88,10 @@ test('printing mounts only the selected appendix and never clones a question hea
   const reader=dom.window.ReaderPaper;
   const payload=await reader.prepare('# 测试\n\n## 第 1 题：QUESTIONONLY\n\n求导。\n\n### 参考答案\n\nAPPENDIXONLY', {answers:true},()=>null);
   const article=dom.window.document.getElementById('article');
-  assert.equal(await reader.render(payload,true,'questions'),true);
+  assert.ok(reader.mount(payload,'questions'));
   assert.equal((article.textContent.match(/QUESTIONONLY/g)||[]).length,1);
   assert.doesNotMatch(article.textContent,/APPENDIXONLY/);
-  assert.equal(await reader.render(payload,true,'answers'),true);
+  assert.ok(reader.mount(payload,'answers'));
   assert.doesNotMatch(article.textContent,/QUESTIONONLY/);
   assert.match(article.textContent,/APPENDIXONLY/);
  } finally {dom.window.close();}

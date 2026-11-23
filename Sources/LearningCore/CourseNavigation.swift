@@ -67,7 +67,16 @@ public struct ReaderSearchResult:Decodable,Identifiable,Sendable {
     public let snippet:String?
     public var target:ReaderDocumentTarget { .init(kind:kind,path:path,anchor:anchor ?? "") }
     public var id:String { target.id }
-    public var title:String { heading.flatMap { $0.isEmpty ? nil : $0 } ?? documentLabel ?? path }
+    public var title: String {
+        if let documentLabel, !documentLabel.isEmpty { return documentLabel }
+        return ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+    }
+    public var subtitle: String? {
+        let fields = [heading == title ? nil : heading, snippet].compactMap { value in
+            value.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        return fields.isEmpty ? nil : fields.joined(separator: " · ")
+    }
     public init(kind:DocumentKind,path:String,anchor:String?=nil,heading:String?=nil,documentLabel:String?=nil,snippet:String?=nil) {
         self.kind=kind;self.path=path;self.anchor=anchor;self.heading=heading;self.documentLabel=documentLabel;self.snippet=snippet
     }

@@ -190,7 +190,7 @@ struct CourseCatalogView: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(result.title).lineLimit(2)
-                            if let snippet = result.snippet {
+                            if let snippet = result.subtitle {
                                 Text(snippet).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                             }
                         }

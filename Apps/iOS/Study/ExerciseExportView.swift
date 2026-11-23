@@ -34,7 +34,7 @@ struct ExerciseExportView:View {
                         Text("标准").tag("medium")
                         Text("更多").tag("large")
                     }
-                    Toggle("TeX 原生公式重排",isOn:$tex)
+                    Toggle("TeX 正文字体",isOn:$tex)
                     Stepper("字号 \(Int(fontSize)) pt",value:$fontSize,in:9...18)
                     Stepper("页边距 \(Int(marginMM)) mm",value:$marginMM,in:8...35)
                     Toggle("保留完整正文",isOn:$fullBody)
@@ -50,15 +50,13 @@ struct ExerciseExportView:View {
                 Section {
                     Toggle("显示页眉",isOn:$header)
                     Toggle("显示页脚／页码",isOn:$footer)
-                    Text("题目页和答案页使用两套字号、边距与行距；答案默认双栏、每张纸 1 页。公式仍由原生 TeX 重排，不支持的公式保留浏览器渲染。").font(.caption).foregroundStyle(.secondary)
+                    Text("题目页和答案页使用两套字号、边距与行距；答案默认双栏、每张纸 1 页。公式随对应栏的字号排版，打印时保持矢量。").font(.caption).foregroundStyle(.secondary)
                 }.disabled(generating)
                 if let issue {Text(issue).foregroundStyle(.red)}
                 if let paper {
                     Section {
                         LabeledContent("已识别题目",value:"\(paper.questionCount) 题")
                         ForEach(paper.warnings,id:\.self){Text($0).foregroundStyle(.secondary)}
-                        if renderer.formulaFallbackCount>0 {Text("\(renderer.formulaFallbackCount) 个公式使用兼容渲染。").foregroundStyle(.secondary)}
-                        if renderer.formulaFallbackCount<0 {Text("公式重排未完成，已使用兼容渲染。").foregroundStyle(.secondary)}
                     }
                 }
                 Button {

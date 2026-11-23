@@ -65,7 +65,7 @@ struct AgentExerciseDraft:Codable,Identifiable {
                 if tool == "search_course", let query = a["query"] {
                     let hits = try await CatalogIndexCache.shared.results(for: snapshot, query: query, limit: snapshot.course.documents.count)
                     let rows: [[String: Any]] = hits.map {
-                        ["path": $0.path, "kind": $0.kind.rawValue, "anchor": $0.anchor ?? "", "title": $0.title, "snippet": $0.snippet ?? ""]
+                        ["path": $0.path, "kind": $0.kind.rawValue, "anchor": $0.anchor ?? "", "title": $0.title, "heading": $0.heading ?? "", "snippet": $0.snippet ?? ""]
                     }
                     return .ok(try page(rows, offset: offset, limit: limit))
                 }

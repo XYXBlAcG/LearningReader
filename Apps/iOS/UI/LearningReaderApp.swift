@@ -188,25 +188,7 @@ struct LearningView: View {
     }
     private var homeTab:some View {
         NavigationStack {
-            LearningHomeView(model:model,reader:reader,journal:journal,onContinue:{openStudy()},onReview:startReview,onOpen:openLocation,onSettings:{settings=true},onCourses:{courses=true},onClassroom:{classrooms=true},onSearch:{globalSearch=true},onPractice:{practiceFilter=$0;practiceLibrary=true},onPDF:{pdfReader=true},onAgent:{openAgent()},onGlossary:{openGlossary()},hasGlossary:glossaryCatalog != nil,onAskAI:{context in homeAIContext=context;openAssistant(.ask)})
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if !assistantTasks.activities.isEmpty {
-                        ScrollView(.horizontal) {
-                            HStack {
-                                ForEach(assistantTasks.activities) { task in
-                                    Button(task.label, systemImage: task.destination.kind == .agent ? "wand.and.stars" : "sparkles") {
-                                        openAssistantTask(task.destination)
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.small)
-                                }
-                            }
-                            .padding(.horizontal)
-                        }
-                        .scrollIndicators(.hidden)
-                        .padding(.vertical, 6)
-                    }
-                }
+            LearningHomeView(model:model,reader:reader,journal:journal,onContinue:{openStudy()},onReview:startReview,onOpen:openLocation,onSettings:{settings=true},onCourses:{courses=true},onClassroom:{classrooms=true},onSearch:{globalSearch=true},onPractice:{practiceFilter=$0;practiceLibrary=true},onPDF:{pdfReader=true},onAgent:{openAgent()},onGlossary:{openGlossary()},hasGlossary:glossaryCatalog != nil,onAskAI:{context in homeAIContext=context;openAssistant(.ask)},onAssistantTask:openAssistantTask)
                 .navigationDestination(isPresented:homeStudyBinding) {
                     StudyScreenLazy(presented:homeStudyBinding,content:{AnyView(studyScreen)})
                 }

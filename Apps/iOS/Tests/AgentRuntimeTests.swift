@@ -441,3 +441,56 @@ extension AgentRuntimeTests {
         XCTAssertTrue(AgentRunner(client:client,checkpointURL:file,reportStore:reports).command.isEmpty)
     }
 }
+
+extension AgentRuntimeTests {
+    @MainActor func testRepairMissingToolPreservesBodyAndDoesNotRepeatSuccessfulWrite() async throws {
+        AgentRepairFixture.state.reset()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let notes = AgentNoteStore(directory: root.appendingPathComponent("notes"))
+        let note = try XCTUnwrap(notes.create(title: "原笔记", body: "旧正文"))
+        AgentRepairFixture.noteID = note.id.uuidString
+        let defaults = UserDefaults.standard
+        let previous = defaults.string(forKey: "agentApprovalMode")
+        defaults.set(ApprovalMode.all.rawValue, forKey: "agentApprovalMode")
+        defer { defaults.set(previous, forKey: "agentApprovalMode") }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AgentRepairFixture.self]
+        let runner = AgentRunner(client: AIClient(session: URLSession(configuration: configuration)), checkpointURL: root.appendingPathComponent("run.json"), reportStore: AgentReportStore(root: root.appendingPathComponent("reports")))
+        let profile = AIProfile(name: "测试", provider: .custom, baseURL: "https://repair.fixture.invalid/v1", model: "fixture")
+        runner.start(command: "先给旧笔记追加一段，再更新它的正文", notes: notes, profile: profile, key: "fixture")
+        for _ in 0..<500 { if !runner.running { break }; try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(runner.result, "完成", runner.issue ?? "")
+        XCTAssertEqual(notes.find(note.id.uuidString)?.body, AgentRepairFixture.body)
+        XCTAssertEqual(notes.find(note.id.uuidString)?.appliedOperations?.count, 1)
+        XCTAssertEqual(runner.diagnostics.first?.formatError, "calls[1].tool")
+    }
+}
+
+private final class AgentRepairFixture: URLProtocol {
+    static let state = AgentRuntimeFixtureState()
+    static var noteID = ""
+    static let body = String(repeating: "长正文 $\\int x\\,dx$\n", count: 400)
+
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "repair.fixture.invalid" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let count = Self.state.append(request)
+        let append: [String: Any] = ["tool": "append_note", "arguments": ["id": Self.noteID, "text": "一段已完成内容"]]
+        let action: [String: Any]
+        switch count {
+        case 1: action = ["done": false, "calls": [append, ["arguments": ["id": Self.noteID, "title": "修复后", "body": Self.body]]]]
+        case 2: action = ["calls": [append, ["tool": "update_note", "repairID": "repair_1"]]]
+        default: action = ["done": true, "message": "完成"]
+        }
+        do {
+            let text = String(decoding: try JSONSerialization.data(withJSONObject: action), as: UTF8.self)
+            let data = try JSONSerialization.data(withJSONObject: ["choices": [["delta": ["content": text]]]])
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "text/event-stream"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data("data: ".utf8) + data + Data("\n\ndata: [DONE]\n\n".utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        } catch { client?.urlProtocol(self, didFailWithError: error) }
+    }
+    override func stopLoading() {}
+}

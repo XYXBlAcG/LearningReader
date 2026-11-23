@@ -1,32 +1,8 @@
 import UIKit
 import SwiftMath
 
-struct TeXFormulaRequest: Decodable {
-    let id: String
-    let source: String
-    let block: Bool
-    let fontSize: Double
-    let maxWidth: Double?
-}
-
-struct TeXFormulaImage: Encodable {
-    let id: String
-    let data: String
-    let width: Double
-    let height: Double
-    let block: Bool
-}
-
 @MainActor
 enum TeXFormulaRenderer {
-    static func render(_ requests: [TeXFormulaRequest]) -> [TeXFormulaImage] {
-        requests.compactMap { request in
-            guard let rendered = image(latex: request.source, fontSize: request.fontSize, block: request.block, textColor: .black, background: .white) else { return nil }
-            guard let data = rendered.pngData() else { return nil }
-            return TeXFormulaImage(id: request.id, data: "data:image/png;base64," + data.base64EncodedString(), width: Double(rendered.size.width), height: Double(rendered.size.height), block: request.block)
-        }
-    }
-
     static func image(latex: String, fontSize: Double, block: Bool, textColor: UIColor, background: UIColor? = nil) -> UIImage? {
         let size = CGFloat(max(6, min(96, fontSize)))
         let math = MTMathImage(latex: normalized(latex), fontSize: size, textColor: textColor, labelMode: block ? .display : .text, textAlignment: .left)

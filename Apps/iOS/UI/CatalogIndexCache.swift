@@ -33,7 +33,8 @@ final class CatalogIndexCache {
         if let value = searches[snapshot.id] { return value }
         if let task = searchTasks[snapshot.id] { return try await task.value }
         guard let data = snapshot.course.indices["search-index.json"] else { throw ReaderError.invalidIndex }
-        let task = Task.detached(priority: .utility) { try CourseSearchIndex(data: data) }
+        let documents = snapshot.course.documents
+        let task = Task.detached(priority: .utility) { try CourseSearchIndex(data: data, documents: documents) }
         searchTasks[snapshot.id] = task
         do {
             let value = try await task.value

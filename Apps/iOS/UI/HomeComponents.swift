@@ -18,8 +18,10 @@ struct HomeStatusPill: View {
 }
 
 struct HomeAssistantCard: View {
+    @ObservedObject private var tasks = AssistantBackgroundTasks.shared
     let onAsk: () -> Void
     let onAgent: () -> Void
+    var onTask: (AssistantTaskDestination) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -35,9 +37,43 @@ struct HomeAssistantCard: View {
                 assistanceButton("问 AI", symbol: "bubble.left.and.text.bubble.right", tint: AppTheme.assistant, filled: true, action: onAsk)
                 assistanceButton("Agent", symbol: "wand.and.stars", tint: .secondary, filled: false, action: onAgent)
             }
+            ForEach(tasks.activities) { activity in
+                Button { onTask(activity.destination) } label: {
+                    HStack(spacing: 8) {
+                        Label(activity.label, systemImage: icon(activity.state))
+                            .lineLimit(2)
+                            .foregroundStyle(color(activity.state))
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                    }
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .background(color(activity.state).opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
         }
         .padding(18)
         .catalogCard()
+    }
+
+    private func icon(_ state: AssistantBackgroundTasks.Activity.State) -> String {
+        switch state {
+        case .running: "clock"
+        case .approval: "hand.raised"
+        case .complete: "checkmark.circle"
+        case .interrupted: "exclamationmark.circle"
+        }
+    }
+
+    private func color(_ state: AssistantBackgroundTasks.Activity.State) -> Color {
+        switch state {
+        case .running: AppTheme.assistant
+        case .approval, .interrupted: .orange
+        case .complete: AppTheme.accent
+        }
     }
 
     private func assistanceButton(_ title: String, symbol: String, tint: Color, filled: Bool, action: @escaping () -> Void) -> some View {

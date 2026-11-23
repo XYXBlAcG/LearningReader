@@ -136,3 +136,5 @@ Agent 顶部菜单支持新建会话与管理会话；会话列表可切换、�
 - [隔离、恢复与删除回归](../Apps/iOS/Tests/AgentConversationTests.swift)
 
 需要批准的 Agent 操作从原会话处理。待批准状态由 [ApprovalCenter](../Apps/iOS/Study/ApprovalCenter.swift) 发布，返回会话即可查看。
+
+[动作解析](../Sources/AICore/AgentAction.swift)和[断点恢复](../Sources/AICore/AgentContext.swift)保留异常调用的参数。模型可用 `repairID` 修复工具名和缺失的参数，从原正文继续。原生回归见 [AgentRuntimeTests](../Apps/iOS/Tests/AgentRuntimeTests.swift)。

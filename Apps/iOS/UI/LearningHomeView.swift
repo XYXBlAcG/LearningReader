@@ -21,13 +21,14 @@ struct LearningHomeView: View {
     var onGlossary: () -> Void = {}
     var hasGlossary = false
     let onAskAI: (HomeAIContext?) -> Void
+    var onAssistantTask: (AssistantTaskDestination) -> Void = { _ in }
     @State private var now = Date()
     @State private var chapter: ChapterReview?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ScrollView {
-            HomeCockpitLayout(dashboard: dashboard, actions: actions, now: now, issue: journal.issue)
+            HomeCockpitLayout(dashboard: dashboard, actions: actions, now: now, issue: journal.issue, onAssistantTask: onAssistantTask)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 110)

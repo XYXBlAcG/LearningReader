@@ -7,6 +7,7 @@ struct HomeCockpitLayout: View {
     let actions: HomeActions
     let now: Date
     let issue: String?
+    var onAssistantTask: (AssistantTaskDestination) -> Void = { _ in }
 
     @State private var showChapters = false
     @State private var showReading = false
@@ -42,7 +43,7 @@ struct HomeCockpitLayout: View {
             header
             continueCard
             reviewBlock
-            HomeAssistantCard(onAsk: { actions.onAskAI?() }, onAgent: actions.onAgent)
+            HomeAssistantCard(onAsk: { actions.onAskAI?() }, onAgent: actions.onAgent, onTask: onAssistantTask)
             quickGrid
             chaptersGroup
             readingGroup

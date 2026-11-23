@@ -20,9 +20,20 @@ final class CourseSearchTests: XCTestCase {
             let hits = index.results(for: query, limit: 3)
             XCTAssertFalse(hits.isEmpty, query)
             let term = String(query.split(separator: " ")[0])
-            XCTAssertTrue(hits.contains { $0.title.contains(term) || $0.documentLabel?.contains(term) == true || $0.path.contains(term) }, query)
+            XCTAssertTrue(hits.contains { $0.title.contains(term) || $0.subtitle?.contains(term) == true || $0.path.contains(term) }, query)
             print("\(query): \(hits.map(\.title))")
         }
+    }
+
+    func testNavigationPageFallsBehindLectureAndTitleShowsDocument() throws {
+        let data = Data(#"{"sections":[{"kind":"note","path":"chapter/00-章节入口.md","documentLabel":"泰勒展开","heading":"泰勒展开","text":"链接 讲义 练习"},{"kind":"note","path":"chapter/lecture.md","documentLabel":"微积分 · 泰勒展开","heading":"用泰勒展开求极限","anchor":"limit","text":"使用泰勒展开计算极限，先选最低非零阶。"}]}"#.utf8)
+        let documents = [CourseDocument(kind: .note, path: "chapter/00-章节入口.md", source: "# 泰勒展开\n\n- [讲义](lecture.md)\n- [练习](exercise.md)"), CourseDocument(kind: .note, path: "chapter/lecture.md", source: String(repeating: "泰勒展开是一种用多项式近似函数的工具。\n", count: 70))]
+        let index = try CourseSearchIndex(data: data, documents: documents)
+        let first = try XCTUnwrap(index.results(for: "泰勒展开").first)
+        XCTAssertEqual(first.path, "chapter/lecture.md")
+        XCTAssertEqual(first.title, "微积分 · 泰勒展开")
+        XCTAssertEqual(first.anchor, "limit")
+        XCTAssertTrue(first.subtitle?.contains("用泰勒展开求极限") == true)
     }
 
     func testFindsSeparatedKeywordsAndMathAliases() throws {
