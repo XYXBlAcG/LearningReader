@@ -81,7 +81,7 @@ Application Support/LearningReader/Approvals/log.jsonl
 - 外部入口支持 AI 文本笔记与课程刷新；App 内 Agent 的学习资料能力见下方工具入口。
 - 不执行 shell、不访问任意文件；课程文件创建只写已添加课程的练习分组，经批准执行，不覆盖不同内容。
 - 修改、删除和批量创建受批准模式约束。
-- Agent 后台运行是 best-effort；iOS 可能暂停任务。
+- 后台执行及通知入口见 [AssistantBackgroundTasks](../Apps/iOS/Study/AssistantBackgroundTasks.swift)。系统可暂停任务，回到对应会话可从断点继续。
 - 复杂 Agent 任务仍建议在知序前台运行。
 
 ## 实现
@@ -134,3 +134,5 @@ Agent 顶部菜单支持新建会话与管理会话；会话列表可切换、�
 - [会话管理界面](../Apps/iOS/Study/AgentConversationsView.swift)
 - [跨轮上下文与只读历史工具](../Apps/iOS/Study/AgentRunner.swift)、[上下文预算](../Sources/AICore/AgentContext.swift)
 - [隔离、恢复与删除回归](../Apps/iOS/Tests/AgentConversationTests.swift)
+
+需要批准的 Agent 操作从原会话处理。待批准状态由 [ApprovalCenter](../Apps/iOS/Study/ApprovalCenter.swift) 发布，返回会话即可查看。

@@ -97,3 +97,30 @@ extension ReaderPDFTests {
         XCTAssertEqual(formulas?["math"] as? Int,0)
     }
 }
+
+
+extension ReaderPDFTests {
+    @MainActor
+    func testLongAnswerAcrossColumnsAndImposedPagesKeepsLastLineAndOnlyOneStem() async throws {
+        let renderer = ExercisePDFRenderer()
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 850))
+        let controller = UIViewController()
+        window.rootViewController = controller
+        controller.view.addSubview(renderer.web)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let paragraphs = (0..<150).map { "<p>STEP\($0) 这里是跨页答案的详细推导，保留每个中间过程及各自的结论。</p>" }.joined()
+        let paper = ExercisePaper(title: "分页检查", html: "<article class='paper'><section><h1>练习</h1><p>ONLYQUESTIONSTEM</p></section><section class='paper-answers'><h2>参考答案</h2>\(paragraphs)<p>LASTANSWERLINE</p></section></article>", questionCount: 1, warnings: [])
+        for (columns, perSheet) in [(1,1),(2,1),(2,2),(2,4)] {
+            let style = ExercisePrintStyle(answerColumns: columns, answerPagesPerSheet: perSheet)
+            let data = try await renderer.export(paper, header: false, footer: false, style: style)
+            let document = try XCTUnwrap(PDFDocument(data: data))
+            let pages = (0..<document.pageCount).compactMap { document.page(at: $0)?.string }
+            let compact = pages.joined().filter { !$0.isWhitespace }
+            XCTAssertEqual(compact.components(separatedBy: "ONLYQUESTIONSTEM").count - 1, 1, "\(columns)/\(perSheet)")
+            XCTAssertTrue(pages.last?.contains("LASTANSWERLINE") == true, "\(columns)/\(perSheet)")
+            XCTAssertEqual(compact.components(separatedBy: "LASTANSWERLINE").count - 1, 1, "\(columns)/\(perSheet)")
+        }
+    }
+}

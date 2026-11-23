@@ -43,7 +43,7 @@ body[data-personalized="true"] table{font-size:.91em}
 .tex-formula { max-width:100%; height:auto; }
 .tex-formula-block { display:block; margin:10pt auto; break-inside:avoid; page-break-inside:avoid; }
 
-body[data-section="answers"] .paper-answers { break-before:auto; page-break-before:auto; column-gap:8mm; }
+body[data-section="answers"] .paper-answers { break-before:auto; page-break-before:auto; }
 body[data-section="answers"] .paper-answers h3 { font-size:1.05em; margin:6pt 0 3pt; }
 body[data-section="answers"] .paper-answers p { margin:3pt 0; }
 body[data-section="answers"] .paper-answers .math-source { break-inside:avoid; }

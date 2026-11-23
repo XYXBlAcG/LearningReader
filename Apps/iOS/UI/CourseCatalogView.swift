@@ -28,23 +28,16 @@ struct CourseCatalogView: View {
     @State private var expansion = CourseTreeExpansion()
     @State private var collapsedSections = Set<String>()
     @State private var query = ""
-    @State private var searchSections: [CatalogSearchSection] = []
+    @State private var visibleResults: [ReaderSearchResult] = []
     @State private var issue: String?
+    @State private var searchReady = false
 
     private var currentTarget: ReaderDocumentTarget? {
         guard let state = reader.state, let raw = state.documentKind, let kind = DocumentKind(rawValue: raw) else { return nil }
         return ReaderDocumentTarget(kind: kind, path: state.path)
     }
-    private var visibleResults: [ReaderSearchResult] {
-        let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return [] }
-        let hidden = visibility.visibility(for: courseID)
-        return searchSections.compactMap { section in
-            guard !hidden.hides(path: section.path, kind: section.kind.rawValue) else { return nil }
-            let haystack = (section.heading ?? "") + "\n" + section.text
-            guard haystack.localizedCaseInsensitiveContains(value) else { return nil }
-            return ReaderSearchResult(kind: section.kind, path: section.path, anchor: section.anchor, heading: section.heading, documentLabel: section.documentLabel, snippet: snippet(section.text, query: value))
-        }.prefix(60).map { $0 }
+    private var searchRequest: CourseSearchRequest {
+        .init(snapshotID: snapshot.id, query: query, visibility: visibility.visibility(for: courseID))
     }
 
     var body: some View {
@@ -74,14 +67,28 @@ struct CourseCatalogView: View {
         }
         .sheet(isPresented: $managing) { CatalogVisibilityView(snapshot: snapshot, courseID: courseID, store: visibility) }
         .task(id: snapshot.id) {
+            if let cached = CatalogIndexCache.shared.cachedIndex(for: snapshot) {
+                index = cached
+                revealCurrent()
+                return
+            }
             do {
-                guard let data = snapshot.course.indices["index.json"] else { throw ReaderError.invalidIndex }
-                index = try CourseNavigationIndex(data: data)
-                if let search = snapshot.course.indices["search-index.json"] {
-                    searchSections = (try? JSONDecoder().decode(CatalogSearchIndex.self, from: search).sections) ?? []
-                }
+                index = try await CatalogIndexCache.shared.index(for: snapshot)
                 revealCurrent()
             } catch { issue = error.localizedDescription }
+        }
+        .task(id: searchRequest) {
+            let request = searchRequest
+            searchReady = false
+            visibleResults = []
+            guard !request.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            do {
+                visibleResults = try await request.results(in: snapshot, limit: 60)
+                searchReady = true
+            } catch is CancellationError {} catch {
+                issue = error.localizedDescription
+                searchReady = true
+            }
         }
         .onChange(of: currentTarget) { _, _ in revealCurrent() }
     }
@@ -169,6 +176,11 @@ struct CourseCatalogView: View {
         Section("搜索结果") {
             if let issue {
                 Text(issue).font(.caption).foregroundStyle(.secondary)
+            } else if !searchReady {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("正在搜索课程正文").font(.caption).foregroundStyle(.secondary)
+                }
             } else if visibleResults.isEmpty {
                 Text("没有匹配的内容").font(.caption).foregroundStyle(.secondary)
             } else {
@@ -251,6 +263,7 @@ struct CatalogLocalFilesSection: View {
     let onOpenPDF: (LocalPDF) -> Void
     @State private var importingPDF = false
     @State private var issue: String?
+    @State private var searchReady = false
 
     var body: some View {
         Section("本地文件") {
@@ -386,25 +399,4 @@ struct CatalogDocumentRow: View {
             }
         }
     }
-}
-
-private struct CatalogSearchIndex: Decodable {
-    let version: Int
-    let sections: [CatalogSearchSection]
-}
-
-private struct CatalogSearchSection: Decodable {
-    let kind: DocumentKind
-    let path: String
-    let documentLabel: String?
-    let heading: String?
-    let anchor: String?
-    let text: String
-}
-
-private func snippet(_ text: String, query: String) -> String {
-    guard let range = text.range(of: query, options: .caseInsensitive) else { return String(text.prefix(120)) }
-    let start = text.index(range.lowerBound, offsetBy: -36, limitedBy: text.startIndex) ?? text.startIndex
-    let end = text.index(range.upperBound, offsetBy: 72, limitedBy: text.endIndex) ?? text.endIndex
-    return String(text[start..<end])
 }

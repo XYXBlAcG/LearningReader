@@ -40,39 +40,14 @@ final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
     }
 
     func export(_ paper:ExercisePaper,header:Bool=true,footer:Bool=true,style:ExercisePrintStyle=ExercisePrintStyle()) async throws -> Data {
-        try await withCheckedThrowingContinuation { continuation in
-            loading=continuation
-            web.loadFileURL(ReaderAssets.reader.appendingPathComponent("exercise-paper.html"),allowingReadAccessTo:ReaderAssets.reader)
+        formulaFallbackCount = 0
+        guard let questions = try await renderSection(.questions, paper: paper, header: header, footer: footer, inset: style.inset, fontSize: style.fontSize, columns: 1, tex: style.tex) else {
+            throw ReaderError.course("试卷没有可打印的题目。")
         }
-        try Task.checkCancellation()
-        let payload=try JSONSerialization.jsonObject(with:JSONEncoder().encode(paper))
-        _=try await web.readerJavaScript("document.body.dataset.personalized='true';document.body.dataset.tex=tex ? 'true':'false';return await ReaderPaper.render(payload, tex)",arguments:["payload":payload,"tex":style.tex],world:.page)
-        try Task.checkCancellation()
-        if style.tex {
-            formulaFallbackCount=0
-            if let raw=try await web.readerJavaScript("return await ReaderPaper.collectFormulas()",world:.page),
-               let result=raw as? [String:Any],
-               result["mismatch"] as? Bool == false,
-               let list=result["formulas"] as? [[String:Any]] {
-                let requests=try JSONDecoder().decode([TeXFormulaRequest].self,from:JSONSerialization.data(withJSONObject:list))
-                let images=TeXFormulaRenderer.render(requests)
-                formulaFallbackCount=requests.count-images.count
-                if !images.isEmpty {
-                    let encoded=try JSONSerialization.jsonObject(with:JSONEncoder().encode(images))
-                    _=try await web.readerJavaScript("return await ReaderPaper.applyFormulas(images)",arguments:["images":encoded],world:.page)
-                }
-            } else {
-                formulaFallbackCount = -1
-            }
-            try Task.checkCancellation()
-        }
-        let answersValue=try await web.readerJavaScript("return document.querySelector('.paper-answers') != null",world:.page)
-        let hasAnswers=(answersValue as? Bool) ?? ((answersValue as? NSNumber)?.boolValue ?? false)
-        let questions=try await renderSection(.questions,paper:paper,header:header,footer:footer,inset:style.inset,fontSize:style.fontSize,columns:1,label:"题目")
         try Task.checkCancellation()
         guard let output=PDFDocument(data:questions),output.pageCount>0 else {throw ReaderError.course("试卷没有可打印的页面。")}
-        if hasAnswers {
-            let answers=try await renderSection(.answers,paper:paper,header:header,footer:footer,inset:style.answerInset,fontSize:style.answerFontSize,columns:style.answerColumns,label:"答案")
+        let hasAnswers = try await web.readerJavaScript("return ReaderPaperHasAnswers", world: .page) as? Bool == true
+        if hasAnswers, let answers = try await renderSection(.answers, paper: paper, header: header, footer: footer, inset: style.answerInset, fontSize: style.answerFontSize, columns: style.answerColumns, tex: style.tex) {
             try Task.checkCancellation()
             if let answerDocument=PDFDocument(data:answers),answerDocument.pageCount>0 {
                 if style.blankPageWhenOdd && output.pageCount % 2 == 1 {
@@ -88,30 +63,69 @@ final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
         return data
     }
 
-    private enum Section { case questions, answers }
+    private enum Section: String { case questions, answers }
 
-    private func renderSection(_ section:Section,paper:ExercisePaper,header:Bool,footer:Bool,inset:CGFloat,fontSize:Double,columns:Int,label:String) async throws -> Data {
-        web.frame.size=CGSize(width:ExercisePageRenderer.pageSize.width-2*inset,height:ExercisePageRenderer.pageSize.height-2*inset-(header ? ExercisePageRenderer.bandHeight:0)-(footer ? ExercisePageRenderer.bandHeight:0))
-        let sectionName=section == .questions ? "questions":"answers"
-        let size=min(18,max(8,fontSize))
-        _=try await web.readerJavaScript("""
-            document.body.style.fontSize='\(size)pt';
-            const answers=document.querySelector('.paper-answers');
-            if(answers){answers.style.fontSize='\(size)pt';answers.style.lineHeight='1.35';answers.style.columnCount='\(columns)';answers.style.columnGap='8mm';}
-            await ReaderPaper.setSection('\(sectionName)');
-            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-            return true;
-            """,world:.page)
-        let pages=ExercisePageRenderer(title:paper.title,header:header,footer:footer,inset:inset,label:label)
-        pages.addPrintFormatter(web.viewPrintFormatter(),startingAtPageAt:0)
-        pages.prepare(forDrawingPages:NSRange(location:0,length:1))
-        guard pages.numberOfPages>0 else {throw ReaderError.course("试卷没有可打印的页面。")}
-        let format=UIGraphicsPDFRendererFormat()
-        format.documentInfo=[kCGPDFContextTitle as String:paper.title,kCGPDFContextCreator as String:"知序"]
-        return UIGraphicsPDFRenderer(bounds:pages.paperRect,format:format).pdfData { context in
-            for index in 0..<pages.numberOfPages {
+    private func renderSection(_ section: Section, paper: ExercisePaper, header: Bool, footer: Bool, inset: CGFloat, fontSize: Double, columns: Int, tex: Bool) async throws -> Data? {
+        let columns = min(2, max(1, columns))
+        let bands = (header ? ExercisePageRenderer.bandHeight : 0) + (footer ? ExercisePageRenderer.bandHeight : 0)
+        let gap: CGFloat = 8 * 72 / 25.4
+        let width = (ExercisePageRenderer.pageSize.width - 2 * inset - CGFloat(columns - 1) * gap) / CGFloat(columns)
+        let height = ExercisePageRenderer.pageSize.height - 2 * inset - bands
+        web.frame.size = CGSize(width: width, height: height)
+        try await withCheckedThrowingContinuation { continuation in
+            loading = continuation
+            web.loadFileURL(ReaderAssets.reader.appendingPathComponent("exercise-paper.html"), allowingReadAccessTo: ReaderAssets.reader)
+        }
+        try Task.checkCancellation()
+        let payload = try JSONSerialization.jsonObject(with: JSONEncoder().encode(paper))
+        let rendered = try await web.readerJavaScript("""
+            document.body.dataset.personalized='true';
+            document.body.dataset.tex=tex ? 'true':'false';
+            document.body.style.fontSize=size+'pt';
+            return await ReaderPaper.render(payload, tex, section);
+            """, arguments: ["payload": payload, "tex": tex, "size": min(18,max(8,fontSize)), "section": section.rawValue], world: .page)
+        guard rendered as? Bool == true else { return nil }
+        try Task.checkCancellation()
+        if tex {
+            let raw = try await web.readerJavaScript("return await ReaderPaper.collectFormulas()", world: .page)
+            if let result = raw as? [String: Any], result["mismatch"] as? Bool == false,
+               let list = result["formulas"] as? [[String: Any]] {
+                let requests = try JSONDecoder().decode([TeXFormulaRequest].self, from: JSONSerialization.data(withJSONObject: list))
+                let images = TeXFormulaRenderer.render(requests)
+                if formulaFallbackCount >= 0 { formulaFallbackCount += requests.count - images.count }
+                let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(images))
+                _ = try await web.readerJavaScript("return await ReaderPaper.applyFormulas(images)", arguments: ["images": encoded], world: .page)
+            } else {
+                formulaFallbackCount = -1
+                _ = try await web.readerJavaScript("return await ReaderPaper.render(payload, false, section)", arguments: ["payload": payload, "section": section.rawValue], world: .page)
+            }
+        }
+        try Task.checkCancellation()
+        _ = try await web.readerJavaScript("return document.getElementById('article').getBoundingClientRect().height;", world: .page)
+        let pages = ExercisePageRenderer(title: paper.title, header: header, footer: footer, inset: inset, label: section == .answers ? "答案" : "题目", columnWidth: width)
+        pages.addPrintFormatter(web.viewPrintFormatter(), startingAtPageAt: 0)
+        let count = pages.numberOfPages
+        guard count > 0 else { throw ReaderError.course("试卷没有可打印的页面。") }
+        pages.prepare(forDrawingPages: NSRange(location: 0, length: count))
+        let physicalCount = (count + columns - 1) / columns
+        let sheets = ExercisePageRenderer(title: paper.title, header: header, footer: footer, inset: inset, label: pages.label)
+        let format = UIGraphicsPDFRendererFormat()
+        format.documentInfo = [kCGPDFContextTitle as String: paper.title, kCGPDFContextCreator as String: "知序"]
+        return UIGraphicsPDFRenderer(bounds: sheets.paperRect, format: format).pdfData { context in
+            for sheet in 0..<physicalCount {
                 context.beginPage()
-                pages.drawPage(at:index,in:pages.paperRect)
+                for column in 0..<columns {
+                    let index = sheet * columns + column
+                    guard index < count else { break }
+                    context.cgContext.saveGState()
+                    context.cgContext.translateBy(x: inset + CGFloat(column) * (width + gap), y: 0)
+                    let area = CGRect(x: 0, y: inset + pages.headerHeight, width: width, height: height)
+                    context.cgContext.clip(to: area)
+                    pages.drawPage(at: index, in: pages.paperRect)
+                    context.cgContext.restoreGState()
+                }
+                sheets.drawHeaderForPage(at: sheet, in: .zero)
+                sheets.drawFooter(at: sheet, total: physicalCount)
             }
         }
     }
@@ -141,8 +155,9 @@ final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
                     let bounds=page.bounds(for:.mediaBox)
                     let scale=min(rect.width/bounds.width,rect.height/bounds.height)
                     context.cgContext.saveGState()
-                    context.cgContext.translateBy(x:rect.midX-bounds.width*scale/2,y:rect.midY-bounds.height*scale/2)
-                    context.cgContext.scaleBy(x:scale,y:scale)
+                    context.cgContext.translateBy(x: rect.midX - bounds.width * scale / 2, y: rect.midY + bounds.height * scale / 2)
+                    context.cgContext.scaleBy(x: scale, y: -scale)
+                    context.cgContext.translateBy(x: -bounds.minX, y: -bounds.minY)
                     page.draw(with:.mediaBox,to:context.cgContext)
                     context.cgContext.restoreGState()
                     index+=1
@@ -165,19 +180,31 @@ final class ExercisePageRenderer:UIPrintPageRenderer {
     let title:String
     let inset:CGFloat
     let label:String
-    override var paperRect:CGRect {CGRect(origin:.zero,size:Self.pageSize)}
-    override var printableRect:CGRect {paperRect.insetBy(dx:inset,dy:inset)}
-    init(title:String,header:Bool=true,footer:Bool=true,inset:CGFloat=ExercisePageRenderer.margin,label:String="") {self.title=title;self.inset=inset;self.label=label;super.init();headerHeight=header ? Self.bandHeight:0;footerHeight=footer ? Self.bandHeight:0}
+    let columnWidth: CGFloat?
+    override var paperRect: CGRect { CGRect(x: 0, y: 0, width: columnWidth ?? Self.pageSize.width, height: Self.pageSize.height) }
+    override var printableRect: CGRect { paperRect.insetBy(dx: columnWidth == nil ? inset : 0, dy: inset) }
+    init(title: String, header: Bool = true, footer: Bool = true, inset: CGFloat = ExercisePageRenderer.margin, label: String = "", columnWidth: CGFloat? = nil) {
+        self.title = title
+        self.inset = inset
+        self.label = label
+        self.columnWidth = columnWidth
+        super.init()
+        headerHeight = header ? Self.bandHeight : 0
+        footerHeight = footer ? Self.bandHeight : 0
+    }
     override func drawHeaderForPage(at pageIndex:Int,in headerRect:CGRect) {
-        guard headerHeight>0 else {return}
+        guard columnWidth == nil, headerHeight > 0 else { return }
         let area=CGRect(x:printableRect.minX,y:printableRect.minY,width:printableRect.width,height:headerHeight)
         (title as NSString).draw(in:area,withAttributes:[.font:UIFont.systemFont(ofSize:8),.foregroundColor:UIColor.darkGray])
     }
-    override func drawFooterForPage(at pageIndex:Int,in footerRect:CGRect) {
+    override func drawFooterForPage(at pageIndex: Int, in footerRect: CGRect) {
+        if columnWidth == nil { drawFooter(at: pageIndex, total: numberOfPages) }
+    }
+    func drawFooter(at pageIndex: Int, total: Int) {
         guard footerHeight>0 else {return}
         let style=NSMutableParagraphStyle();style.alignment = .center
         let area=CGRect(x:printableRect.minX,y:printableRect.maxY-footerHeight,width:printableRect.width,height:footerHeight)
         let prefix=label.isEmpty ? "":"\(label) "
-        ("\(prefix)\(pageIndex+1) / \(numberOfPages)" as NSString).draw(in:area,withAttributes:[.font:UIFont.systemFont(ofSize:8),.paragraphStyle:style,.foregroundColor:UIColor.darkGray])
+        ("\(prefix)\(pageIndex+1) / \(total)" as NSString).draw(in:area,withAttributes:[.font:UIFont.systemFont(ofSize:8),.paragraphStyle:style,.foregroundColor:UIColor.darkGray])
     }
 }

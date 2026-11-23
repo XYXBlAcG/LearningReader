@@ -248,10 +248,10 @@ struct AgentNoteEditor: View {
 
 struct AgentConversationPanel: View {
     @ObservedObject var notes: AgentNoteStore
+    var showsClose = true
     var onClose: (() -> Void)? = nil
     @EnvironmentObject private var ai: AIWorkspace
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var runner:AgentRunner
     @ObservedObject var sessions:AgentConversationStore
     let conversationID:UUID
@@ -264,9 +264,10 @@ struct AgentConversationPanel: View {
     @State private var path: [UUID] = []
     @AppStorage("agentApprovalMode") private var approvalMode = ApprovalMode.ask.rawValue
 
-    init(notes: AgentNoteStore, initialNoteID: UUID? = nil, onClose: (() -> Void)? = nil,runner:AgentRunner,sessions:AgentConversationStore,conversationID:UUID) {
+    init(notes: AgentNoteStore, initialNoteID: UUID? = nil, onClose: (() -> Void)? = nil, showsClose: Bool = true, runner:AgentRunner,sessions:AgentConversationStore,conversationID:UUID) {
         self.runner=runner;self.sessions=sessions;self.conversationID=conversationID
         self.notes = notes
+        self.showsClose = showsClose
         self.onClose = onClose
         _command = Binding(get:{sessions.conversations.first{$0.id==conversationID}?.draft ?? ""},set:{sessions.updateDraft(conversationID,$0)})
         _path = State(initialValue: initialNoteID.map { [$0] } ?? [])
@@ -328,7 +329,7 @@ struct AgentConversationPanel: View {
             .toolbarBackground(Color(uiColor:.systemBackground), for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("完成") { close() } }
+                if showsClose { ToolbarItem(placement: .cancellationAction) { Button("完成") { close() } } }
                 ToolbarItemGroup(placement:.primaryAction) {
                     Menu {
                         Button("新建会话",systemImage:"square.and.pencil"){sessions.create()}
@@ -352,9 +353,7 @@ struct AgentConversationPanel: View {
             }
         }
         .interactiveDismissDisabled(true)
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .background,let id=sessions.runningID { AgentBackgroundTasks.shared.continueRun(sessions.runner(id)) }
-        }
+
     }
 
     private var header: some View {

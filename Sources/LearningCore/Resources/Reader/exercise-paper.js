@@ -17,7 +17,12 @@
    if(answerLevel===null&&level!==null){
     while(ancestors.length&&ancestors.at(-1).level>=level)ancestors.pop();
     if(ReaderExerciseCopy.isReferenceHeading(node)){
-     for(const ancestor of ancestors.filter(item=>item.level>1))answers.append(ancestor.node.cloneNode(true));
+     for(const ancestor of ancestors.filter(item=>item.level>1)){
+      const label=ancestor.node.textContent.trim();
+      const question=ReaderExerciseCopy.questionLabel(label.replace(/^(第\s*\d+\s*题)[：:\s].*$/, '$1'));
+      if(question){const heading=document.createElement(ancestor.node.tagName);heading.textContent=question.display;answers.append(heading);}
+      else if(!/^(?:题目|试题|练习题)[:：]?$/.test(label))answers.append(ancestor.node.cloneNode(true));
+     }
      answerLevel=level;referenceCount++;
     }else ancestors.push({level,node});
    }
@@ -114,11 +119,23 @@
   output.querySelectorAll('video,audio,iframe').forEach(node=>{const label=document.createElement('p');label.textContent='多媒体内容请在应用中查看。';node.replaceWith(label);warnings.push('多媒体内容无法打印。');});
   return {title:options.title||'练习试卷',html:output.outerHTML,questionCount:ranges.length+checkpoints.length,warnings:[...new Set(warnings)]};
  }
- async function render(payload,nativeTex=false){
-  const article=document.getElementById('article');article.innerHTML=payload.html;
+ async function render(payload,nativeTex=false,section='questions'){
+  const article=document.getElementById('article');
+  const template=document.createElement('template');template.innerHTML=payload.html;
+  const paper=template.content.querySelector('article.paper')||template.content;
+  const answers=paper.querySelector('.paper-answers');
+  window.ReaderPaperHasAnswers=!!answers;
+  if(section==='answers'){
+   if(!answers){article.replaceChildren();return false;}
+   article.replaceChildren(answers);
+  }else{
+   answers?.remove();
+   article.replaceChildren(...paper.childNodes);
+  }
+  document.body.dataset.section=section;
   const sources=[...article.querySelectorAll('[data-math-source]')].map(node=>({source:node.dataset.mathSource || node.textContent,block:node.dataset.mathBlock==='true'}));
   window.ReaderPaperFormulaSources=sources;window.ReaderPaperNative=nativeTex;
-  if(nativeTex){await document.fonts.ready;return true;}
+  if(nativeTex){await document.fonts?.ready;return true;}
   await MathJax.startup.promise;await MathJax.typesetPromise([article]);
   if(article.querySelector('[data-mjx-error],mjx-merror,[data-mml-node="merror"]'))throw new Error('存在无法排版的公式，请核对原文。');
   await Promise.all([...article.querySelectorAll('img')].map(image=>image.decode()));
@@ -137,15 +154,6 @@
   });
   return {formulas,mismatch:false,expected:sources.length,actual:nodes.length};
  }
- async function setSection(section){
-  const article=document.getElementById('article');
-  const body=article.querySelector(':scope > section:not(.paper-answers)');
-  const answers=article.querySelector('.paper-answers');
-  if(body)body.style.display=section==='answers'?'none':'';
-  if(answers)answers.style.display=section==='questions'?'none':'';
-  document.body.dataset.section=section;
-  return true;
- }
  async function applyFormulas(images){
   for(const item of images){
    const container=document.querySelector('[data-tex-id="'+item.id+'"]');
@@ -162,5 +170,5 @@
   if(remaining.length){await MathJax.startup.promise;await MathJax.typesetPromise(remaining).catch(()=>{});}
   return true;
  }
- root.ReaderPaper={prepare,render,collectFormulas,applyFormulas,setSection};
+ root.ReaderPaper={prepare,render,collectFormulas,applyFormulas};
 })(window);

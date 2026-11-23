@@ -9,6 +9,7 @@ struct HomeAIContext {
 
 struct HomeAIView: View {
     let context: HomeAIContext?
+    var showsClose = true
     var onClose: (() -> Void)? = nil
     @EnvironmentObject private var workspace: AIWorkspace
     @EnvironmentObject private var library: StudyWorkspace
@@ -17,7 +18,7 @@ struct HomeAIView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var question = ""
     @State private var includeContext = true
-    @State private var conversation: AIConversation?
+    private var conversation: AIConversation? { workspace.homeConversation }
     @State private var issue: String?
     @State private var settings = false
     @State private var media: AIImageSource?
@@ -46,13 +47,13 @@ struct HomeAIView: View {
             .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("完成") { close() } }
+                if showsClose { ToolbarItem(placement: .cancellationAction) { Button("完成") { close() } } }
                 ToolbarItem(placement: .primaryAction) { menu }
             }
             .modifier(AIPhotoHost(source: $media) { material in begin(material) })
             .sheet(isPresented: $settings) { AISettingsView() }
-            .onChange(of: scenePhase) { _, phase in if phase != .active { stopAndFlush() } }
-            .onDisappear { stopAndFlush() }
+            .task { workspace.restoreHomeConversation() }
+            .onChange(of: scenePhase) { _, phase in if phase != .active { workspace.flushHomeConversation() } }
         }
     }
 
@@ -265,21 +266,15 @@ struct HomeAIView: View {
 
     private func begin(_ material: AIMaterial) {
         do {
-            let session = try workspace.conversation(for: material, action: .home, includeDocument: includeContext && context != nil, autoSave: false)
-            session.retry()
-            conversation?.stop()
-            conversation = session
+            try workspace.beginHomeConversation(for: material, includeDocument: includeContext && context != nil)
             issue = nil
         } catch {
-            conversation?.stop()
-            conversation = nil
             issue = error.localizedDescription
         }
     }
 
     private func newConversation() {
-        stopAndFlush()
-        conversation = nil
+        workspace.clearHomeConversation()
         question = ""
         issue = nil
         renderingIssue = nil
@@ -287,14 +282,8 @@ struct HomeAIView: View {
     }
 
     private func close() {
-        stopAndFlush()
+        workspace.flushHomeConversation()
         if let onClose { onClose() } else { dismiss() }
-    }
-
-    private func stopAndFlush() {
-        conversation?.stop()
-        guard let conversation else { return }
-        library.flush(conversation.id)
     }
 
     private func save() {

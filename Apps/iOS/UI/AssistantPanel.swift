@@ -21,6 +21,7 @@ enum AssistantTab: String, CaseIterable, Identifiable {
 }
 
 struct AssistantPanelView: View {
+    @ObservedObject private var tasks = AssistantBackgroundTasks.shared
     @Binding var tab: AssistantTab
     @Binding var presented: Bool
     let snapshot: CourseSnapshot?
@@ -32,31 +33,37 @@ struct AssistantPanelView: View {
     let onOpen: (ReaderDocumentTarget) -> Void
 
     private var hasTools: Bool { snapshot != nil && reader.state?.hasDocument == true }
+    private var hasRunningTask: Bool { tasks.activities.contains { $0.state == .running || $0.state == .approval } }
     private var availableTabs: [AssistantTab] { hasTools ? [.tools, .ask, .agent] : [.ask, .agent] }
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("助手", selection: $tab) {
-                ForEach(availableTabs) { item in
-                    Label(item.title, systemImage: item.symbol).tag(item)
+            HStack(spacing: 8) {
+                Picker("助手", selection: $tab) {
+                    ForEach(availableTabs) { item in
+                        Label(item.title, systemImage: item.symbol).tag(item)
+                    }
                 }
+                .pickerStyle(.segmented)
+                Button(hasRunningTask ? "继续学习" : "完成") { presented = false }
+                    .font(.subheadline.weight(.medium))
+                    .accessibilityLabel("关闭助手")
             }
-            .pickerStyle(.segmented)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             ZStack {
                 if hasTools {
-                    ReaderToolsView(snapshot: snapshot, reader: reader, presented: $presented, onOpen: onOpen)
+                    ReaderToolsView(snapshot: snapshot, reader: reader, presented: $presented, onOpen: onOpen, showsClose: false)
                         .opacity(tab == .tools ? 1 : 0)
                         .allowsHitTesting(tab == .tools)
                         .accessibilityHidden(tab != .tools)
                 }
-                HomeAIView(context: aiContext, onClose: { presented = false })
+                HomeAIView(context: aiContext, showsClose: false, onClose: { presented = false })
                     .id(aiContext?.title ?? "ask")
                     .opacity(tab == .ask ? 1 : 0)
                     .allowsHitTesting(tab == .ask)
                     .accessibilityHidden(tab != .ask)
-                AgentWorkspaceView(notes: agentNotes, initialCommand: agentCommand, initialNoteID: agentNoteID, onClose: { presented = false })
+                AgentWorkspaceView(notes: agentNotes, initialCommand: agentCommand, initialNoteID: agentNoteID, showsClose: false, onClose: { presented = false })
                     .id(agentCommand + (agentNoteID?.uuidString ?? ""))
                     .opacity(tab == .agent ? 1 : 0)
                     .allowsHitTesting(tab == .agent)

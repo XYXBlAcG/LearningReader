@@ -6,9 +6,10 @@ import WebContent
 
 struct GlobalSearchView: View {
     @ObservedObject var model: ReaderModel
+    @ObservedObject var visibility: CatalogVisibilityStore
     let htmlDocuments: [HTMLDocument]
     let pdfFiles: [LocalPDF]
-    let onOpenDocument: (LearningLocation) -> Void
+    let onOpenDocument: (ReaderDocumentTarget) -> Void
     let onOpenStudy: (StudySummary) -> Void
     let onOpenAnnotation: (CourseAnnotation) -> Void
     let onOpenPractice: (UUID) -> Void
@@ -25,11 +26,12 @@ struct GlobalSearchView: View {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var documents: [CourseDocument] {
-        guard let snapshot = model.snapshot else { return [] }
-        return snapshot.course.documents.filter {
-            $0.path.localizedCaseInsensitiveContains(value) || $0.source.localizedCaseInsensitiveContains(value)
-        }
+    @State private var documents: [ReaderSearchResult] = []
+    @State private var searchPending = false
+    @State private var searchIssue: String?
+
+    private var searchRequest: CourseSearchRequest {
+        .init(snapshotID: model.snapshot?.id, query: value, visibility: visibility.visibility(for: model.selected?.id ?? ""))
     }
 
     private var studies: [StudySummary] {
@@ -67,11 +69,11 @@ struct GlobalSearchView: View {
                     List {
                         if !documents.isEmpty {
                             Section("课程内容") {
-                                ForEach(documents.prefix(12), id: \.path) { document in
-                                    Button { open(document) } label: {
+                                ForEach(documents) { document in
+                                    Button { dismiss(); onOpenDocument(document.target) } label: {
                                         VStack(alignment: .leading, spacing: 4) {
-                                            Text(title(document)).lineLimit(2)
-                                            Text(document.path).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                            Text(document.title).lineLimit(2)
+                                            Text(document.snippet ?? document.path).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                                         }
                                     }
                                 }
@@ -127,7 +129,9 @@ struct GlobalSearchView: View {
                                 }
                             }
                         }
-                        if documents.isEmpty && studies.isEmpty && notes.isEmpty && reviews.isEmpty && html.isEmpty && pdf.isEmpty {
+                        if searchPending { ProgressView("正在搜索课程") }
+                        if let searchIssue { Text(searchIssue).foregroundStyle(.secondary) }
+                        if !searchPending && searchIssue == nil && documents.isEmpty && studies.isEmpty && notes.isEmpty && reviews.isEmpty && html.isEmpty && pdf.isEmpty {
                             ContentUnavailableView("没有匹配的内容", systemImage: "magnifyingglass")
                         }
                     }
@@ -136,6 +140,18 @@ struct GlobalSearchView: View {
             .navigationTitle("搜索")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, prompt: "搜索课程、笔记、AI 与复习")
+            .task(id: searchRequest) {
+                let request = searchRequest
+                documents = []
+                searchIssue = nil
+                searchPending = false
+                guard !request.query.isEmpty, let snapshot = model.snapshot else { return }
+                searchPending = true
+                do { documents = try await request.results(in: snapshot, limit: 12) }
+                catch is CancellationError { return }
+                catch { searchIssue = error.localizedDescription }
+                searchPending = false
+            }
             .searchFocused($focused)
             .scrollDismissesKeyboard(.interactively)
             .onAppear { focused = true }
@@ -145,13 +161,4 @@ struct GlobalSearchView: View {
         }
     }
 
-    private func title(_ document: CourseDocument) -> String {
-        URL(fileURLWithPath: document.path).deletingPathExtension().lastPathComponent
-    }
-
-    private func open(_ document: CourseDocument) {
-        guard let course = model.selected else { return }
-        onOpenDocument(LearningLocation(course: course, kind: document.kind.rawValue, path: document.path, title: title(document)))
-        dismiss()
-    }
 }

@@ -58,10 +58,16 @@ struct ApprovalOperation: Identifiable {
 @MainActor
 final class ApprovalCenter {
     static let shared = ApprovalCenter()
+    struct AgentRequest {
+        let conversationID: UUID
+        let onPrompt: @MainActor (String) -> Void
+    }
+    @TaskLocal static var agentRequest: AgentRequest?
     private var window: UIWindow?
     private weak var previousKeyWindow: UIWindow?
     private var decision:ApprovalDecision?
     private var operationID:UUID?
+    private var pendingAgent: (conversationID: UUID, operation: ApprovalOperation)?
 
     func request(_ operation: ApprovalOperation) async -> Bool {
         guard !Task.isCancelled else{return false}
@@ -83,25 +89,50 @@ final class ApprovalCenter {
         return approved
     }
 
-    private func present(_ operation:ApprovalOperation)async->Bool {
-        guard decision==nil,!Task.isCancelled else{return false}
-        let scenes=UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}
-        guard let scene=scenes.first(where:{$0.activationState == .foregroundActive || $0.activationState == .foregroundInactive}) else{return false}
-        let decision=ApprovalDecision()
-        self.decision=decision;operationID=operation.id
-        scene.windows.first(where:{$0.isKeyWindow})?.endEditing(true)
-        let window=UIWindow(windowScene:scene)
-        window.windowLevel = .alert+1
-        window.backgroundColor=UIColor.black.withAlphaComponent(0.28)
-        let host=UIHostingController(rootView:ApprovalPromptView(operation:operation){[weak self] approved in self?.resolve(approved,id:operation.id)})
-        host.view.backgroundColor = .clear;window.rootViewController=host
-        previousKeyWindow=scene.windows.first(where:{$0.isKeyWindow})
-        window.makeKeyAndVisible();self.window=window
-        return await decision.wait{[weak self] in self?.resolve(false,id:operation.id)}
+    private func present(_ operation: ApprovalOperation) async -> Bool {
+        guard decision == nil, !Task.isCancelled else { return false }
+        let decision = ApprovalDecision()
+        self.decision = decision
+        operationID = operation.id
+        if let agentRequest = Self.agentRequest {
+            pendingAgent = (agentRequest.conversationID, operation)
+            agentRequest.onPrompt(operation.title)
+            showPendingAgentApproval()
+        } else if !show(operation) {
+            resolve(false, id: operation.id)
+        }
+        return await decision.wait { [weak self] in self?.resolve(false, id: operation.id) }
     }
+
+    func showPendingAgentApproval() {
+        guard window == nil, let pendingAgent,
+              AssistantBackgroundTasks.shared.visibleAgentID == pendingAgent.conversationID else { return }
+        _ = show(pendingAgent.operation, activeOnly: true)
+    }
+
+    private func show(_ operation: ApprovalOperation, activeOnly: Bool = false) -> Bool {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let scene = scenes.first(where: {
+            $0.activationState == .foregroundActive || (!activeOnly && $0.activationState == .foregroundInactive)
+        }) else { return false }
+        scene.windows.first(where: \.isKeyWindow)?.endEditing(true)
+        let window = UIWindow(windowScene: scene)
+        window.windowLevel = .alert + 1
+        window.backgroundColor = UIColor.black.withAlphaComponent(0.28)
+        let host = UIHostingController(rootView: ApprovalPromptView(operation: operation) { [weak self] approved in
+            self?.resolve(approved, id: operation.id)
+        })
+        host.view.backgroundColor = .clear
+        window.rootViewController = host
+        previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        window.makeKeyAndVisible()
+        self.window = window
+        return true
+    }
+
     private func resolve(_ approved:Bool,id:UUID) {
         guard operationID==id else{return}
-        decision?.resolve(approved);decision=nil;operationID=nil
+        decision?.resolve(approved);decision=nil;operationID=nil;pendingAgent=nil
         window?.isHidden=true;window=nil
         previousKeyWindow?.makeKey();previousKeyWindow=nil
     }

@@ -4,37 +4,39 @@
   const nodes=[...article.children];
   const reference=nodes.findIndex(ReaderExerciseCopy.isReferenceHeading);
   if(reference<0)return [];
-  function entries(children,requireReference){
+  function entries(children,requireReference,answersOnly=false){
    const sections=[],stack=[];
    children.forEach((node,index)=>{
-    if(/^H[2-6]$/.test(node.tagName)&&/^(?:第\s*)?\d+(?:\s*题|[.．、]|\s*$)/.test(node.textContent.trim())){const level=Number(node.tagName[1]);while(stack.length&&stack.at(-1).level>=level)stack.pop();}
-    if(/^H[2-6]$/.test(node.tagName)&&!/^参考/.test(node.textContent.trim())&&!/^(?:第\s*)?\d+(?:\s*题|[.．、]|\s*$)/.test(node.textContent.trim())){
+    const heading=/^H[2-6]$/.test(node.tagName),reference=/^参考/.test(node.textContent.trim()),label=heading?ReaderExerciseCopy.questionLabel(node.textContent):null;
+    if(reference||label){const level=Number(node.tagName[1]);while(stack.length&&stack.at(-1).level>=level)stack.pop();}
+    if(heading&&!reference&&!label){
      const level=Number(node.tagName[1]);while(stack.length&&stack.at(-1).level>=level)stack.pop();
      if(!/^(题目|练习|答案)$/.test(node.textContent.trim()))stack.push({level,title:node.textContent.trim()});
     }
     sections[index]=stack.map(x=>x.title).join(' / ');
    });
-   return ReaderExerciseCopy.questionRanges(children,requireReference).map(range=>{
+   return ReaderExerciseCopy.questionRanges(children,requireReference,{answers:answersOnly}).map(range=>{
     const parent=children[range.listIndex];
     const item=range.itemIndex===null?parent:[...parent.children].filter(n=>n.tagName==='LI')[range.itemIndex];
-    const number=range.itemIndex===null?Number(item.textContent.match(/\d+/)?.[0]):Number(parent.getAttribute('start')||1)+range.itemIndex;
     const blocks=[item,...children.slice(range.listIndex+1,range.endIndex)].filter(node=>!node.classList?.contains('checkpoint'));
-    return {section:sections[range.listIndex],number,nodes:blocks,markdown:ReaderSelectionCopy.nodesMarkdown(blocks)};
+    return {section:sections[range.listIndex],key:range.key,display:range.display,number:range.number,nodes:blocks,markdown:ReaderSelectionCopy.nodesMarkdown(blocks)};
    });
   }
-  const answers=entries(nodes.slice(reference+1),false);
-  const questions=entries(nodes,true);
+  const answers=entries(nodes,false,true);
+  const questions=entries(nodes,true,false);
   return questions.map((q,index)=>{
-   const exact=answers.filter(a=>a.number===q.number&&a.section===q.section);
-   const unique=answers.filter(a=>a.number===q.number);
-   const duplicate=questions.filter(x=>x.number===q.number).length;
-   const same=questions.filter(x=>x.section===q.section&&x.number===q.number).length;
+   const sameKey=x=>x.key===q.key;
+   const exact=answers.filter(a=>sameKey(a)&&a.section===q.section);
+   const unique=answers.filter(sameKey);
+   const duplicate=questions.filter(sameKey).length;
+   const same=questions.filter(x=>x.section===q.section&&sameKey(x)).length;
    const answer=same===1&&exact.length===1?exact[0]:unique.length===1&&duplicate===1?unique[0]:null;
-   const id='study-'+encodeURIComponent(q.section)+'-'+q.number+(questions.filter(x=>x.section===q.section&&x.number===q.number).length>1?'-'+index:'');
+   const suffix=(questions.filter(x=>x.section===q.section&&sameKey(x)).length>1?'-'+index:'');
+   const id='study-'+encodeURIComponent(q.section)+'-'+encodeURIComponent(q.key)+suffix;
    q.nodes.forEach(n=>n.dataset.studyQuestion=id);
    const anchor=article.ownerDocument.createElement('span');anchor.id=id;anchor.setAttribute('data-copy-ignore','');q.nodes[0].prepend(anchor);
    if(answer)answer.nodes.forEach(n=>n.dataset.studyAnswer=id);
-   return {id,label:[q.section,'第 '+q.number+' 题'].filter(Boolean).join(' · '),number:q.number,question:q.markdown,request:q.markdown,answer:answer?.markdown||'',anchor:id};
+   return {id,label:[q.section,q.display].filter(Boolean).join(' · '),number:Number.isSafeInteger(q.number)&&q.number>0?q.number:null,question:q.markdown,request:q.markdown,answer:answer?.markdown||'',anchor:id};
   });
 
  }

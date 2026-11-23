@@ -6,6 +6,7 @@ struct ReaderToolsView:View {
     @ObservedObject var reader:ReaderController
     @Binding var presented:Bool
     let onOpen:(ReaderDocumentTarget)->Void
+    var showsClose = true
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var graph=false
     var body:some View {
@@ -15,7 +16,7 @@ struct ReaderToolsView:View {
                     Text("本页目录").tag(false)
                     Text("知识关联").tag(true)
                 }.pickerStyle(.segmented)
-                if sizeClass == .compact { Button("完成") { presented=false } }
+                if sizeClass == .compact && showsClose { Button("完成") { presented=false } }
             }.padding()
             if graph, let snapshot {
                 ReaderGraphView(snapshot:snapshot,kind:reader.state?.documentKind ?? "note",path:reader.state?.path ?? "",onOpen:onOpen).id(snapshot.id)

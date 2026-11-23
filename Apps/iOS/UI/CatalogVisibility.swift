@@ -1,7 +1,7 @@
 import SwiftUI
 import LearningCore
 
-struct CatalogVisibility: Codable {
+struct CatalogVisibility: Codable, Hashable, Sendable {
     var hiddenSections: Set<String> = []
     var hiddenPaths: Set<String> = []
     var hiddenDocuments: Set<String> = []

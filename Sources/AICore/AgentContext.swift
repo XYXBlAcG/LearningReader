@@ -112,9 +112,9 @@ public struct AgentToolDefinition:Encodable,Sendable {
         .init("get_library_overview","课程和个人学习资料总数"),
         .init("list_courses","分页列出课程 ID 与名称",["offset","limit"]),
         .init("list_files","分页列出课程可读文件，total 是匹配总数",["courseID","query","offset","limit"]),
-        .init("search_course","全文搜索并返回匹配文件清单",["courseID","query","offset","limit"],required:["query"]),
+        .init("search_course","搜索课程章节，按相关性返回文件、命中段落与锚点",["courseID","query","offset","limit"],required:["query"]),
         .init("read_file","按字符读取课程文件；使用真实 path，按 nextOffset 继续",["courseID","path","kind","offset","limit"],required:["path"]),
-        .init("list_user_data","分页列个人数据；type: staged_outputs/agent_notes/annotations/studies/practice/classroom/journal",["type","offset","limit"],required:["type"]),
+        .init("list_user_data","分页搜索个人资料索引；query 可选；type 省略时搜索所有类型。类型：staged_outputs/agent_notes/annotations/studies/practice/classroom/journal",["type","query","offset","limit"]),
         .init("read_user_data","按 ID 分页读取个人记录",["type","id","offset","limit"],required:["type","id"]),
         .init("list_local_pdfs","列已导入 PDF",["offset","limit"]),
         .init("read_pdf","读取 PDF 文本页，无文本不代表已识图；课堂附件需 lessonID",["id","lessonID","page","pages"],required:["id"]),
@@ -137,14 +137,17 @@ public struct AgentToolDefinition:Encodable,Sendable {
     ]
     public static func validate(name:String,arguments:[String:String])throws {
         guard let tool=all.first(where:{$0.name==name}) else{throw AIError.generation("未知工具："+name)}
-        guard Set(arguments.keys).isSubset(of:Set(tool.parameters)),tool.required.allSatisfy({!(arguments[$0]?.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ?? true)}) else{throw AIError.generation("工具参数不符合定义："+name)}
+        let unknown = Set(arguments.keys).subtracting(tool.parameters).sorted()
+        let missing = tool.required.filter { arguments[$0]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true }
+        if !unknown.isEmpty { throw AIError.generation("\(name) 不支持参数：\(unknown.joined(separator: ", "))") }
+        if !missing.isEmpty { throw AIError.generation("\(name) 缺少必填参数：\(missing.joined(separator: ", "))") }
         if name=="stage_output" {
             let from = !(arguments["fromCallID"] ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
             let content = !(arguments["title"] ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && !(arguments["body"] ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
             guard from != content,(!from || (arguments["title"]==nil && arguments["body"]==nil)) else{throw AIError.generation("暂存时提供 title/body 或 fromCallID，二者选一")}
         }
         for key in ["offset","limit","page","pages"] {
-            if let value=arguments[key] {guard let number=Int(value),number >= (key=="offset" ? 0:1),number<=1_000_000 else{throw AIError.generation("无效分页参数："+key)}}
+            if let value=arguments[key] {guard let number=Int(value),number >= (key=="offset" ? 0:1),number<=1_000_000 else{throw AIError.generation("无效分页参数："+name+"."+key)}}
         }
     }
     public static let prompt:String = {

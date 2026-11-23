@@ -47,9 +47,7 @@ public struct AgentAction:Decodable,Sendable {
             guard action.calls.isEmpty,object["tool"]==nil,object["arguments"]==nil,!(action.message?.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ?? true) else{throw AgentActionError.invalidAction}
         }else{
             guard !action.calls.isEmpty else{throw AgentActionError.invalidAction}
-            for call in action.calls {
-                do{try AgentToolDefinition.validate(name:call.tool,arguments:call.arguments)}catch{throw AgentActionError.invalidArguments}
-            }
+
         }
         return action
     }

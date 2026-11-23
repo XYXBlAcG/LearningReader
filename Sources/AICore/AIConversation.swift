@@ -38,9 +38,19 @@ public final class AIConversation:ObservableObject,Identifiable {
         record=value;id=value.id
         record.system=system
     }
-    public func stop() {
-        generation=UUID();task?.cancel();task=nil
-        if running,let index=currentIndex { record.versions[index].status = .stopped;publish() }
+    public func stop() { endGeneration(status: .stopped, issue: nil) }
+
+    public func interrupt(_ reason: String) { endGeneration(status: .interrupted, issue: reason) }
+
+    private func endGeneration(status: StudyStatus, issue: String?) {
+        generation = UUID()
+        task?.cancel()
+        task = nil
+        if running, let index = currentIndex {
+            record.versions[index].status = status
+            record.versions[index].issue = issue
+            publish()
+        }
     }
     public func retry() {
         generate(input:current?.input ?? [], stage:current?.stage ?? (socratic ? .hint:nil))
@@ -59,6 +69,7 @@ public final class AIConversation:ObservableObject,Identifiable {
         thinking=false;thoughtCompleted=false
         selectedVersionID=nil
         record.versions.append(.init(input:input,model:profile.modelID,service:profile.name,stage:stage))
+        publish()
         let token=generation
         let request=AIRequest(profile:profile,key:key,system:record.system,messages:[record.initial]+input,sessionID:id.uuidString)
         task=Task { [weak self,client] in

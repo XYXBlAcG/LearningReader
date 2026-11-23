@@ -10,9 +10,6 @@ struct LearningReaderApp: App {
     @StateObject private var ai = AIWorkspace()
     @StateObject private var toast = ToastCenter()
     @AppStorage("appearance") private var appearance = AppearancePreference.system
-    init() {
-        AgentBackgroundTasks.shared.register()
-    }
     var body: some Scene {
         WindowGroup {
             LearningView(model: model)
@@ -53,6 +50,8 @@ struct LearningView: View {
     @AppStorage("showQuestionTools") private var showQuestionTools=false
     @AppStorage("glossaryMode") private var glossaryMode="once"
     @StateObject private var interaction = AIInteraction()
+    @StateObject private var assistantTasks = AssistantBackgroundTasks.shared
+    @StateObject private var agentSessions = AgentConversationStore.shared
     @EnvironmentObject private var ai: AIWorkspace
     @Environment(\.scenePhase) private var scenePhase
     @State private var localCourseFiles=false
@@ -91,7 +90,12 @@ struct LearningView: View {
             assistantHost
         }
         .environment(\.toolboxContext,model.snapshot.flatMap{snapshot in model.selected.map{source in ToolboxContext(snapshot:snapshot,courseID:source.id,open:{target in reference=nil;open(target)})}})
-        .task(id:model.snapshot?.id){if let snapshot=model.snapshot,let source=model.selected{await ai.practice.refreshToolbox(snapshot:snapshot,courseID:source.id)}}
+        .task(id:model.snapshot?.id){
+            if let snapshot=model.snapshot {
+                CatalogIndexCache.shared.prewarm(snapshot)
+                if let source=model.selected {await ai.practice.refreshToolbox(snapshot:snapshot,courseID:source.id)}
+            }
+        }
         .tint(AppTheme.accent)
         .modifier(AIHost(interaction:interaction))
         .onChange(of:showQuestionTools){_,_ in reader.applyAppearance()}
@@ -103,6 +107,18 @@ struct LearningView: View {
         }
         .onChange(of:assistantPanel){_,open in
             if !open {pendingAgentCommand="";pendingAgentNoteID=nil}
+        }
+        .onChange(of: assistantPanel, initial: true) { updateAssistantVisibility() }
+        .onChange(of: assistantTab) { updateAssistantVisibility() }
+        .onChange(of: agentSessions.selectedID) { updateAssistantVisibility() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { updateAssistantVisibility() }
+            else { ai.flushHomeConversation() }
+        }
+        .onChange(of: assistantTasks.notificationDestination, initial: true) {
+            guard let destination = assistantTasks.notificationDestination else { return }
+            openAssistantTask(destination)
+            assistantTasks.notificationDestination = nil
         }
         .onOpenURL{handleURL($0)}
         .onReceive(NotificationCenter.default.publisher(for:ZhixuIntentBridge.commandNotification)){notification in
@@ -173,6 +189,24 @@ struct LearningView: View {
     private var homeTab:some View {
         NavigationStack {
             LearningHomeView(model:model,reader:reader,journal:journal,onContinue:{openStudy()},onReview:startReview,onOpen:openLocation,onSettings:{settings=true},onCourses:{courses=true},onClassroom:{classrooms=true},onSearch:{globalSearch=true},onPractice:{practiceFilter=$0;practiceLibrary=true},onPDF:{pdfReader=true},onAgent:{openAgent()},onGlossary:{openGlossary()},hasGlossary:glossaryCatalog != nil,onAskAI:{context in homeAIContext=context;openAssistant(.ask)})
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if !assistantTasks.activities.isEmpty {
+                        ScrollView(.horizontal) {
+                            HStack {
+                                ForEach(assistantTasks.activities) { task in
+                                    Button(task.label, systemImage: task.destination.kind == .agent ? "wand.and.stars" : "sparkles") {
+                                        openAssistantTask(task.destination)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                }
+                            }
+                            .padding(.horizontal)
+                        }
+                        .scrollIndicators(.hidden)
+                        .padding(.vertical, 6)
+                    }
+                }
                 .navigationDestination(isPresented:homeStudyBinding) {
                     StudyScreenLazy(presented:homeStudyBinding,content:{AnyView(studyScreen)})
                 }
@@ -258,7 +292,12 @@ struct LearningView: View {
                 }
                 ToolbarItem(placement:.topBarTrailing) {syncButton}
                 ToolbarItem(placement:.topBarTrailing) {
-                    Button { openAssistant(.tools) } label: { Image(systemName:"sidebar.right") }
+                    Button { openAssistant(.tools) } label: {
+                        Image(systemName:"sidebar.right")
+                            .overlay(alignment: .topTrailing) {
+                                if !assistantTasks.activities.isEmpty { Circle().fill(AppTheme.accent).frame(width: 6, height: 6).offset(x: 3, y: -2) }
+                            }
+                    }
                         .accessibilityLabel("右侧助手面板")
                 }
                 ToolbarItem(placement: .primaryAction) {
@@ -310,7 +349,7 @@ struct LearningView: View {
             .sheet(isPresented: $pdfReader) { PDFLibraryView(library:pdfLibrary) }
             .sheet(item:$selectedPDF) { file in PDFReaderView(title:file.name,url:pdfLibrary.fileURL(for:file),documentID:file.id) }
             .sheet(isPresented: $globalSearch) {
-                GlobalSearchView(model:model,htmlDocuments:webWorkspace.documents,pdfFiles:pdfLibrary.files,onOpenDocument:{source in globalSearch=false;openLocation(source)},onOpenStudy:{record in globalSearch=false;annotationRecord=ai.study.record(record.id)},onOpenAnnotation:{item in globalSearch=false;personalAnnotation=item},onOpenPractice:{id in globalSearch=false;startReview(id)},onOpenHTML:{document in globalSearch=false;webWorkspace.open(document)},onOpenPDF:{file in globalSearch=false;openPDF(file)})
+                GlobalSearchView(model:model,visibility:catalogVisibility,htmlDocuments:webWorkspace.documents,pdfFiles:pdfLibrary.files,onOpenDocument:{target in globalSearch=false;open(target)},onOpenStudy:{record in globalSearch=false;annotationRecord=ai.study.record(record.id)},onOpenAnnotation:{item in globalSearch=false;personalAnnotation=item},onOpenPractice:{id in globalSearch=false;startReview(id)},onOpenHTML:{document in globalSearch=false;webWorkspace.open(document)},onOpenPDF:{file in globalSearch=false;openPDF(file)})
             }
             .sheet(isPresented: $history) { ReadingHistoryView(reader: reader) }
             .alert("知序", isPresented: Binding(get: { model.issue != nil }, set: { if !$0 { model.issue = nil } })) {
@@ -460,6 +499,26 @@ struct LearningView: View {
             selectedNoteID=note.id
         }
     }
+    private func updateAssistantVisibility() {
+        assistantTasks.visibleKind = assistantPanel ? (assistantTab == .ask ? .ask : assistantTab == .agent ? .agent : nil) : nil
+        assistantTasks.visibleAgentID = assistantTasks.visibleKind == .agent ? agentSessions.selectedID : nil
+        ApprovalCenter.shared.showPendingAgentApproval()
+    }
+
+    private func openAssistantTask(_ destination: AssistantTaskDestination) {
+        switch destination.kind {
+        case .ask:
+            ai.restoreHomeConversation()
+            guard ai.homeConversation?.id == destination.id else { return }
+            openAssistant(.ask)
+        case .agent:
+            guard let session = agentSessions.conversations.first(where: { $0.id == destination.id }), session.archivedAt == nil else { return }
+            agentSessions.select(destination.id)
+            openAgent()
+        }
+        assistantTasks.acknowledge(destination)
+    }
+
     private func openAssistant(_ tab:AssistantTab) {
         assistantTab=tab
         assistantPanel=true

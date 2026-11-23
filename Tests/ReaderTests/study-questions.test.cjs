@@ -27,3 +27,69 @@ test('heading questions keep nested explanations and stable subject-number ancho
  const second=read('## 题目\n\n### 第 6 题\n\n其他问题\n\n### 第 7 题\n\n**完整条件**\n\n$$\nx=1\n$$\n\n## 参考答案\n\n### 第 7 题\n\n解答');
  try{assert.ok(repeated.items.every(x=>!x.answer));assert.match(first.items[0].answer,/直觉/);assert.match(first.items[0].answer,/严谨过程/);assert.equal(first.items[0].anchor,second.items[1].anchor);assert.match(first.items[0].question,/\*\*完整条件\*\*/);}finally{first.dom.window.close();second.dom.window.close();repeated.dom.window.close();}
 });
+
+test('paired alphanumeric labels work with per-section answer headings',()=>{
+ const {dom,items}=read(`# 每日练习
+
+## 微积分
+
+### 题目
+
+#### C1（建议 12 分钟）
+
+求 $f'(0)$。
+
+### 参考答案
+
+#### C1
+
+##### 直觉
+
+看函数值。
+
+## 线性代数
+
+### 题目
+
+#### L1（建议 18 分钟）
+
+求矩阵的秩。
+
+### 参考答案
+
+#### L1
+
+##### 直觉
+
+看行阶梯形。`);
+ try{
+  assert.equal(items.length,2);
+  assert.deepEqual(Array.from(items,x=>String(x.label)),['微积分 · C1','线性代数 · L1']);
+  assert.ok(items.every(x=>x.answer.length>0));
+  assert.deepEqual(Array.from(items,x=>x.number),[null,null]);
+ }finally{dom.window.close();}
+});
+
+test('repeated alphanumeric labels in one section stay ambiguous',()=>{
+ const {dom,items}=read(`## 微积分
+
+### 题目
+
+#### C1
+
+第一遍
+
+#### C1
+
+第二遍
+
+### 参考答案
+
+#### C1
+
+只有一个答案`);
+ try{
+  assert.equal(items.length,2);
+  assert.ok(items.every(x=>!x.answer));
+ }finally{dom.window.close();}
+});

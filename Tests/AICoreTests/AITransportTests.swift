@@ -67,6 +67,20 @@ final class AITransportTests: XCTestCase {
     }
 
     @MainActor
+    func testInterruptedGenerationPublishesARecoverableVersion() async throws {
+        let session = AIConversation(title: "Question", profile: request("complete").profile, key: "fixture-key", system: "teach", initial: .init(role: .user, text: "问题"), client: client())
+        var states: [StudyStatus] = []
+        session.onUpdate = { record in
+            if let state = record.versions.last?.status { states.append(state) }
+        }
+        session.retry()
+        session.interrupt("系统暂停了后台任务")
+        XCTAssertEqual(states, [.generating, .interrupted])
+        XCTAssertFalse(session.running)
+        XCTAssertEqual(session.issue, "系统暂停了后台任务")
+    }
+
+    @MainActor
     func testAnswerKeepsOnlyValidatedSourceCitations() async throws {
         let initial=try AIMaterial(title:"题目",text:"求导").message()
         let sources=[AICitationSource(id:"S1",title:"定义",path:"lesson.md"),AICitationSource(id:"S2",title:"例子",path:"lesson.md")]

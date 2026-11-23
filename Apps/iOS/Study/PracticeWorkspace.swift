@@ -51,9 +51,17 @@ final class PracticeWorkspace:NSObject,ObservableObject,UNUserNotificationCenter
         }
     }
     nonisolated func userNotificationCenter(_ center:UNUserNotificationCenter,didReceive response:UNNotificationResponse,withCompletionHandler completionHandler:@escaping()->Void) {
+        if let value = response.notification.request.content.userInfo[AssistantBackgroundTasks.notificationKey] as? String,
+           let destination = try? JSONDecoder().decode(AssistantTaskDestination.self, from: Data(value.utf8)) {
+            Task { @MainActor in AssistantBackgroundTasks.shared.notificationDestination = destination }
+        }
         if response.notification.request.content.userInfo["practice"] as? Bool == true {Task{@MainActor in if let value=response.notification.request.content.userInfo["questionID"] as? String,let id=UUID(uuidString:value),self.items.contains(where:{$0.id==id}) {self.onOpenQuestion?(id)}else{self.onOpen?()}}}
         completionHandler()
     }
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler(notification.request.content.userInfo[AssistantBackgroundTasks.notificationKey] == nil ? [] : [.banner, .list, .sound])
+    }
+
     func refresh(){reschedule()}
     func capture(_ question:StudyQuestion,mistake:Bool) {
         perform {

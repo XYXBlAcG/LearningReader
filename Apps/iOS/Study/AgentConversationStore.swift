@@ -55,7 +55,7 @@ struct AgentConversation:Codable,Identifiable {
     }
     func runner(_ id:UUID)->AgentRunner {
         if let runner=runners[id]{return runner}
-        let runner=AgentRunner(client:makeClient(),checkpointURL:directory.appendingPathComponent(id.uuidString+"/latest.json"),reportStore:reports,continuesConversation:true)
+        let runner=AgentRunner(client:makeClient(),checkpointURL:directory.appendingPathComponent(id.uuidString+"/latest.json"),reportStore:reports,continuesConversation:true, conversationID:id)
         runners[id]=runner
         subscriptions[id]=runner.objectWillChange.sink{[weak self] _ in self?.objectWillChange.send()}
         return runner

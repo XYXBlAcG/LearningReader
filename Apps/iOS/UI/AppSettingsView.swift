@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 struct AppSettingsView: View {
     @ObservedObject var model: ReaderModel
@@ -11,6 +12,8 @@ struct AppSettingsView: View {
     @State private var sync = false
     @State private var about = false
     @State private var pdfReader = false
+    @AppStorage(AssistantBackgroundTasks.notificationPreference) private var taskNotifications = false
+    @State private var notificationIssue = false
     @AppStorage("agentApprovalMode") private var approvalMode = ApprovalMode.ask.rawValue
     @AppStorage("showQuestionTools") private var showQuestionTools=false
     @AppStorage("glossaryMode") private var glossaryMode = "once"
@@ -32,6 +35,15 @@ struct AppSettingsView: View {
                 }
                 Section("AI") {
                     Button("AI 服务与提示词") { ai = true }
+                    Toggle("AI 任务通知", isOn: $taskNotifications)
+                        .onChange(of: taskNotifications) { _, enabled in
+                            guard enabled else { return }
+                            Task {
+                                let allowed = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) == true
+                                if !allowed { taskNotifications = false; notificationIssue = true }
+                            }
+                        }
+                    if notificationIssue { Text("可在系统设置中允许知序通知。").font(.caption).foregroundStyle(.secondary) }
                 }
                 Section("Agent 权限") {
                     Picker("操作批准方式", selection: $approvalMode) {

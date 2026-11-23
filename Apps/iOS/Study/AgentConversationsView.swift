@@ -4,13 +4,14 @@ struct AgentWorkspaceView:View {
     @ObservedObject var notes:AgentNoteStore
     var initialCommand:String=""
     var initialNoteID:UUID?
+    var showsClose:Bool=true
     var onClose:(()->Void)?
     @State private var seeded=false
     @StateObject private var sessions=AgentConversationStore.shared
     var body:some View {
         Group {
             if let selected=sessions.selected {
-                AgentConversationPanel(notes:notes,initialNoteID:initialNoteID,onClose:onClose,runner:sessions.runner(selected.id),sessions:sessions,conversationID:selected.id).id(selected.id)
+                AgentConversationPanel(notes:notes,initialNoteID:initialNoteID,onClose:onClose,showsClose:showsClose,runner:sessions.runner(selected.id),sessions:sessions,conversationID:selected.id).id(selected.id)
             }else{ContentUnavailableView("会话暂不可用",systemImage:"exclamationmark.triangle",description:Text(sessions.issue ?? "请重新打开 Agent。"))}
         }
         .task{if !seeded,!initialCommand.isEmpty,let id=sessions.selectedID{sessions.updateDraft(id,initialCommand)};seeded=true}

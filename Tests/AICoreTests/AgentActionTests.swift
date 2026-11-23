@@ -2,6 +2,20 @@ import XCTest
 @testable import AICore
 
 final class AgentActionTests:XCTestCase {
+    func testReportedPersonalDataSearchBatch() throws {
+        let action = try AgentAction.decode(#"{"calls":[{"arguments":{"limit":"10","offset":"0"},"tool":"list_courses"},{"arguments":{"courseID":"174bced3bbc453b88558d2e4ade68d405f78e222a6b127dea624e594e58b47ef","limit":"20","offset":"0","query":"积分"},"tool":"search_course"},{"arguments":{"limit":"10","offset":"0","query":"练习"},"tool":"list_user_data"}]}"#)
+        XCTAssertEqual(action.calls.map(\.tool), ["list_courses", "search_course", "list_user_data"])
+        for call in action.calls { try AgentToolDefinition.validate(name: call.tool, arguments: call.arguments) }
+    }
+
+    func testValidEnvelopeKeepsPerToolValidationSeparate() throws {
+        let action = try AgentAction.decode(#"{"calls":[{"tool":"list_courses"},{"tool":"create_exercise","arguments":{"title":"题目"}}]}"#)
+        XCTAssertNoThrow(try AgentToolDefinition.validate(name: action.calls[0].tool, arguments: action.calls[0].arguments))
+        XCTAssertThrowsError(try AgentToolDefinition.validate(name: action.calls[1].tool, arguments: action.calls[1].arguments)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("question"))
+        }
+    }
+
     func testAgentRequestEnablesJSONModeWithoutChangingNormalChat()throws {
         let profile=AIProfile(name:"OpenCode",provider:.openCodeGo,baseURL:"https://opencode.ai/inference/go/openai/v1",model:"deepseek-v4.1-flash")
         let messages=[AIMessage(role:.user,text:"只输出 JSON")]
@@ -28,7 +42,7 @@ final class AgentActionTests:XCTestCase {
         }
     }
     func testInvalidActionShapeDoesNotBecomeSuccessfulCompletion(){
-        for value in ["{}",#"{"done":true}"#,#"{"done":true,"message":"完成","tool":"delete_note","arguments":{"id":"a"}}"#,#"{"tool":"create_exercise","arguments":{"title":"题目"}}"#,#"{"calls":[{"tool":"list_files","arguments":{"offset":[]}}]}"#,#"{"calls":[{"tool":"list_courses"}],"tool":"list_courses"}"#,#"{"done":true,"message":"完成","calls":[{"tool":"list_courses"}]}"#,#"{"calls":[{"tool":"create_exercise","arguments":{"title":"题目"}}]}"#] {
+        for value in ["{}",#"{"done":true}"#,#"{"done":true,"message":"完成","tool":"delete_note","arguments":{"id":"a"}}"#,#"{"tool":"create_exercise","arguments":{"title":"题目"}}"#,#"{"calls":[{"tool":"list_files","arguments":{"offset":[]}}]}"#,#"{"calls":[{"tool":"list_courses"}],"tool":"list_courses"}"#,#"{"done":true,"message":"完成","calls":[{"tool":"list_courses"}]}"#] {
             XCTAssertThrowsError(try AgentAction.decode(value))
         }
     }

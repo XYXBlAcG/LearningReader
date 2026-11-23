@@ -62,27 +62,50 @@ struct AgentExerciseDraft:Codable,Identifiable {
                     let start=min(offset,item.source.count),size=min(12000,max(1,Int(a["limit"] ?? "8000") ?? 8000))
                     return .ok(try json(["path":item.path,"kind":item.kind.rawValue,"revision":snapshot.revision,"totalCharacters":item.source.count,"offset":start,"nextOffset":start+size<item.source.count ? start+size:NSNull(),"content":String(item.source.dropFirst(start).prefix(size))]))
                 }
+                if tool == "search_course", let query = a["query"] {
+                    let hits = try await CatalogIndexCache.shared.results(for: snapshot, query: query, limit: snapshot.course.documents.count)
+                    let rows: [[String: Any]] = hits.map {
+                        ["path": $0.path, "kind": $0.kind.rawValue, "anchor": $0.anchor ?? "", "title": $0.title, "snippet": $0.snippet ?? ""]
+                    }
+                    return .ok(try page(rows, offset: offset, limit: limit))
+                }
                 let query=a["query"] ?? ""
                 let items=snapshot.course.documents.filter{query.isEmpty || $0.path.localizedCaseInsensitiveContains(query) || $0.source.localizedCaseInsensitiveContains(query)}
                 return .ok(try page(items.map{["path":$0.path,"kind":$0.kind.rawValue,"characters":$0.source.count]},offset:offset,limit:limit))
             case "list_user_data","read_user_data":
-                let rows:[[String:Any]]
-                switch a["type"] {
-                case "staged_outputs":rows=try objects(staging.list())
-                case "agent_notes":if let issue=AgentNoteStore.shared.issue{throw ReaderError.course(issue)};rows=try objects(AgentNoteStore.shared.notes)
-                case "annotations":if let issue=ai.annotations.issue{throw ReaderError.course(issue)};rows=try objects(ai.annotations.items)
-                case "studies":if let issue=ai.study.issue{throw ReaderError.course(issue)};rows=try objects(ai.study.allRecordsChecked())
-                case "practice":if let issue=ai.practice.issue{throw ReaderError.course(issue)};rows=try objects(ai.practice.items)
-                case "classroom":if let issue=classroom.issue{throw ReaderError.course(issue)};rows=try objects(classroom.lessons)
-                case "journal":if let issue=journal.issue{throw ReaderError.course(issue)};rows=try objects(journal.archive.events)
-                default:throw ReaderError.course("type 需为 staged_outputs/agent_notes/annotations/studies/practice/classroom/journal")
-                }
-                if tool=="read_user_data" {
-                    guard let row=rows.first(where:{($0["id"] as? String)?.lowercased()==a["id"]?.lowercased()}) else{throw ReaderError.course("未找到记录")}
+                let requestedType = a["type"]
+                let types = try requestedType.map { value in
+                    guard let type = PersonalDataKind(rawValue: value) else {
+                        throw ReaderError.course("\(tool).type 无效，可选：\(PersonalDataKind.allCases.map(\.rawValue).joined(separator: "/"))")
+                    }
+                    return [type]
+                } ?? PersonalDataKind.allCases
+                if tool == "read_user_data", let type = types.first {
+                    guard let id = UUID(uuidString: a["id"] ?? ""),
+                          let row = try personalData(type, id: id, ai: ai, classroom: classroom, journal: journal).first else {
+                        throw ReaderError.course("未找到记录，请使用资料索引中的 ID")
+                    }
                     let content=try json(sanitized(row)),start=min(offset,content.count),size=min(12000,max(1,Int(a["limit"] ?? "8000") ?? 8000))
                     return .ok(try json(["content":String(content.dropFirst(start).prefix(size)),"offset":start,"totalCharacters":content.count,"nextOffset":start+size<content.count ? start+size:NSNull()]))
                 }
-                return .ok(try page(rows.map{["id":$0["id"] ?? "","title":String(String(describing:$0["title"] ?? $0["quote"] ?? $0["kind"] ?? "记录").prefix(160))]},offset:offset,limit:limit))
+                let query = a["query"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                var rows: [[String: Any]] = []
+                var unavailable: [String] = []
+                for type in types {
+                    do {
+                        let records = try personalData(type, ai: ai, classroom: classroom, journal: journal)
+                        for record in records {
+                            let title = record["title"] as? String ?? type.label
+                            let fields = [title, type.label, record["search"] as? String ?? ""]
+                            guard query.isEmpty || fields.contains(where: { $0.localizedCaseInsensitiveContains(query) }) else { continue }
+                            rows.append(["id": record["id"] ?? "", "title": String(title.prefix(160)), "type": type.rawValue])
+                        }
+                    } catch {
+                        if requestedType != nil { throw error }
+                        unavailable.append(type.rawValue)
+                    }
+                }
+                return .ok(try page(rows, offset: offset, limit: limit, unavailable: unavailable))
             case "list_exercises":return .ok(try page(try drafts().map{["id":$0.id.uuidString,"title":$0.title,"verification":$0.verification]},offset:offset,limit:limit))
             case "read_exercise":
                 guard let item=try drafts().first(where:{$0.id.uuidString.lowercased()==a["id"]?.lowercased()}) else{throw ReaderError.course("未找到习题")}
@@ -128,12 +151,68 @@ struct AgentExerciseDraft:Codable,Identifiable {
         }
     }
     func drafts()throws->[AgentExerciseDraft]{FileManager.default.fileExists(atPath:draftsURL.path) ? try JSONDecoder().decode([AgentExerciseDraft].self,from:Data(contentsOf:draftsURL)):[]}
+    private enum PersonalDataKind: String, CaseIterable {
+        case staged = "staged_outputs", notes = "agent_notes", annotations, studies, practice, classroom, journal
+
+        var label: String {
+            switch self {
+            case .staged: "暂存产物"
+            case .notes: "笔记"
+            case .annotations: "批注"
+            case .studies: "讲解"
+            case .practice: "练习与复习"
+            case .classroom: "课堂记录"
+            case .journal: "学习记录"
+            }
+        }
+    }
+
+    private func personalData(_ type: PersonalDataKind, id: UUID? = nil, ai: AIWorkspace, classroom: ClassroomWorkspace, journal: LearningJournal) throws -> [[String: Any]] {
+        func project<T: Encodable & Identifiable>(_ values: [T], title: (T) -> String, search: (T) -> String = { _ in "" }) throws -> [[String: Any]] where T.ID == UUID {
+            if let id { return try objects(values.first(where: { $0.id == id }).map { [$0] } ?? []) }
+            return values.map { ["id": $0.id.uuidString, "title": title($0), "search": search($0)] }
+        }
+        switch type {
+        case .staged:
+            if let id { return try objects([staging.read(id)]) }
+            return try project(staging.list(), title: \.title)
+        case .notes:
+            if let issue = AgentNoteStore.shared.issue { throw ReaderError.course(issue) }
+            return try project(AgentNoteStore.shared.notes, title: \.title)
+        case .annotations:
+            if let issue = ai.annotations.issue { throw ReaderError.course(issue) }
+            return try project(ai.annotations.items, title: \.quote) { $0.source.path }
+        case .studies:
+            if let issue = ai.study.issue { throw ReaderError.course(issue) }
+            if let id { return try objects([ai.study.openRecord(id)]) }
+            return ai.study.records.map { ["id": $0.id.uuidString, "title": $0.title, "search": $0.questionDigest + " " + ($0.source?.path ?? "")] }
+        case .practice:
+            if let issue = ai.practice.issue { throw ReaderError.course(issue) }
+            return try project(ai.practice.items, title: \.title) { $0.question + " " + ($0.source?.path ?? "") }
+        case .classroom:
+            if let issue = classroom.issue { throw ReaderError.course(issue) }
+            return try project(classroom.lessons, title: \.title, search: \.keywords)
+        case .journal:
+            if let issue = journal.issue { throw ReaderError.course(issue) }
+            return try project(journal.archive.events, title: { $0.source.title }) { $0.source.path }
+        }
+    }
+
     private func sanitized(_ value:Any)->Any {
         if let object=value as? [String:Any]{return object.filter{!["data","image","key","apiKey","accessToken"].contains($0.key)}.mapValues{sanitized($0)}}
         if let array=value as? [Any]{return array.map{sanitized($0)}}
         return value
     }
-    private func objects<T:Encodable>(_ values:[T])throws->[[String:Any]]{try JSONSerialization.jsonObject(with:JSONEncoder().encode(values)) as! [[String:Any]]}
+    private func objects<T: Encodable>(_ values: [T]) throws -> [[String: Any]] {
+        guard let rows = try JSONSerialization.jsonObject(with: JSONEncoder().encode(values)) as? [[String: Any]] else {
+            throw ReaderError.course("无法读取资料索引")
+        }
+        return rows
+    }
     private func json(_ object:Any)throws->String{String(decoding:try JSONSerialization.data(withJSONObject:object,options:[.sortedKeys]),as:UTF8.self)}
-    private func page(_ rows:[[String:Any]],offset:Int,limit:Int)throws->String{try json(["total":rows.count,"offset":offset,"items":Array(rows.dropFirst(offset).prefix(limit)),"nextOffset":offset+limit<rows.count ? offset+limit:NSNull()])}
+    private func page(_ rows: [[String: Any]], offset: Int, limit: Int, unavailable: [String] = []) throws -> String {
+        var result: [String: Any] = ["total": rows.count, "offset": offset, "items": Array(rows.dropFirst(offset).prefix(limit)), "nextOffset": offset + limit < rows.count ? offset + limit : NSNull()]
+        if !unavailable.isEmpty { result["unavailableTypes"] = unavailable }
+        return try json(result)
+    }
 }

@@ -103,3 +103,29 @@ test("formats lettered and numbered subquestions without touching formulas", () 
   assert.match(result, /<br class="subquestion-break"><span class="subquestion-label">\(2\)<\/span> 计算第二项/);
   assert.match(result, /\$f\(1\+x\)\$/);
 });
+
+test("collects later sections after an earlier reference heading", () => {
+  const { questionRanges, questionLabel } = require(modulePath);
+  const children = [
+    node("H2", "微积分"),
+    node("H3", "题目"),
+    node("H4", "C1（建议 12 分钟）"),
+    node("P", "第一题"),
+    node("H3", "参考答案"),
+    node("H4", "C1"),
+    node("P", "第一题答案"),
+    node("H2", "线性代数"),
+    node("H3", "题目"),
+    node("H4", "L1（建议 18 分钟）"),
+    node("P", "第二题"),
+    node("H3", "参考答案"),
+    node("H4", "L1"),
+    node("P", "第二题答案"),
+  ];
+  const ranges = questionRanges(children);
+  assert.deepEqual(ranges.map((range) => range.display), ["C1", "L1"]);
+  assert.equal(ranges[1].endIndex, 11);
+  assert.deepEqual(questionLabel("C1（建议 12 分钟）"), { key: "C1", number: null, display: "C1" });
+  assert.deepEqual(questionLabel("第 7 题"), { key: "#7", number: 7, display: "第 7 题" });
+  assert.equal(questionLabel("微积分"), null);
+});

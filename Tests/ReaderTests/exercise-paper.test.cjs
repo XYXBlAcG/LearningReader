@@ -82,3 +82,17 @@ test('iOS knowledge connection filtering recognizes both spellings and nested la
   assert.doesNotMatch(result.html,/链接秘密|知识连接|知识链接/);assert.match(result.html,/2x/);
  }finally{dom.window.close()}
 });
+
+test('printing mounts only the selected appendix and never clones a question heading into it', async () => {
+ const dom=paper();try {
+  const reader=dom.window.ReaderPaper;
+  const payload=await reader.prepare('# 测试\n\n## 第 1 题：QUESTIONONLY\n\n求导。\n\n### 参考答案\n\nAPPENDIXONLY', {answers:true},()=>null);
+  const article=dom.window.document.getElementById('article');
+  assert.equal(await reader.render(payload,true,'questions'),true);
+  assert.equal((article.textContent.match(/QUESTIONONLY/g)||[]).length,1);
+  assert.doesNotMatch(article.textContent,/APPENDIXONLY/);
+  assert.equal(await reader.render(payload,true,'answers'),true);
+  assert.doesNotMatch(article.textContent,/QUESTIONONLY/);
+  assert.match(article.textContent,/APPENDIXONLY/);
+ } finally {dom.window.close();}
+});

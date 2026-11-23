@@ -85,7 +85,6 @@ struct AgentToolInvocation {
                             return Self.json(["id":existing.id.uuidString,"title":existing.title,"operation":"created","duplicate":true])
                         }
                         if state.created >= 5 && !state.bulkApproved {
-                            setPhase(.approval("批量创建笔记"))
                             let approved=await ApprovalCenter.shared.request(.init(kind:.bulkCreate,title:"批量创建笔记",detail:"当前运行已创建 \(state.created) 条笔记，是否继续创建更多？",count:state.created+1))
                             guard !Task.isCancelled else{return .error("任务已取消")}
                             guard approved else {
@@ -103,7 +102,6 @@ struct AgentToolInvocation {
                     handlers[name]={inv in
                         guard let note=notes.find(inv.arguments["id"] ?? "") else{return .error("未找到笔记。")}
                         let detail="笔记：\(note.title)\n"+String((inv.arguments["body"] ?? inv.arguments["title"] ?? "").prefix(500))
-                        setPhase(.approval("修改笔记"))
                         let approved=await ApprovalCenter.shared.request(.init(kind:.modify,title:"修改笔记",detail:detail,count:1))
                         guard !Task.isCancelled else{return .error("任务已取消")}
                         guard approved else {
@@ -118,7 +116,6 @@ struct AgentToolInvocation {
                     handlers[name]={inv in
                         guard let note=notes.find(inv.arguments["id"] ?? "") else{return .error("未找到笔记。")}
                         let detail="笔记：\(note.title)\n追加：\(String((inv.arguments["text"] ?? "").prefix(500)))"
-                        setPhase(.approval("追加笔记"))
                         let approved=await ApprovalCenter.shared.request(.init(kind:.modify,title:"追加笔记",detail:detail,count:1))
                         guard !Task.isCancelled else{return .error("任务已取消")}
                         guard approved else {
@@ -133,7 +130,6 @@ struct AgentToolInvocation {
                 case "delete_note":
                     handlers[name]={inv in
                         guard let note=notes.find(inv.arguments["id"] ?? "") else{return .error("未找到笔记。")}
-                        setPhase(.approval("删除笔记"))
                         let approved=await ApprovalCenter.shared.request(.init(kind:.delete,title:"删除笔记",detail:note.title,count:state.deleted+1))
                         guard !Task.isCancelled else{return .error("任务已取消")}
                         guard approved else {
