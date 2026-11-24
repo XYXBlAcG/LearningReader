@@ -100,6 +100,8 @@ Application Support/LearningReader/Approvals/log.jsonl
 
 Agent 笔记读取失败禁止覆盖；写盘成功后才发布新状态，失败通过错误提示保留用户输入。原生回归入口：[AgentReliabilityTests](../Apps/iOS/Tests/AgentReliabilityTests.swift)。
 
+「作答自评」通过 `list_user_data` 的 `question_assessments` 类型查询，通过 `read_user_data` 复核细节。条件与结果见 [工具注册表](../Sources/AICore/AgentContext.swift) 和 [资料工作区](../Apps/iOS/Study/AgentToolWorkspace.swift)。
+
 ## 多步任务
 
 工具详情默认折叠，展开查看参数与完整结果。模型收到结构化调用／结果对，参数定义与验证共用工具注册表；完整结果由任务记录保存，模型可使用 `read_tool_result` 分页重读。

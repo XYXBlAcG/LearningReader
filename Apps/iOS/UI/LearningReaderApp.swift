@@ -72,6 +72,9 @@ struct LearningView: View {
     @State private var exportPaper=false
     @State private var report=false
     @State private var reference:ReferenceStudy?
+    @State private var assessment:QuestionAssessmentReference?
+    @State private var integralVerification:IntegralQuestionContext?
+    @State private var weeklyPaper:WeeklyPracticeRun?
     @State private var assistantPanel=false
     @State private var assistantTab:AssistantTab = .tools
     @State private var homeAIContext:HomeAIContext?
@@ -111,9 +114,15 @@ struct LearningView: View {
         .onChange(of: assistantPanel, initial: true) { updateAssistantVisibility() }
         .onChange(of: assistantTab) { updateAssistantVisibility() }
         .onChange(of: agentSessions.selectedID) { updateAssistantVisibility() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { updateAssistantVisibility() }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active {
+                updateAssistantVisibility()
+                ai.weeklyPapers.check(model:model,ai:ai,journal:journal,automatic:true)
+            }
             else { ai.flushHomeConversation() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            if scenePhase == .active { ai.weeklyPapers.check(model:model,ai:ai,journal:journal,automatic:true) }
         }
         .onChange(of: assistantTasks.notificationDestination, initial: true) {
             guard let destination = assistantTasks.notificationDestination else { return }
@@ -188,7 +197,7 @@ struct LearningView: View {
     }
     private var homeTab:some View {
         NavigationStack {
-            LearningHomeView(model:model,reader:reader,journal:journal,onContinue:{openStudy()},onReview:startReview,onOpen:openLocation,onSettings:{settings=true},onCourses:{courses=true},onClassroom:{classrooms=true},onSearch:{globalSearch=true},onPractice:{practiceFilter=$0;practiceLibrary=true},onPDF:{pdfReader=true},onAgent:{openAgent()},onGlossary:{openGlossary()},hasGlossary:glossaryCatalog != nil,onAskAI:{context in homeAIContext=context;openAssistant(.ask)},onAssistantTask:openAssistantTask)
+            LearningHomeView(model:model,reader:reader,journal:journal,onContinue:{openStudy()},onReview:startReview,onOpen:openLocation,onSettings:{settings=true},onCourses:{courses=true},onClassroom:{classrooms=true},onSearch:{globalSearch=true},onPractice:{practiceFilter=$0;practiceLibrary=true},onPDF:{pdfReader=true},onAgent:{openAgent()},onGlossary:{openGlossary()},hasGlossary:glossaryCatalog != nil,onAskAI:{context in homeAIContext=context;openAssistant(.ask)},onAssistantTask:openAssistantTask,onOpenWeeklyPaper:{weeklyPaper=$0},onRetryWeeklyPaper:{ai.weeklyPapers.check(model:model,ai:ai,journal:journal,automatic:false,retry:ai.weeklyPapers.current)})
                 .navigationDestination(isPresented:homeStudyBinding) {
                     StudyScreenLazy(presented:homeStudyBinding,content:{AnyView(studyScreen)})
                 }
@@ -291,6 +300,30 @@ struct LearningView: View {
     private var studyPresentations:some View {
         rootView
             .fullScreenCover(item:$reference){ReferenceStudyView(study:$0).environment(\.courseGlossary,courseGlossary)}
+            .sheet(item:$integralVerification){IntegralVerificationView(context:$0)}
+            .sheet(item:$assessment){QuestionAssessmentView(reference:$0,workspace:ai.assessments)}
+            .sheet(item:$weeklyPaper){ paper in
+                WeeklyPracticePaperView(run:paper,assessments:ai.assessments,onOpenSource:{source in
+                    weeklyPaper=nil
+                    guard let course=model.library.sources.first(where:{$0.learningKey==source.courseKey || $0.id==source.courseID}),
+                          let kind=DocumentKind(rawValue:source.kind) else {
+                        model.issue="原课程已移除，试卷仍可离线阅读。"
+                        return
+                    }
+                    Task {
+                        if model.selected?.id != course.id { await model.select(course) }
+                        guard model.selected?.id==course.id,
+                              let document=model.snapshot?.course.documents.first(where:{$0.kind==kind && $0.path==source.path}) else {
+                            model.issue="原题来源已移动，试卷仍可离线阅读。"
+                            return
+                        }
+                        let unchanged = StudySource.hash(document.source) == source.fingerprint
+                        openTarget(.init(kind:kind,path:source.path,anchor:unchanged ? source.anchor : ""),courseID:course.id)
+                        openStudy()
+                        if !unchanged {toast.show("原文已更新，已打开来源文件")}
+                    }
+                })
+            }
             .sheet(item:$glossaryPresentation){presentation in NativeGlossaryView(presentation:presentation,onOpen:open)}
             .sheet(isPresented:$exportPaper){ExerciseExportView(reader:reader)}
             .sheet(item:$annotationRecord){record in NavigationStack{SavedStudyView(initial:record,onSource:{source in annotationRecord=nil;ai.study.onOpenSource?(source)})}}
@@ -356,10 +389,26 @@ struct LearningView: View {
                     }
                 }
                 reader.onToolbox={path,number in questionTools=ToolboxQuestion(path:path,number:number)}
-                reader.onReference={items,document,selectedID in
+                reader.onReference={items,document,selectedID,action in
+                    guard let course=model.selected else {return}
                     var questions=items
-                    for index in questions.indices {questions[index].source?.courseID=model.selected?.id ?? ""}
-                    reference=ReferenceStudy(questions:questions,document:document,selectedID:selectedID)
+                    for index in questions.indices {
+                        questions[index].source?.courseID=course.id
+                        questions[index].source?.courseKey=course.learningKey
+                    }
+                    if action == .comparison {
+                        reference=ReferenceStudy(questions:questions,document:document,selectedID:selectedID)
+                        return
+                    }
+                    guard var question=questions.first(where:{$0.id==selectedID}),let source=question.source else {return}
+                    if let original=model.snapshot?.course.documents.first(where:{$0.path==source.path && $0.kind.rawValue==source.kind}) {
+                        question.source?.fingerprint=StudySource.hash(original.source)
+                    }
+                    switch action {
+                    case .assessment: assessment=question.assessmentReference
+                    case .verification: integralVerification=IntegralQuestionContext(question)
+                    case .comparison: break
+                    }
                 }
                 ai.practice.onOpen={practiceFilter=0;practiceLibrary=true}
                 reader.onCheckpointMistake={ai.practice.captureCheckpoint($0,courseID:$1)}
@@ -386,6 +435,7 @@ struct LearningView: View {
                 reader.selectionActions=ai.settings.actions
                 reader.annotationData={ai.study.annotations(courseID:model.selected?.id ?? "")+ai.annotations.marks(courseID:model.selected?.id ?? "")}
                 await model.start()
+                if scenePhase == .active { ai.weeklyPapers.check(model:model,ai:ai,journal:journal,automatic:true) }
                 loadGlossaryCatalog()
                 reader.refreshAnnotations()
             }
@@ -497,6 +547,9 @@ struct LearningView: View {
             guard let session = agentSessions.conversations.first(where: { $0.id == destination.id }), session.archivedAt == nil else { return }
             agentSessions.select(destination.id)
             openAgent()
+        case .weeklyPaper:
+            guard let run=ai.weeklyPapers.runs.first(where:{$0.id==destination.id}),!run.questions.isEmpty else {tab = .home;return}
+            weeklyPaper=run
         }
         assistantTasks.acknowledge(destination)
     }

@@ -1,9 +1,9 @@
 (function(root){
  'use strict';
- function build(article){
+ function build(article,{includeUnanswered=false}={}){
   const nodes=[...article.children];
   const reference=nodes.findIndex(ReaderExerciseCopy.isReferenceHeading);
-  if(reference<0)return [];
+  if(reference<0&&!includeUnanswered)return [];
   function entries(children,requireReference,answersOnly=false){
    const sections=[],stack=[];
    children.forEach((node,index)=>{
@@ -23,7 +23,7 @@
    });
   }
   const answers=entries(nodes,false,true);
-  const questions=entries(nodes,true,false);
+  const questions=entries(nodes,!includeUnanswered,false);
   return questions.map((q,index)=>{
    const sameKey=x=>x.key===q.key;
    const exact=answers.filter(a=>sameKey(a)&&a.section===q.section);

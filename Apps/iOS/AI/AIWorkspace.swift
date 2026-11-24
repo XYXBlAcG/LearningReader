@@ -10,6 +10,8 @@ final class AIWorkspace: ObservableObject {
     let study=StudyWorkspace()
     let annotations=AnnotationWorkspace()
     let practice=PracticeWorkspace()
+    let assessments = QuestionAssessmentWorkspace()
+    let weeklyPapers = WeeklyPracticeWorkspace()
     @Published private(set) var homeConversation: AIConversation?
     private struct HomeDraft: Codable {
         let profileID: UUID
@@ -90,10 +92,10 @@ final class AIWorkspace: ObservableObject {
         return usage.total(since: start, until: calendar.date(byAdding: .month, value: 1, to: start))
     }
 
-    private func recordUsage(_ value: AIUsage, profile: AIProfile, sessionID: UUID, version: StudyVersion) {
-        guard !usage.entries.contains(where: { $0.versionID == version.id }) else { return }
+    func recordUsage(_ value: AIUsage, profile: AIProfile, sessionID: UUID, versionID: UUID) {
+        guard !usage.entries.contains(where: { $0.versionID == versionID }) else { return }
         var ledger = usage
-        ledger.append(AIUsageEntry(profileID: profile.id, model: profile.modelID, service: profile.name, sessionID: sessionID.uuidString, versionID: version.id, usage: value))
+        ledger.append(AIUsageEntry(profileID: profile.id, model: profile.modelID, service: profile.name, sessionID: sessionID.uuidString, versionID: versionID, usage: value))
         do { try usageStore.save(ledger); usage = ledger }
         catch { issue = "无法保存 AI 用量：" + error.localizedDescription }
     }
@@ -187,7 +189,7 @@ final class AIWorkspace: ObservableObject {
         }
         session.onUsage={ [weak self, weak session] value, version in
             guard let self, let session else {return}
-            self.recordUsage(value,profile:session.profile,sessionID:session.id,version:version)
+            self.recordUsage(value,profile:session.profile,sessionID:session.id,versionID:version.id)
         }
     }
 

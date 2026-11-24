@@ -1,0 +1,38 @@
+?start: sum
+?sum: product
+    | sum "+" product -> add
+    | sum "-" product -> sub
+?product: signed
+        | product "*" signed -> mul
+        | product "/" signed -> divide
+        | product factor -> mul
+?signed: factor
+       | "+" signed -> positive
+       | "-" signed -> negative
+?factor: atom
+       | atom "^" exponent -> power
+?exponent: group
+         | "-" NUMBER -> negative_number
+         | NUMBER -> number
+         | NAME -> name
+?atom: group
+     | fraction
+     | root
+     | absolute
+     | function
+     | NUMBER -> number
+     | NAME -> name
+group: "(" sum ")" | "{" sum "}"
+fraction: "\\frac" group group
+root: "\\sqrt" group -> square_root
+    | "\\sqrt" "[" INTEGER "]" group -> indexed_root
+absolute: "\\abs" "{" sum "}"
+function: FUN function_argument
+        | FUN "^" exponent function_argument -> function_power
+?function_argument: group | fraction | root | absolute | NUMBER -> number | NAME -> name
+FUN.2: /\\?(arcsin|arccos|arctan|asin|acos|atan|sinh|cosh|tanh|sin|cos|tan|cot|sec|csc|log|ln|exp)/
+NAME: /pi|[A-Za-z](?:_[0-9]+)?/
+INTEGER: /[0-9]+/
+NUMBER: /[0-9]+(?:\.[0-9]+)?|\.[0-9]+/
+%import common.WS
+%ignore WS

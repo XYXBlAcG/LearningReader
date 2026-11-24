@@ -2,6 +2,8 @@ import UIKit
 import WebKit
 import PDFKit
 import LearningCore
+import AICore
+import PracticeCore
 
 struct ExercisePaper:Codable {
     let title:String
@@ -61,6 +63,38 @@ final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
         return data
     }
 
+    func questions(in source: String) async throws -> [StudyQuestion] {
+        if web.url == nil { try await loadPage() }
+        let result = try await web.readerJavaScript(#"""
+            const article = document.createElement('div');
+            article.innerHTML = ReaderMarkdown.render(source, ReaderExerciseCopy.formatSubquestions);
+            return ReaderStudyQuestions.build(article,{includeUnanswered:true}).filter(item=>{
+                const body = document.createElement('div');
+                body.innerHTML = ReaderMarkdown.render(item.question+'\n\n'+item.answer);
+                return !body.querySelector('img,video,iframe,audio');
+            });
+            """#, arguments: ["source": source], world: .page)
+        guard let result else { throw ReaderError.invalidIndex }
+        return try JSONDecoder().decode([StudyQuestion].self, from: JSONSerialization.data(withJSONObject: result))
+    }
+
+    func compose(_ questions: [WeeklyPracticeQuestion], title: String, answers: Bool) async throws -> ExercisePaper {
+        try await loadPage()
+        let items = questions.map { ["question": $0.question, "answer": $0.answer] }
+        let result = try await web.readerJavaScript("return ReaderPaper.compose(items,title,answers)",
+                                                   arguments: ["items": items, "title": title, "answers": answers], world: .page)
+        guard let result else { throw ReaderError.invalidIndex }
+        return try JSONDecoder().decode(ExercisePaper.self, from: JSONSerialization.data(withJSONObject: result))
+    }
+
+    private func loadPage() async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            loading = continuation
+            web.loadFileURL(ReaderAssets.reader.appendingPathComponent("exercise-paper.html"), allowingReadAccessTo: ReaderAssets.reader)
+        }
+        try Task.checkCancellation()
+    }
+
     private enum Section: String { case questions, answers }
 
     private func renderSection(_ section: Section, paper: ExercisePaper, header: Bool, footer: Bool, inset: CGFloat, fontSize: Double, columns: Int, tex: Bool) async throws -> Data? {
@@ -70,11 +104,7 @@ final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
         let width = (ExercisePageRenderer.pageSize.width - 2 * inset - CGFloat(columns - 1) * gap) / CGFloat(columns)
         let height = ExercisePageRenderer.pageSize.height - 2 * inset - bands
         web.frame.size = CGSize(width: width, height: height)
-        try await withCheckedThrowingContinuation { continuation in
-            loading = continuation
-            web.loadFileURL(ReaderAssets.reader.appendingPathComponent("exercise-paper.html"), allowingReadAccessTo: ReaderAssets.reader)
-        }
-        try Task.checkCancellation()
+        try await loadPage()
         let payload = try JSONSerialization.jsonObject(with: JSONEncoder().encode(paper))
         let rendered = try await web.readerJavaScript("""
             document.body.dataset.personalized='true';

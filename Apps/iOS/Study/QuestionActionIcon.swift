@@ -1,12 +1,14 @@
 import UIKit
 
 enum QuestionActionIcon:String,CaseIterable {
-    case tools,compare,copy,success,error
+    case tools,compare,copy,assessment,verify,success,error
     var symbol:String {
         switch self {
         case .tools:"wrench.and.screwdriver"
         case .compare:"rectangle.split.1x2"
         case .copy:"doc.on.doc"
+        case .assessment:"checkmark.circle"
+        case .verify:"function"
         case .success:"checkmark"
         case .error:"exclamationmark.triangle"
         }

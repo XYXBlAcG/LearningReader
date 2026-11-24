@@ -119,6 +119,22 @@
   output.querySelectorAll('video,audio,iframe').forEach(node=>{const label=document.createElement('p');label.textContent='多媒体内容请在应用中查看。';node.replaceWith(label);warnings.push('多媒体内容无法打印。');});
   return {title:options.title||'练习试卷',html:output.outerHTML,questionCount:ranges.length+checkpoints.length,warnings:[...new Set(warnings)]};
  }
+ function compose(items,title,includeAnswers){
+  const paper=document.createElement('article'),body=document.createElement('section'),answers=document.createElement('section');
+  paper.className='paper';answers.className='paper-answers';paper.append(body);
+  if(includeAnswers)paper.append(answers);
+  for(const [index,item] of items.entries()){
+   for(const [section,source] of [[body,item.question],...(includeAnswers?[[answers,item.answer||'原课程未提供参考答案。']]:[])]){
+    const block=document.createElement('section'),heading=document.createElement('h3'),content=document.createElement('div');
+    block.className=section===body?'paper-question':'';
+    heading.textContent='第 '+(index+1)+' 题';
+    content.innerHTML=ReaderMarkdown.render(source);
+    if(/^H[1-6]$/.test(content.firstElementChild?.tagName||'')&&ReaderExerciseCopy.questionLabel(content.firstElementChild.textContent))content.firstElementChild.remove();
+    block.append(heading,...content.childNodes);section.append(block);
+   }
+  }
+  return {title,html:paper.outerHTML,questionCount:items.length,warnings:[]};
+ }
  function mount(payload,section){
   const article=document.getElementById('article');
   const template=document.createElement('template');template.innerHTML=payload.html;
@@ -153,5 +169,5 @@
   }
   return true;
  }
- root.ReaderPaper={prepare,mount,render};
+ root.ReaderPaper={compose,prepare,mount,render};
 })(window);

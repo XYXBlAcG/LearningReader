@@ -7,6 +7,7 @@ struct AppSettingsView: View {
     @ObservedObject var classroom:ClassroomWorkspace
     @ObservedObject var pdfLibrary:LocalPDFLibrary
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var aiWorkspace: AIWorkspace
     @State private var github = false
     @State private var ai = false
     @State private var sync = false
@@ -22,6 +23,9 @@ struct AppSettingsView: View {
             Form {
                 Section("学习") {
                     NavigationLink("复习与提醒") { PracticeSettingsView() }
+                    NavigationLink("学习任务") {
+                        WeeklyPracticeSettingsView(model: model, journal: journal, workspace: aiWorkspace.weeklyPapers)
+                    }
                     Button("PDF 文件") { pdfReader = true }
                     NavigationLink("数学键盘", destination: KeyboardLayoutView.init)
                 }

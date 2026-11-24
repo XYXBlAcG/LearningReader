@@ -19,6 +19,7 @@ if [ -z "$DEVICE" ]; then
   echo "No available iPhone simulator." >&2
   exit 1
 fi
+python3 Tools/prepare_integral_cas.py
 xcodegen generate --spec Apps/iOS/project.yml >/dev/null
 xcodebuild -project Apps/iOS/LearningReader.xcodeproj -scheme LearningReader -configuration Debug -sdk iphonesimulator -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath build/iOS-Sim CODE_SIGNING_ALLOWED=NO build > build/ios-sim-build.log 2>&1 || { tail -80 build/ios-sim-build.log; exit 1; }
 xcrun simctl boot "$DEVICE" 2>/dev/null || true

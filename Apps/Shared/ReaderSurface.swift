@@ -11,6 +11,12 @@ typealias PlatformReaderView = UIViewRepresentable
 #endif
 import LearningCore
 
+#if os(iOS)
+enum ReaderQuestionAction: String {
+    case comparison, assessment, verification
+}
+#endif
+
 @MainActor
 final class ReaderController: ObservableObject {
     @Published var state: ReaderWebState?
@@ -45,7 +51,7 @@ final class ReaderController: ObservableObject {
         webView?.evaluateJavaScript(script)
     }
     var onToolbox:((String,Int)->Void)?
-    var onReference:(([StudyQuestion],String,String)->Void)?
+    var onReference:(([StudyQuestion],String,String,ReaderQuestionAction)->Void)?
     var onMark:((@escaping @MainActor () async throws -> AIMaterial,Bool)->Void)?
     var onSelection: ((AISelectionCommand) -> Void)?
     var selectionActions: [AISelectionAction] = [.explain] {
@@ -202,7 +208,7 @@ struct ReaderSurface: PlatformReaderView {
                         let questionNumber=questions[index].number
                         questions[index].source?.questionNumber=questionNumber
                     }
-                    controller.onReference?(questions,body["document"] as? String ?? "",body["selectedID"] as? String ?? "")
+                    controller.onReference?(questions,body["document"] as? String ?? "",body["selectedID"] as? String ?? "",ReaderQuestionAction(rawValue:body["action"] as? String ?? "") ?? .comparison)
                 } catch { onError(error.localizedDescription) }
                 return
             }

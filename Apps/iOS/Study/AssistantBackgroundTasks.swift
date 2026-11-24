@@ -5,8 +5,14 @@ import UserNotifications
 
 struct AssistantTaskDestination: Codable, Equatable, Hashable, Sendable {
     enum Kind: String, Codable, Sendable {
-        case ask, agent
-        var title: String { self == .ask ? "问 AI" : "Agent" }
+        case ask, agent, weeklyPaper
+        var title: String {
+            switch self {
+            case .ask: "问 AI"
+            case .agent: "Agent"
+            case .weeklyPaper: "周日自习卷"
+            }
+        }
     }
     let kind: Kind
     let id: UUID

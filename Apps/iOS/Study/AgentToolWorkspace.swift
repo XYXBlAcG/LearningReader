@@ -2,6 +2,7 @@ import Foundation
 import LearningCore
 import AICore
 import PDFKit
+import PracticeCore
 
 struct AgentExerciseDraft:Codable,Identifiable {
     var id=UUID()
@@ -40,7 +41,7 @@ struct AgentExerciseDraft:Codable,Identifiable {
                 let title=a["title"] ?? "",question=a["question"] ?? "",answer=a["answer"] ?? ""
                 let output=try staging.stage(id:operationID ?? UUID(),title:title,body:AgentExerciseMarkdown.render(title:title,question:question,answer:answer))
                 return await publish(output,courseID:a["courseID"] ?? "",path:a["targetPath"] ?? "",model:model)
-            case "get_library_overview":return .ok(try json(["courses":model.library.sources.count,"annotations":ai.annotations.items.count,"studies":ai.study.records.count,"practice":ai.practice.items.count,"classroom":classroom.lessons.count,"journal":journal.archive.events.count,"exercises":try drafts().count,"stagedOutputs":try staging.list().count,"selectedCourseID":model.selected?.id ?? "","countsAreMetadataOnly":true]))
+            case "get_library_overview":return .ok(try json(["courses":model.library.sources.count,"annotations":ai.annotations.items.count,"studies":ai.study.records.count,"practice":ai.practice.items.count,"classroom":classroom.lessons.count,"journal":journal.archive.events.count,"exercises":try drafts().count,"questionAssessments":ai.assessments.archive.records.count,"stagedOutputs":try staging.list().count,"selectedCourseID":model.selected?.id ?? "","countsAreMetadataOnly":true]))
             case "list_local_pdfs":
                 guard let pdfs else{throw ReaderError.course("PDF 资料库尚未就绪")}
                 return .ok(try page(pdfs.files.map{["id":$0.id.uuidString,"name":$0.name]},offset:offset,limit:limit))
@@ -89,6 +90,38 @@ struct AgentExerciseDraft:Codable,Identifiable {
                     return .ok(try json(["content":String(content.dropFirst(start).prefix(size)),"offset":start,"totalCharacters":content.count,"nextOffset":start+size<content.count ? start+size:NSNull()]))
                 }
                 let query = a["query"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if requestedType == PersonalDataKind.assessments.rawValue {
+                    let assessments = try ai.assessments.snapshot()
+                    let key: String?
+                    if let courseID = a["courseID"] {
+                        guard let course = model.library.sources.first(where: { $0.id == courseID }) else {
+                            throw ReaderError.course("课程不存在，请先使用 list_courses")
+                        }
+                        key = course.learningKey
+                    } else { key = nil }
+                    let dates = ISO8601DateFormatter()
+                    func date(_ field: String) throws -> Date? {
+                        guard let value = a[field] else { return nil }
+                        guard let date = dates.date(from: value) else {
+                            throw ReaderError.course(field + " 使用 ISO 8601 时间，例如 2026-11-22T00:00:00+08:00")
+                        }
+                        return date
+                    }
+                    let mastery = a["mastery"].flatMap(QuestionAssessment.Mastery.init(rawValue:))
+                    guard a["mastery"] == nil || mastery != nil else { throw ReaderError.course("mastery 参数无效") }
+                    let records = assessments.matching(courseKey: key, query: query, since: try date("since"), before: try date("before"), mastery: mastery)
+                    let rows = records.map { item -> [String: Any] in
+                        let source = item.reference.source
+                        return ["id": item.id.uuidString, "title": item.reference.title, "type": PersonalDataKind.assessments.rawValue,
+                                "path": source.path, "anchor": source.anchor, "kind": source.kind,
+                                "courseID": model.library.sources.first(where: { $0.learningKey == item.reference.courseKey })?.id ?? source.courseID,
+                                "date": dates.string(from: item.date), "mastery": item.mastery.rawValue,
+                                "firstStep": item.firstStep?.rawValue as Any? ?? NSNull(),
+                                "obstacle": item.obstacle?.rawValue as Any? ?? NSNull(),
+                                "verification": item.verification.map { ["method": $0.method.rawValue, "verdict": $0.verdict.rawValue, "basis": $0.basis.rawValue] } as Any? ?? NSNull()]
+                    }
+                    return .ok(try page(rows, offset: offset, limit: limit))
+                }
                 var rows: [[String: Any]] = []
                 var unavailable: [String] = []
                 for type in types {
@@ -152,7 +185,7 @@ struct AgentExerciseDraft:Codable,Identifiable {
     }
     func drafts()throws->[AgentExerciseDraft]{FileManager.default.fileExists(atPath:draftsURL.path) ? try JSONDecoder().decode([AgentExerciseDraft].self,from:Data(contentsOf:draftsURL)):[]}
     private enum PersonalDataKind: String, CaseIterable {
-        case staged = "staged_outputs", notes = "agent_notes", annotations, studies, practice, classroom, journal
+        case staged = "staged_outputs", notes = "agent_notes", annotations, studies, practice, classroom, journal, assessments = "question_assessments"
 
         var label: String {
             switch self {
@@ -163,6 +196,7 @@ struct AgentExerciseDraft:Codable,Identifiable {
             case .practice: "练习与复习"
             case .classroom: "课堂记录"
             case .journal: "学习记录"
+            case .assessments: "作答自评"
             }
         }
     }
@@ -192,6 +226,9 @@ struct AgentExerciseDraft:Codable,Identifiable {
         case .classroom:
             if let issue = classroom.issue { throw ReaderError.course(issue) }
             return try project(classroom.lessons, title: \.title, search: \.keywords)
+        case .assessments:
+            let records = try ai.assessments.snapshot().records
+            return try project(records, title: { $0.reference.title }) { $0.reference.source.path }
         case .journal:
             if let issue = journal.issue { throw ReaderError.course(issue) }
             return try project(journal.archive.events, title: { $0.source.title }) { $0.source.path }
@@ -211,7 +248,10 @@ struct AgentExerciseDraft:Codable,Identifiable {
     }
     private func json(_ object:Any)throws->String{String(decoding:try JSONSerialization.data(withJSONObject:object,options:[.sortedKeys]),as:UTF8.self)}
     private func page(_ rows: [[String: Any]], offset: Int, limit: Int, unavailable: [String] = []) throws -> String {
-        var result: [String: Any] = ["total": rows.count, "offset": offset, "items": Array(rows.dropFirst(offset).prefix(limit)), "nextOffset": offset + limit < rows.count ? offset + limit : NSNull()]
+        let start = min(offset, rows.count)
+        let items = Array(rows.dropFirst(start).prefix(limit))
+        let end = start + items.count
+        var result: [String: Any] = ["total": rows.count, "offset": start, "items": items, "nextOffset": end < rows.count ? end : NSNull()]
         if !unavailable.isEmpty { result["unavailableTypes"] = unavailable }
         return try json(result)
     }

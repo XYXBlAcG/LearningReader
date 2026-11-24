@@ -149,7 +149,7 @@ public struct AgentToolDefinition:Encodable,Sendable {
         .init("list_files","分页列出课程可读文件，total 是匹配总数",["courseID","query","offset","limit"]),
         .init("search_course","搜索课程章节，按相关性返回文件、命中段落与锚点",["courseID","query","offset","limit"],required:["query"]),
         .init("read_file","按字符读取课程文件；使用真实 path，按 nextOffset 继续",["courseID","path","kind","offset","limit"],required:["path"]),
-        .init("list_user_data","分页搜索个人资料索引；query 可选；type 省略时搜索所有类型。类型：staged_outputs/agent_notes/annotations/studies/practice/classroom/journal",["type","query","offset","limit"]),
+        .init("list_user_data","分页搜索个人资料索引；query 可选；type 省略时搜索所有类型。类型：staged_outputs/agent_notes/annotations/studies/practice/classroom/journal/question_assessments。自评可按课程、时间 ISO 8601、掌握情况 independent/developing/unable 筛选",["type","query","offset","limit","courseID","since","before","mastery"]),
         .init("read_user_data","按 ID 分页读取个人记录",["type","id","offset","limit"],required:["type","id"]),
         .init("list_local_pdfs","列已导入 PDF",["offset","limit"]),
         .init("read_pdf","读取 PDF 文本页，无文本不代表已识图；课堂附件需 lessonID",["id","lessonID","page","pages"],required:["id"]),

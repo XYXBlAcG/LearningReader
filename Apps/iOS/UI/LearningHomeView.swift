@@ -8,6 +8,7 @@ struct LearningHomeView: View {
     @ObservedObject var reader: ReaderController
     @ObservedObject var journal: LearningJournal
     @EnvironmentObject private var practice: PracticeWorkspace
+    @EnvironmentObject private var ai: AIWorkspace
     let onContinue: () -> Void
     let onReview: (UUID) -> Void
     let onOpen: (LearningLocation) -> Void
@@ -22,13 +23,18 @@ struct LearningHomeView: View {
     var hasGlossary = false
     let onAskAI: (HomeAIContext?) -> Void
     var onAssistantTask: (AssistantTaskDestination) -> Void = { _ in }
+    var onOpenWeeklyPaper: (WeeklyPracticeRun) -> Void = { _ in }
+    var onRetryWeeklyPaper: () -> Void = {}
     @State private var now = Date()
     @State private var chapter: ChapterReview?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ScrollView {
-            HomeCockpitLayout(dashboard: dashboard, actions: actions, now: now, issue: journal.issue, onAssistantTask: onAssistantTask)
+            VStack(spacing: 12) {
+                WeeklyPracticeCard(workspace:ai.weeklyPapers,onOpen:onOpenWeeklyPaper,onRetry:onRetryWeeklyPaper)
+                HomeCockpitLayout(dashboard: dashboard, actions: actions, now: now, issue: journal.issue, onAssistantTask: onAssistantTask)
+            }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 110)

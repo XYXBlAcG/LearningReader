@@ -96,3 +96,19 @@ test('printing mounts only the selected appendix and never clones a question hea
   assert.match(article.textContent,/APPENDIXONLY/);
  } finally {dom.window.close();}
 });
+
+test('weekly paper renders independent stems and puts answers in their own section',()=>{
+ const dom=paper();try{
+  const items=[{question:'### 第 8 题\n\n证明 $x^2 \\geq 0$。',answer:'由平方非负。'},
+               {question:'计算 $1+1$。',answer:''}];
+  const source=dom.window.ReaderPaper.compose(items,'本周练习',true);
+  const article=dom.window.ReaderPaper.mount(source,'questions');
+  assert.equal(source.questionCount,2);
+  assert.equal(article.querySelectorAll('.paper-question').length,2);
+  assert.doesNotMatch(article.textContent,/第 8 题|由平方非负/);
+  assert.match(source.html,/data-math-source/);
+  assert.match(dom.window.ReaderPaper.mount(source,'answers').textContent,/由平方非负。/);
+  const noAnswers=dom.window.ReaderPaper.compose(items,'本周练习',false);
+  assert.equal(dom.window.ReaderPaper.mount(noAnswers,'answers'),null);
+ }finally{dom.window.close();}
+});

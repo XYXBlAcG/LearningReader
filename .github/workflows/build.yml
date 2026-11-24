@@ -46,7 +46,7 @@ jobs:
           node Tools/build_glossary.mjs --check
           node Tools/test_reader.mjs
       - name: Core checks
-        run: swift test --filter 'ToolboxRecallTests|RecallTests|ToolboxTests|CourseWorkspaceTests|CourseFileWriterTests|AgentStagingTests|AgentActionTests|AgentRepairTests|AgentContextTests|CourseTests|GitHubTests|WorkflowTests|HTMLImportTests|HTMLLibraryTests|ReviewSessionTests|WebPageTests|AITests|AITransportTests|AICitationTests|AISelectionTests|AIUsageTests|OpenCodeTests|StudySourceTests|CourseNavigationTests|CourseSearchTests|StudyRecordTests|StudyLibraryTests|CheckpointTests|CheckpointStoreTests|GlossaryTests|PracticeTests|LearningInsightTests|AnnotationTests'
+        run: swift test --filter 'ToolboxRecallTests|RecallTests|ToolboxTests|CourseWorkspaceTests|CourseFileWriterTests|AgentStagingTests|AgentActionTests|AgentRepairTests|AgentContextTests|CourseTests|GitHubTests|WorkflowTests|HTMLImportTests|HTMLLibraryTests|ReviewSessionTests|WebPageTests|AITests|AITransportTests|AICitationTests|AISelectionTests|AIUsageTests|OpenCodeTests|StudySourceTests|CourseNavigationTests|CourseSearchTests|StudyRecordTests|StudyLibraryTests|CheckpointTests|CheckpointStoreTests|GlossaryTests|PracticeTests|QuestionAssessmentTests|WeeklyPracticePaperTests|LearningInsightTests|AnnotationTests'
       - name: Keyboard core checks
         run: swift test --package-path Apps/iOS/MathKeyboard
       - name: Course templates
@@ -65,6 +65,8 @@ jobs:
           brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
           if [ "${{ steps.validation.outputs.pdf }}" == "true" ]; then node Tools/prepare_paper_fixture.cjs; else mkdir -p build/paper-fixtures; fi
           python3 Tools/build.py ios-icons
+          python3 Tools/prepare_integral_cas.py
+          python3 -B -m unittest discover -s Tests/CAS
           xcodegen generate --spec Apps/iOS/project.yml
       - name: Build iOS app
         run: |

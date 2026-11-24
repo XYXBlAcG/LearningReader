@@ -140,7 +140,7 @@ async function renderMarkdown(md, anchor = "", snapshot = null) {
     const message=document.createElement('p');message.className='checkpoint-error';message.textContent='自测记录无法读取：'+error.message;article.prepend(message);
   }
   if(owner!==active||!article.isConnected)return;
-  studyQuestions=isExercise?ReaderStudyQuestions.build($("article").firstElementChild):[];
+  studyQuestions=isExercise?ReaderStudyQuestions.build($("article").firstElementChild,{includeUnanswered:!!window.READER_NATIVE_PANELS}):[];
   if(active)active.questions=studyQuestions;
 
   ReaderExerciseCopy.enhance($("article").firstElementChild, isExercise);
@@ -150,7 +150,19 @@ async function renderMarkdown(md, anchor = "", snapshot = null) {
     const button=document.createElement('button');button.type='button';button.className='study-open text-btn';ReaderIOSPresentation.actionIcon(button,'compare');
     button.onclick=()=>openReferenceStudy(button,item.id);
     const actions=document.createElement('span');actions.className='question-actions';actions.dataset.copyIgnore='true';
-    const copy=target.querySelector(':scope > .question-copy');actions.append(button);const tools=document.createElement('button');tools.type='button';tools.className='text-btn question-tools';ReaderIOSPresentation.actionIcon(tools,'tools');tools.hidden=!ReaderIOSPresentation.toolsVisible();tools.setAttribute('aria-label','查看关联工具');tools.onclick=()=>{const request=ReaderIOSPresentation.toolRequest(item.number);if(request)window.webkit.messageHandlers.mathReader.postMessage(request);};actions.append(tools);if(copy){ReaderIOSPresentation.actionIcon(copy,'copy');actions.append(copy);}
+    const copy=target.querySelector(':scope > .question-copy');actions.append(button);
+    const assessment=document.createElement('button');assessment.type='button';assessment.className='text-btn';ReaderIOSPresentation.actionIcon(assessment,'assessment');
+    assessment.setAttribute('aria-label','作答自评');
+    assessment.onclick=()=>openReferenceStudy(assessment,item.id,'assessment');
+    actions.append(assessment);
+    if(/\\int(?![a-z])|不定积分/.test(item.request)){
+      const verification=document.createElement('button');verification.type='button';verification.className='text-btn';
+      ReaderIOSPresentation.actionIcon(verification,'verify');
+      verification.setAttribute('aria-label','核验不定积分');
+      verification.onclick=()=>openReferenceStudy(verification,item.id,'verification');
+      actions.append(verification);
+    }
+    const tools=document.createElement('button');tools.type='button';tools.className='text-btn question-tools';ReaderIOSPresentation.actionIcon(tools,'tools');tools.hidden=!ReaderIOSPresentation.toolsVisible();tools.setAttribute('aria-label','查看关联工具');tools.onclick=()=>{const request=ReaderIOSPresentation.toolRequest(item.number);if(request)window.webkit.messageHandlers.mathReader.postMessage(request);};actions.append(tools);if(copy){ReaderIOSPresentation.actionIcon(copy,'copy');actions.append(copy);}
     target.prepend(actions);
   }
   ReaderCodeBlocks.enhance($("article"));
@@ -189,12 +201,14 @@ function encodeMediaPath(path) {
   return "/media/" + path.split("/").map(encodeURIComponent).join("/");
 }
 
-async function openReferenceStudy(button,selectedID=''){
+async function openReferenceStudy(button,selectedID='',action='comparison'){
   button.disabled=true;
   const owner=active;
   try{
-    const questions=await Promise.all(studyQuestions.map(async item=>({...item,question:await studyAssets(item.question),answer:await studyAssets(item.answer)})));
-    if(owner===active)window.webkit.messageHandlers.mathReader.postMessage({type:'study',questions,document:active.source,selectedID});
+    const questions=action==='comparison'
+      ? await Promise.all(studyQuestions.map(async item=>({...item,question:await studyAssets(item.question),answer:await studyAssets(item.answer)})))
+      : studyQuestions.filter(item=>item.id===selectedID).map(item=>({...item,answer:action==='assessment'?'':item.answer}));
+    if(owner===active)window.webkit.messageHandlers.mathReader.postMessage({type:'study',questions,document:action==='comparison'?active.source:'',selectedID,action});
   }catch(error){showNavigationError(String(error));}
   finally{button.disabled=false;}
 }

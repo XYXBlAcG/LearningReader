@@ -24,7 +24,16 @@ struct AIPhotoHost: ViewModifier {
 
 struct AIPhotoFlow: View {
     let source: AIImageSource
+    var purpose = Purpose.explain
     let onImage: (AIImage) -> Void
+
+    enum Purpose {
+        case explain, transcribe
+        var title: String { self == .explain ? "图片讲题" : "公式拍照" }
+        var action: String { self == .explain ? "讲一讲" : "识别公式" }
+        var guidance: String { self == .explain ? "可拖动框选需要讲解的题目。" : "框选答案最后一行，再裁剪并识别。" }
+    }
+
     @Environment(\.dismiss) private var dismiss
     @State private var image: UIImage?
     @State private var selected: PhotosPickerItem?
@@ -33,6 +42,7 @@ struct AIPhotoFlow: View {
     @State private var issue: String?
     @State private var loading = false
     @State private var crop = CGRect.zero
+    @State private var didCrop = false
 
     var body: some View {
         NavigationStack {
@@ -56,18 +66,18 @@ struct AIPhotoFlow: View {
                             if crop.width > 20 && crop.height > 20 {
                                 Button("裁剪选区") {
                                     let rect = CGRect(x: crop.minX / scale, y: crop.minY / scale, width: crop.width / scale, height: crop.height / scale).integral
-                                    if let cg = image.cgImage?.cropping(to: rect) { self.image = UIImage(cgImage: cg); crop = .zero }
+                                    if let cg = image.cgImage?.cropping(to: rect) { self.image = UIImage(cgImage: cg); crop = .zero; didCrop = true }
                                 }.buttonStyle(.borderedProminent)
                             }
                         }
                     }
-                    Text("可拖动框选需要讲解的题目。").font(.caption).foregroundStyle(.secondary)
-                    Button("讲一讲") {
+                    Text(purpose.guidance).font(.caption).foregroundStyle(.secondary)
+                    Button(purpose.action) {
                         do { onImage(try AIImageProcessor.encode(image)) }
                         catch { issue = error.localizedDescription }
-                    }.buttonStyle(.borderedProminent)
+                    }.buttonStyle(.borderedProminent).disabled(purpose == .transcribe && !didCrop)
                 } else if loading { ProgressView("读取图片") }
-                else { ContentUnavailableView("选择一道题", systemImage: "camera", description: Text("拍照或选择图片后讲解")) }
+                else { ContentUnavailableView(purpose.title, systemImage: "camera") }
                 HStack {
                     Button("拍照", systemImage: "camera") { Task { await openCamera() } }
                     Button("选择图片", systemImage: "photo") { photoPicker = true }
@@ -75,10 +85,10 @@ struct AIPhotoFlow: View {
                 if let issue { Text(issue).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
             }
             .padding()
-            .navigationTitle("图片讲题")
+            .navigationTitle(purpose.title)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
             .fullScreenCover(isPresented: $camera) { AICamera { value in
-                if let value { image = AIImageProcessor.prepare(value); crop = .zero }
+                if let value { image = AIImageProcessor.prepare(value); crop = .zero; didCrop = false }
                 camera = false
             }.ignoresSafeArea() }
             .photosPicker(isPresented: $photoPicker, selection: $selected, matching: .images)
@@ -90,7 +100,7 @@ struct AIPhotoFlow: View {
                 do {
                     guard let data = try await selected.loadTransferable(type: Data.self) else { throw AIError.generation("无法读取此图片，请选择其他图片。") }
                     try Task.checkCancellation()
-                    image = try AIImageProcessor.prepare(data: data); crop = .zero; issue = nil
+                    image = try AIImageProcessor.prepare(data: data); crop = .zero; didCrop = false; issue = nil
                 } catch { if !Task.isCancelled { issue = error.localizedDescription } }
             }
         }

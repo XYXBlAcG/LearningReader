@@ -93,3 +93,15 @@ test('repeated alphanumeric labels in one section stay ambiguous',()=>{
   assert.ok(items.every(x=>!x.answer));
  }finally{dom.window.close();}
 });
+
+test('native self-assessment can open a question that has no answer section',()=>{
+ const {dom}=read('# 练习\n\n## 第 1 题\n\n证明该结论。');
+ try{
+  const article=dom.window.document.getElementById('article'), parser=dom.window.ReaderStudyQuestions;
+  assert.equal(parser.build(article).length,0);
+  const items=parser.build(article,{includeUnanswered:true});
+  assert.equal(items.length,1);
+  assert.equal(items[0].answer,'');
+  assert.match(items[0].request,/证明该结论/);
+ }finally{dom.window.close();}
+});

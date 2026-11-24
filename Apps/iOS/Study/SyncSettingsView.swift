@@ -1,6 +1,7 @@
 import SwiftUI
 import LearningCore
 import AICore
+import PracticeCore
 
 struct SyncSettingsView: View {
     @ObservedObject var model: ReaderModel
@@ -11,6 +12,7 @@ struct SyncSettingsView: View {
     @EnvironmentObject private var annotations: AnnotationWorkspace
     @Environment(\.dismiss) private var dismiss
     @AppStorage("syncMainRepo") private var mainRepositoryName = ""
+    @AppStorage("syncQuestionAssessments") private var syncAssessments = false
     @State private var syncing = false
     @State private var status = ""
     @State private var issue: String?
@@ -33,6 +35,11 @@ struct SyncSettingsView: View {
                 Section("同步") {
                     LabeledContent("同步到", value: targetName)
                     LabeledContent("分支", value: "zhixu")
+                    Toggle("同步作答自评", isOn: $syncAssessments)
+                        .disabled(syncing)
+                    if syncAssessments, model.selected?.isPrivate == false {
+                        Text("公开仓库的自评记录也会公开。").font(.caption).foregroundStyle(.secondary)
+                    }
                     Button(syncing ? "正在同步…" : "立即同步") { sync() }
                         .disabled(syncing || account.isEmpty || model.selected?.repository == nil)
                     if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary) }
@@ -72,7 +79,7 @@ struct SyncSettingsView: View {
         }
         let target = repository
         let main = (try? Repository(mainRepositoryName.isEmpty ? target.fullName : mainRepositoryName)) ?? target
-        let courseKey = course.repositoryID.map { "github:\($0):\(course.branch):\(course.configuration.root)" } ?? "local:" + course.id
+        let courseKey = course.learningKey
         syncing = true; issue = nil; status = "准备同步…"; externalPath = nil
         Task {
             do {
@@ -98,6 +105,20 @@ struct SyncSettingsView: View {
                 let data = try JSONEncoder().encode(merged)
                 let sha = try await client.write(repository: target, path: ".zhixu/data.json", branch: "zhixu", message: "知序同步：\(course.title)", data: data, sha: remoteFile?.sha, token: token)
                 manifest.files[".zhixu/data.json"] = SyncFileRecord(sha256: StudySource.hash(String(decoding: data, as: UTF8.self)))
+                if syncAssessments {
+                    let path = ".zhixu/assessments/" + StudySource.hash(courseKey) + ".json"
+                    let file = try await client.read(repository: target, path: path, branch: "zhixu", token: token)
+                    let remote = try file.map { try QuestionAssessmentSyncFile.decode($0.data, courseKey: courseKey) } ?? .init()
+                    let mergedAssessments = try ai.assessments.snapshot().forCourse(courseKey).merged(with: remote)
+                    if remote != mergedAssessments {
+                        let encoded = try QuestionAssessmentSyncFile.encode(mergedAssessments, courseKey: courseKey)
+                        _ = try await client.write(repository: target, path: path, branch: "zhixu", message: "知序同步：作答自评", data: encoded, sha: file?.sha, token: token)
+                        manifest.files[path] = SyncFileRecord(sha256: StudySource.hash(String(decoding: encoded, as: UTF8.self)))
+                    } else if let file {
+                        manifest.files[path] = SyncFileRecord(sha256: StudySource.hash(String(decoding: file.data, as: UTF8.self)))
+                    }
+                    try ai.assessments.merge(mergedAssessments)
+                }
                 let targetManifestData = try JSONEncoder().encode(manifest)
                 _ = try await client.write(repository: target, path: ".zhixu/manifest.json", branch: "zhixu", message: "知序同步：文件清单", data: targetManifestData, sha: manifestFile?.sha, token: token)
                 await MainActor.run {

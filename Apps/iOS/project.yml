@@ -30,7 +30,7 @@ targets:
       properties:
         CFBundleDevelopmentRegion: zh-Hans
         CFBundleLocalizations: [zh-Hans]
-        NSCameraUsageDescription: 拍摄需要讲解的题目，由你选择的 AI 服务分析图片。
+        NSCameraUsageDescription: 拍摄题目或手写答案，由你选择的图片服务识别。
         NSAppTransportSecurity:
           NSAllowsArbitraryLoadsInWebContent: true
         BGTaskSchedulerPermittedIdentifiers:
@@ -50,6 +50,10 @@ targets:
       - path: AI
       - path: ../Shared
       - path: Assets.xcassets
+      - path: IntegralCAS
+        type: folder
+      - path: ../../build/IntegralCASRuntime
+        type: folder
     dependencies:
       - package: LearningCore
         product: LearningCore

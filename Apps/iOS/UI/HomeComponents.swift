@@ -37,7 +37,7 @@ struct HomeAssistantCard: View {
                 assistanceButton("问 AI", symbol: "bubble.left.and.text.bubble.right", tint: AppTheme.assistant, filled: true, action: onAsk)
                 assistanceButton("Agent", symbol: "wand.and.stars", tint: .secondary, filled: false, action: onAgent)
             }
-            ForEach(tasks.activities) { activity in
+            ForEach(tasks.activities.filter { $0.destination.kind != .weeklyPaper }) { activity in
                 Button { onTask(activity.destination) } label: {
                     HStack(spacing: 8) {
                         Label(activity.label, systemImage: icon(activity.state))
