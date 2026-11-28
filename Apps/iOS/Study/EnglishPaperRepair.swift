@@ -1,0 +1,130 @@
+import Foundation
+import LearningCore
+
+@MainActor
+enum EnglishPaperRepair {
+    struct Checkpoint: Codable {
+        var markdown: String
+        var repairs = 0
+        var exhausted = false
+    }
+
+    struct Correction {
+        let draft: String
+        let issue: String
+    }
+
+    struct Unresolved: LocalizedError {
+        let markdown: String
+        let issue: String
+        var errorDescription: String? { issue + "。已保留草稿，可继续修正。" }
+    }
+
+    static func prepare(id: UUID, mode: EnglishPaper.Mode, counts: [String: Int], previous: String?,
+                        excluded: Set<String> = [], store: AssistantResumeStore = .shared,
+                        request: (Correction?) async throws -> String) async throws -> EnglishPaper {
+        var checkpoint: Checkpoint
+        if let saved = try store.response(Checkpoint.self, id: id) {
+            checkpoint = saved
+            if checkpoint.exhausted {
+                checkpoint.repairs = 0
+                checkpoint.exhausted = false
+            }
+        } else if let previous, !previous.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            checkpoint = Checkpoint(markdown: markdown(from: previous, id: id, mode: mode))
+        } else {
+            let output = try await request(nil)
+            try Task.checkCancellation()
+            checkpoint = Checkpoint(markdown: markdown(from: output, id: id, mode: mode))
+        }
+        try store.saveResponse(checkpoint, id: id)
+        while true {
+            try Task.checkCancellation()
+            let issue: String
+            do { return try validate(checkpoint.markdown, mode: mode, counts: counts, excluded: excluded) }
+            catch { issue = error.localizedDescription }
+
+            guard checkpoint.repairs < 2 else {
+                checkpoint.exhausted = true
+                try store.saveResponse(checkpoint, id: id)
+                throw Unresolved(markdown: checkpoint.markdown, issue: issue)
+            }
+            let next = try await request(.init(draft: checkpoint.markdown, issue: issue))
+            try Task.checkCancellation()
+            checkpoint.markdown = markdown(from: next, id: id, mode: mode)
+            checkpoint.repairs += 1
+            try store.saveResponse(checkpoint, id: id)
+        }
+    }
+
+    static func markdown(from reply: String, id: UUID, mode: EnglishPaper.Mode) -> String {
+        let lines = reply.components(separatedBy: .newlines)
+        var body = reply
+        if let begin = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "```paper" }),
+           let end = lines.indices.dropFirst(begin + 1).first(where: { lines[$0].trimmingCharacters(in: .whitespaces) == "```" }) {
+            body = lines[(begin + 1)..<end].joined(separator: "\n")
+        }
+        if var object = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any] {
+            object["id"] = "ai-" + id.uuidString.lowercased()
+            object["mode"] = mode.rawValue
+            if mode == .practice { object.removeValue(forKey: "parts") }
+            if var sections = object["sections"] as? [[String: Any]] {
+                for index in sections.indices {
+                    guard var items = sections[index]["items"] as? [[String: Any]] else { continue }
+                    for item in items.indices {
+                        let kind = items[item]["kind"] as? String
+                        if (kind == "multiple-choice" || kind == "single-choice"),
+                           let key = items[item]["correctChoiceID"] as? String,
+                           items[item]["correctChoiceIDs"] == nil,
+                           let choices = items[item]["choices"] as? [[String: Any]],
+                           choices.filter({ $0["id"] as? String == key }).count == 1 {
+                            items[item]["kind"] = "singleChoice"
+                        }
+                        if items[item]["kind"] as? String != "singleChoice",
+                           (items[item]["choices"] as? [Any])?.isEmpty == true {
+                            items[item].removeValue(forKey: "choices")
+                        }
+                    }
+                    if !items.contains(where: { ["bankChoice", "bank-choice"].contains($0["kind"] as? String ?? "") }),
+                       (sections[index]["choices"] as? [Any])?.isEmpty == true {
+                        sections[index].removeValue(forKey: "choices")
+                    }
+                    sections[index]["items"] = items
+                }
+                object["sections"] = sections
+            }
+            if let normalized = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) {
+                body = String(decoding: normalized, as: UTF8.self)
+            }
+        }
+        return "# " + mode.title + "\n\n```paper\n" + body + "\n```\n"
+    }
+
+    static func validate(_ markdown: String, mode: EnglishPaper.Mode, counts: [String: Int],
+                         excluded: Set<String> = []) throws -> EnglishPaper {
+        let paper = try EnglishPaperGeneration.validated(markdown)
+        let actual = Dictionary(grouping: paper.questions, by: { $0.item.kind.rawValue }).mapValues(\.count)
+        guard paper.contentMode == mode else { throw ReaderError.course("试卷模式应为 " + mode.rawValue) }
+        if actual != counts {
+            let differences = Set(actual.keys).union(counts.keys).sorted().filter { actual[$0, default: 0] != counts[$0, default: 0] }
+            let detail = differences.map { "\($0) 要求 \(counts[$0, default: 0]) 题，实际 \(actual[$0, default: 0]) 题" }.joined(separator: "；")
+            throw ReaderError.course("题量不一致：" + detail)
+        }
+        var seen = excluded
+        if let repeated = paper.questions.first(where: { !seen.insert(signature($0, in: paper)).inserted }) {
+            throw ReaderError.course("题目 \(repeated.id) 与已有题干重复，请改写考查情境")
+        }
+        return paper
+    }
+
+    nonisolated static func signature(_ question: EnglishPaper.Question, in paper: EnglishPaper) -> String {
+        let options = question.choices.map { $0.text ?? $0.label }.sorted()
+        let blanks = Dictionary(uniqueKeysWithValues: question.section.items.map { item in
+            (item.id, item.id == question.id ? " targetblank " : " otherblank ")
+        })
+        let material = paper.material(for: question.section, blanks: blanks) ?? ""
+        return ([question.item.prompt, material] + options).map { text in
+            String(text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+        }.joined(separator: "|")
+    }
+}

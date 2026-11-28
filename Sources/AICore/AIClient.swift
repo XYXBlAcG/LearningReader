@@ -78,7 +78,7 @@ public final class AIClient: Sendable {
         }
         try Task.checkCancellation()
         await onText(output)
-        guard completed else { throw AIError.incomplete }
+        guard completed else { throw AIError.streamDisconnected }
         guard !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AIError.empty }
         return usage
     }

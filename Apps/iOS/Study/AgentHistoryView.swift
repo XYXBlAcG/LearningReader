@@ -47,7 +47,7 @@ struct AgentHistoryView:View {
     }
 }
 
-private struct AgentReportDetailView:View {
+struct AgentReportDetailView:View {
     let report:AgentTaskReport
     var body:some View {
         List {
@@ -59,7 +59,7 @@ private struct AgentReportDetailView:View {
                 LabeledContent("Token",value:"\(report.totalTokens)")
             }
             if let result=report.result,!result.isEmpty {
-                Section("结果") {Text(result).font(.body).textSelection(.enabled)}
+                Section("结果") { AgentReplyMarkdown(value: result) }
             }
             if let issue=report.issue,!issue.isEmpty {
                 Section("问题") {Text(issue).font(.body).foregroundStyle(.red).textSelection(.enabled)}
@@ -82,9 +82,11 @@ private struct AgentReportDetailView:View {
                 }
             }
             if !report.steps.isEmpty {
-                Section("步骤") {
-                    ForEach(report.steps) { exchange in
-                        AgentToolCallCard(step:step(exchange))
+                Section {
+                    DisclosureGroup("执行详情") {
+                        ForEach(report.steps) { exchange in
+                            AgentToolCallCard(step:step(exchange))
+                        }
                     }
                 }
             }

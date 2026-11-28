@@ -13,7 +13,14 @@ import LearningCore
 
 #if os(iOS)
 enum ReaderQuestionAction: String {
-    case comparison, assessment, verification
+    case comparison, assessment, questionActions
+}
+
+struct ReaderAssessmentQuery: Decodable {
+    let id: String
+    let label: String
+    let request: String
+    let anchor: String
 }
 #endif
 
@@ -51,6 +58,15 @@ final class ReaderController: ObservableObject {
         webView?.evaluateJavaScript(script)
     }
     var onToolbox:((String,Int)->Void)?
+    var onLegacyPins: ((String, [String]) -> Void)?
+    var onPinToggle: ((String, String) -> Void)?
+    var onAssessmentStates: ((String, String, [ReaderAssessmentQuery]) -> [String: String])?
+    func refreshPinnedKeys(_ keys: [String]) {
+        webView?.callAsyncJavaScript("window.setNativePinnedFiles?.(keys)", arguments: ["keys": keys], in: nil, in: .page, completionHandler: nil)
+    }
+    func refreshAssessmentStates() {
+        webView?.evaluateJavaScript("void window.refreshAssessmentStates?.()")
+    }
     var onReference:(([StudyQuestion],String,String,ReaderQuestionAction)->Void)?
     var onMark:((@escaping @MainActor () async throws -> AIMaterial,Bool)->Void)?
     var onSelection: ((AISelectionCommand) -> Void)?
@@ -58,6 +74,16 @@ final class ReaderController: ObservableObject {
         didSet { (webView as? ExplainingWebView)?.actions=selectionActions }
     }
     #endif
+
+    func refreshViewport() {
+        #if os(iOS)
+        applyAppearance()
+        guard let web = webView else { return }
+        web.setNeedsLayout()
+        web.layoutIfNeeded()
+        web.evaluateJavaScript("window.dispatchEvent(new Event('resize'));void document.body.offsetHeight;")
+        #endif
+    }
 
     func send(_ command: String, payload: [String: String] = [:]) {
         webView?.callAsyncJavaScript("window.MathReaderBridge?.dispatch(command, payload)", arguments: ["command": command, "payload": payload], in: nil, in: .page, completionHandler: nil)
@@ -111,6 +137,7 @@ struct ReaderSurface: PlatformReaderView {
         let seed = "window.READER_LEGACY_STATE=" + String(decoding: try! JSONEncoder().encode(legacy ? legacyState : [:]), as: UTF8.self) + ";"
         configuration.userContentController.addUserScript(WKUserScript(source: identity + seed, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         #if os(iOS)
+        configuration.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "readerAssessments")
         configuration.userContentController.addUserScript(WKUserScript(source:"document.body.classList.add('native-reader')",injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         let web = ExplainingWebView(frame: .zero, configuration: configuration)
         controller.loadedSourceID=sourceID
@@ -147,6 +174,9 @@ struct ReaderSurface: PlatformReaderView {
         view.configuration.userContentController.removeScriptMessageHandler(forName: "mathReader")
         view.configuration.userContentController.removeScriptMessageHandler(forName: "readerResource", contentWorld: .page)
         view.configuration.userContentController.removeScriptMessageHandler(forName: "readerCheckpoint", contentWorld: .page)
+        #if os(iOS)
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "readerAssessments", contentWorld: .page)
+        #endif
     }
 
     final class Coordinator: NSObject, WKURLSchemeHandler, WKNavigationDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply {
@@ -179,6 +209,22 @@ struct ReaderSurface: PlatformReaderView {
         func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) { }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+            #if os(iOS)
+            if message.name == "readerAssessments" {
+                guard message.webView === controller.webView, message.frameInfo.isMainFrame,
+                      message.frameInfo.request.url?.scheme == "mathreader", message.frameInfo.request.url?.host == "local",
+                      message.frameInfo.request.url?.path == "/reader/index.html",
+                      let body = message.body as? [String: Any], let path = body["path"] as? String,
+                      snapshot.course.documents.contains(where: { $0.kind == .exercise && $0.path == path }),
+                      let raw = body["questions"], let data = try? JSONSerialization.data(withJSONObject: raw),
+                      let questions = try? JSONDecoder().decode([ReaderAssessmentQuery].self, from: data) else {
+                    replyHandler([String: String](), nil)
+                    return
+                }
+                replyHandler(controller.onAssessmentStates?(sourceID, path, questions) ?? [:], nil)
+                return
+            }
+            #endif
             if message.name=="readerCheckpoint" {checkpoint(message,reply:replyHandler);return}
             do {
                 guard message.webView === controller.webView, message.frameInfo.isMainFrame, message.frameInfo.request.url?.scheme == "mathreader", message.frameInfo.request.url?.host == "local", message.frameInfo.request.url?.path == "/reader/index.html",
@@ -195,6 +241,19 @@ struct ReaderSurface: PlatformReaderView {
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             #if os(iOS)
+            if message.webView === controller.webView, message.frameInfo.isMainFrame,
+               message.frameInfo.request.url?.scheme == "mathreader", message.frameInfo.request.url?.host == "local",
+               message.frameInfo.request.url?.path == "/reader/index.html", let body = message.body as? [String: Any] {
+                if body["type"] as? String == "legacyPins", let keys = body["keys"] as? [String] {
+                    controller.onLegacyPins?(sourceID, keys)
+                    return
+                }
+                if body["type"] as? String == "togglePin", let kind = body["kind"] as? String, let path = body["path"] as? String,
+                   snapshot.course.documents.contains(where: { $0.kind.rawValue == kind && $0.path == path }) {
+                    controller.onPinToggle?(sourceID, kind + ":" + path)
+                    return
+                }
+            }
             if message.webView === controller.webView,message.frameInfo.isMainFrame,message.frameInfo.request.url?.scheme=="mathreader",message.frameInfo.request.url?.host=="local",let body=message.body as? [String:Any],body["type"] as? String=="toolbox",let number=body["number"] as? Int,number>0,let path=controller.state?.path {controller.onToolbox?(path,number);return}
             if message.webView === controller.webView,message.frameInfo.isMainFrame,message.frameInfo.request.url?.path=="/reader/index.html",message.frameInfo.request.url?.scheme=="mathreader",let body=message.body as? [String:Any],body["type"] as? String=="glossary",let ids=body["ids"] as? [String] {controller.onGlossary?(ids);return}
             if message.webView === controller.webView,message.frameInfo.isMainFrame,message.frameInfo.request.url?.scheme=="mathreader",message.frameInfo.request.url?.host=="local",let body=message.body as? [String:Any],body["type"] as? String=="annotation",let ids=body["ids"] as? [String] {controller.onAnnotation?(ids);return}

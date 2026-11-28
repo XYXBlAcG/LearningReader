@@ -67,26 +67,46 @@ public struct KeyboardLayout: Codable, Equatable, Sendable {
     public var categories: [KeyboardCategory]
     public var defaultCategory: KeyboardCategory
     public var hapticsEnabled: Bool
+    public var keyClicksEnabled: Bool
     public var showsSymbolRow: Bool
     public var showsNavigationRow: Bool
     public var preferredOutput: FormulaOutput?
     public var preferredSymbols: SymbolOutput?
+    private enum CodingKeys: String, CodingKey {
+        case shortcuts, categories, defaultCategory, hapticsEnabled, keyClicksEnabled
+        case showsSymbolRow, showsNavigationRow, preferredOutput, preferredSymbols
+    }
     public init(shortcuts: [MathKeyboardShortcut], categories: [KeyboardCategory], defaultCategory: KeyboardCategory,
-                hapticsEnabled: Bool, showsSymbolRow: Bool, showsNavigationRow: Bool, preferredOutput: FormulaOutput? = nil, preferredSymbols: SymbolOutput? = nil) {
+                hapticsEnabled: Bool, keyClicksEnabled: Bool = true, showsSymbolRow: Bool, showsNavigationRow: Bool,
+                preferredOutput: FormulaOutput? = nil, preferredSymbols: SymbolOutput? = nil) {
         self.shortcuts = shortcuts
         self.categories = categories
         self.defaultCategory = defaultCategory
         self.hapticsEnabled = hapticsEnabled
+        self.keyClicksEnabled = keyClicksEnabled
         self.showsSymbolRow = showsSymbolRow
         self.showsNavigationRow = showsNavigationRow
         self.preferredOutput = preferredOutput
         self.preferredSymbols = preferredSymbols
+    }
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        shortcuts = try container.decodeIfPresent([MathKeyboardShortcut].self, forKey: .shortcuts) ?? []
+        categories = try container.decodeIfPresent([KeyboardCategory].self, forKey: .categories) ?? KeyboardCategory.allCases
+        defaultCategory = try container.decodeIfPresent(KeyboardCategory.self, forKey: .defaultCategory) ?? .letters
+        hapticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? true
+        keyClicksEnabled = try container.decodeIfPresent(Bool.self, forKey: .keyClicksEnabled) ?? true
+        showsSymbolRow = try container.decodeIfPresent(Bool.self, forKey: .showsSymbolRow) ?? true
+        showsNavigationRow = try container.decodeIfPresent(Bool.self, forKey: .showsNavigationRow) ?? true
+        preferredOutput = try container.decodeIfPresent(FormulaOutput.self, forKey: .preferredOutput)
+        preferredSymbols = try container.decodeIfPresent(SymbolOutput.self, forKey: .preferredSymbols)
     }
     public static let `default` = KeyboardLayout(
         shortcuts: [.text("x"), .text("y"), .template(.fraction), .template(.squareRoot)],
         categories: KeyboardCategory.allCases,
         defaultCategory: .letters,
         hapticsEnabled: true,
+        keyClicksEnabled: true,
         showsSymbolRow: true,
         showsNavigationRow: true
     )
@@ -101,6 +121,7 @@ public struct KeyboardLayout: Codable, Equatable, Sendable {
             categories: categories,
             defaultCategory: categories.contains(defaultCategory) ? defaultCategory : categories[0],
             hapticsEnabled: hapticsEnabled,
+            keyClicksEnabled: keyClicksEnabled,
             showsSymbolRow: showsSymbolRow,
             showsNavigationRow: showsNavigationRow,
             preferredOutput: preferredOutput,

@@ -18,7 +18,8 @@ let zoom = parseFloat(readerStorage.getItem("reader_zoom") || "1") || 1;
 let sidebarOpen = !window.matchMedia("(max-width: 860px)").matches;
 let immersive = readerStorage.getItem("reader_immersive") === "1";
 let collapsed = JSON.parse(readerStorage.getItem("reader_collapsed") || "{}");
-let pinnedFiles = PINNED_FILES.parsePinned(readerStorage.getItem("reader_pinned_files"));
+const legacyPinnedFiles = PINNED_FILES.parsePinned(readerStorage.getItem("reader_pinned_files"));
+let pinnedFiles = legacyPinnedFiles;
 let searchText = "";
 const savedOutline = readerStorage.getItem("reader_outline");
 let outlineOpen = savedOutline === null
@@ -151,20 +152,25 @@ async function renderMarkdown(md, anchor = "", snapshot = null) {
     button.onclick=()=>openReferenceStudy(button,item.id);
     const actions=document.createElement('span');actions.className='question-actions';actions.dataset.copyIgnore='true';
     const copy=target.querySelector(':scope > .question-copy');actions.append(button);
-    const assessment=document.createElement('button');assessment.type='button';assessment.className='text-btn';ReaderIOSPresentation.actionIcon(assessment,'assessment');
-    assessment.setAttribute('aria-label','作答自评');
+    const assessment=document.createElement('button');assessment.type='button';assessment.className='text-btn question-assessment';ReaderIOSPresentation.assessmentState(assessment);
+    assessment.dataset.questionID=item.id;
     assessment.onclick=()=>openReferenceStudy(assessment,item.id,'assessment');
     actions.append(assessment);
     if(/\\int(?![a-z])|不定积分/.test(item.request)){
-      const verification=document.createElement('button');verification.type='button';verification.className='text-btn';
-      ReaderIOSPresentation.actionIcon(verification,'verify');
-      verification.setAttribute('aria-label','核验不定积分');
-      verification.onclick=()=>openReferenceStudy(verification,item.id,'verification');
-      actions.append(verification);
+      const menu=document.createElement('button');menu.type='button';menu.className='question-copy';
+      copy?.remove();
+      ReaderIOSPresentation.actionIcon(menu,'copy');
+      menu.setAttribute('aria-label','题目操作');
+      menu.onclick=()=>openReferenceStudy(menu,item.id,'questionActions');
+      actions.append(menu);
+    }else if(copy){
+      ReaderIOSPresentation.actionIcon(copy,'copy');
+      actions.append(copy);
     }
-    const tools=document.createElement('button');tools.type='button';tools.className='text-btn question-tools';ReaderIOSPresentation.actionIcon(tools,'tools');tools.hidden=!ReaderIOSPresentation.toolsVisible();tools.setAttribute('aria-label','查看关联工具');tools.onclick=()=>{const request=ReaderIOSPresentation.toolRequest(item.number);if(request)window.webkit.messageHandlers.mathReader.postMessage(request);};actions.append(tools);if(copy){ReaderIOSPresentation.actionIcon(copy,'copy');actions.append(copy);}
+    const tools=document.createElement('button');tools.type='button';tools.className='text-btn question-tools';ReaderIOSPresentation.actionIcon(tools,'tools');tools.hidden=!ReaderIOSPresentation.toolsVisible()||!(Number.isSafeInteger(item.number)&&item.number>0);tools.setAttribute('aria-label','查看关联工具');tools.onclick=()=>{const request=ReaderIOSPresentation.toolRequest(item.number);if(request)window.webkit.messageHandlers.mathReader.postMessage(request);};actions.insertBefore(tools,actions.querySelector('.question-copy'));
     target.prepend(actions);
   }
+  if(window.READER_NATIVE_PANELS)void refreshAssessmentStates();
   ReaderCodeBlocks.enhance($("article"));
   enhanceLocalMedia($("article"));
   setupCollapsibleReferences($("article"));
@@ -194,6 +200,21 @@ async function renderMarkdown(md, anchor = "", snapshot = null) {
     ReaderProblemPreviews.activate();
     resolve();
   }));
+}
+
+let assessmentRequest = 0;
+async function refreshAssessmentStates() {
+  const bridge=window.webkit?.messageHandlers?.readerAssessments, owner=active;
+  if(!bridge||owner?.kind!=='exercise'||!studyQuestions.length)return;
+  const serial=++assessmentRequest;
+  try{
+    const questions=studyQuestions.map(({id,label,request,anchor})=>({id,label,request,anchor}));
+    const states=await bridge.postMessage({path:owner.path,questions});
+    if(serial!==assessmentRequest||active!==owner)return;
+    document.querySelectorAll('.question-assessment').forEach(button=>{
+      ReaderIOSPresentation.assessmentState(button,states?.[button.dataset.questionID]);
+    });
+  }catch{}
 }
 
 /* ---------- 本地图片、视频与交互可视化 ---------- */
@@ -745,10 +766,20 @@ function toggleActivePin() {
 }
 
 function toggleDocumentPin(kind,path) {
+  if (window.READER_NATIVE_PANELS) {
+    window.webkit.messageHandlers.mathReader.postMessage({type:'togglePin',kind,path});
+    return;
+  }
   pinnedFiles = PINNED_FILES.togglePinned(pinnedFiles,PINNED_FILES.documentKey(kind,path));
   readerStorage.setItem("reader_pinned_files", JSON.stringify(pinnedFiles));
   updatePinButton();
   buildSidebar();
+}
+
+function setNativePinnedFiles(keys) {
+  if (!window.READER_NATIVE_PANELS) return;
+  pinnedFiles = keys;
+  updatePinButton();
 }
 
 function applySidebar() {
@@ -1169,13 +1200,12 @@ fetch(DATA_SOURCE.searchUrl())
 Promise.all([fetch(DATA_SOURCE.filesUrl()).then(r=>r.json()), fetch('/reader/document-paths.json').then(r=>r.json())])
   .then(([data, paths]) => {
     documentPaths = paths;
-    pinnedFiles = [...new Set(pinnedFiles.map(key => {
+    const migratedPins = [...new Set((window.READER_NATIVE_PANELS ? legacyPinnedFiles : pinnedFiles).map(key => {
       const separator = key.indexOf(':');
       const kind = key.slice(0,separator);
       const old = key.slice(separator+1);
       return kind + ':' + (paths[kind]?.[old] || old);
     }))];
-    readerStorage.setItem('reader_pinned_files', JSON.stringify(pinnedFiles));
     for (const [kind, entries] of Object.entries(paths)) {
       for (const [old, current] of Object.entries(entries)) {
         const previous = 'reader_scroll:' + kind + ':' + old;
@@ -1187,6 +1217,12 @@ Promise.all([fetch(DATA_SOURCE.filesUrl()).then(r=>r.json()), fetch('/reader/doc
       }
     }
     FILES = data;
+    if (window.READER_NATIVE_PANELS) {
+      window.webkit.messageHandlers.mathReader.postMessage({type:'legacyPins',keys:migratedPins});
+    } else {
+      pinnedFiles = migratedPins;
+      readerStorage.setItem('reader_pinned_files', JSON.stringify(pinnedFiles));
+    }
     document.title=window.COURSE?.title||'知序';
     const appName=document.querySelector('.app-name');if(appName)appName.textContent=document.title;
     buildSidebar();

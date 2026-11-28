@@ -1,6 +1,6 @@
 import Foundation
 
-struct AIStudyItemDraft: Identifiable, Decodable, Equatable {
+struct AIStudyItemDraft: Identifiable, Codable, Equatable {
     let id: UUID
     let kind: String
     let title: String
@@ -18,18 +18,28 @@ struct AIStudyItemDraft: Identifiable, Decodable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, title, question, answer, sourceQuote, source_quote
+        case id, kind, title, question, answer, sourceQuote, source_quote
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = UUID()
+        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         kind = try container.decode(String.self, forKey: .kind)
         title = try container.decode(String.self, forKey: .title)
         question = try container.decode(String.self, forKey: .question)
         answer = try container.decode(String.self, forKey: .answer)
         sourceQuote = try container.decodeIfPresent(String.self, forKey: .sourceQuote)
             ?? container.decodeIfPresent(String.self, forKey: .source_quote)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(kind, forKey: .kind)
+        try container.encode(title, forKey: .title)
+        try container.encode(question, forKey: .question)
+        try container.encode(answer, forKey: .answer)
+        try container.encodeIfPresent(sourceQuote, forKey: .sourceQuote)
     }
 }
 

@@ -135,6 +135,49 @@
   }
   return {title,html:paper.outerHTML,questionCount:items.length,warnings:[]};
  }
+ function composeSections(title,blocks,solutions){
+  const paper=document.createElement('article'),body=document.createElement('section');
+  paper.className='paper';paper.append(body);
+  const add=(parent,entries)=>{
+   const headings=[];
+   for(const block of entries){
+    const section=document.createElement('section');
+    if(block.keepTogether)section.className='paper-question';
+    if(block.heading){
+     const heading=document.createElement(block.isQuestion?'h3':'h2');
+     heading.textContent=block.heading;
+     if(!block.markdown.trim()&&!block.imageURL&&!block.lines){headings.push(heading);continue;}
+     section.append(heading);
+    }
+    if(/^data:image\/(png|jpeg);base64,/.test(block.imageURL||'')){
+     const image=document.createElement('img');image.src=block.imageURL;image.alt=block.imageAlt||'';
+     image.className='paper-illustration';section.append(image);
+    }
+    const content=document.createElement('div');
+    content.innerHTML=ReaderMarkdown.render(block.markdown);
+    section.append(...content.childNodes);
+    for(let index=0;index<block.lines;index++){
+     const line=document.createElement('div');line.className='paper-writing-line';section.append(line);
+    }
+    if(headings.length||(block.isQuestion&&!block.keepTogether)){
+     const lead=document.createElement('div');lead.className='paper-tail';
+     const children=[...section.children];
+     const end=children.findIndex(node=>block.isQuestion&&!block.keepTogether
+      ? node.classList.contains('paper-writing-line') : !/^H[1-6]$/.test(node.tagName));
+     lead.append(...headings.splice(0),...children.slice(0,end<0?children.length:end+1));
+     section.prepend(lead);
+    }
+    parent.append(section);
+   }
+   parent.append(...headings);
+  };
+  add(body,blocks);
+  if(solutions.length){
+   const appendix=document.createElement('section');appendix.className='paper-answers';
+   add(appendix,solutions);paper.append(appendix);
+  }
+  return {title,html:paper.outerHTML,questionCount:blocks.filter(block=>block.isQuestion).length,warnings:[]};
+ }
  function mount(payload,section){
   const article=document.getElementById('article');
   const template=document.createElement('template');template.innerHTML=payload.html;
@@ -169,5 +212,5 @@
   }
   return true;
  }
- root.ReaderPaper={compose,prepare,mount,render};
+ root.ReaderPaper={compose,composeSections,prepare,mount,render};
 })(window);

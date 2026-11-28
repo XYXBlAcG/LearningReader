@@ -33,6 +33,7 @@ struct HTMLReaderScreen: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarBackground(.hidden, for: .navigationBar)
                 .toolbar {
+                    ToolbarItem(placement: .primaryAction) { AssistantQuickLauncher() }
                     ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
                     ToolbarItem(placement: .primaryAction) { Button("笔记与高亮",systemImage:"highlighter"){annotationLibrary=true} }
                     ToolbarItemGroup(placement: .bottomBar) {

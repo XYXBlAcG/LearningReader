@@ -12,6 +12,7 @@ final class ReaderModel: ObservableObject {
     @Published private(set) var status = "添加课程，开始学习"
     #if os(iOS)
     @Published var syncPresentation:CourseSyncProgress?
+    private var credentialRefresh: Task<String, Error>?
     #endif
     @Published var issue: String?
     @Published var draft: CourseDraft?
@@ -109,6 +110,7 @@ final class ReaderModel: ObservableObject {
         #endif
         operation?.cancel()
         generation = UUID()
+        let ticket = generation
         snapshot = nil
         syncing = false
         deactivateLocal()
@@ -118,7 +120,7 @@ final class ReaderModel: ObservableObject {
             try library.save(at: libraryURL)
             if source.localPath == nil {
                 let store = SnapshotStore(directory: sourceDirectory(source))
-                snapshot = try await BackgroundWork.run {
+                let prepared = try await BackgroundWork.run {
                     let base=try store.current()
                     #if os(iOS)
                     return try base.map{try CourseWorkspace(directory:store.directory.appendingPathComponent("workspace")).snapshot(base:$0,configuration:source.configuration)}
@@ -126,6 +128,8 @@ final class ReaderModel: ObservableObject {
                     return base
                     #endif
                 }
+                guard generation == ticket else { return }
+                snapshot = prepared
             }
             status = snapshot == nil ? "正在准备课程…" : "离线内容已就绪"
             #if os(iOS)
@@ -133,18 +137,23 @@ final class ReaderModel: ObservableObject {
             #else
             sync()
             #endif
-        } catch { issue = error.localizedDescription; status = "无法读取课程" }
+        } catch {
+            guard generation == ticket else { return }
+            issue = error.localizedDescription
+            status = "无法读取课程"
+        }
     }
 
-    func sync(automatic: Bool = false) {
+    func sync(automatic: Bool = false, presentsProgress: Bool? = nil) {
         guard let source = selected, !syncing, !authenticating, !workflowRunning else { return }
         if automatic && Date().timeIntervalSince(lastAttempt) < 60 { return }
         lastAttempt = Date()
         syncing = true
         let ticket = generation
         #if os(iOS)
+        let presents=presentsProgress ?? !automatic
         let progressID=syncPresentation?.id ?? UUID()
-        var presented=source.localPath==nil && !automatic
+        var presented=source.localPath==nil && presents
         if presented{syncPresentation = .init(id:progressID,course:source.title,phase:.checking)}
         #endif
         operation = Task {
@@ -175,8 +184,10 @@ final class ReaderModel: ObservableObject {
                     }
                     status = "正在下载课程…"
                     #if os(iOS)
-                    presented=true
-                    syncPresentation = .init(id:progressID,course:source.title,phase:.downloading)
+                    if presents {
+                        presented=true
+                        syncPresentation = .init(id:progressID,course:source.title,phase:.downloading)
+                    }
                     #endif
                     let archive = try await client.download(revision: revision, repository: repository, token: token)
                     defer { try? FileManager.default.removeItem(at: archive) }
@@ -273,8 +284,9 @@ final class ReaderModel: ObservableObject {
         catch { issue = error.localizedDescription }
     }
 
-    func acceptDraft() async {
-        guard let draft else { return }
+    @discardableResult
+    func acceptDraft(selectAfterImport: Bool = true) async -> CourseSource? {
+        guard let draft else { return nil }
         do {
             var source = draft.source
             source.title = draft.snapshot.course.manifest.title
@@ -283,11 +295,18 @@ final class ReaderModel: ObservableObject {
                 try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try FileManager.default.moveItem(at: draft.staging, to: destination)
             }
-            if let index = library.sources.firstIndex(where: { $0.id == source.id }) { library.sources[index] = source }
-            else { library.sources.append(source) }
+            var updated = library
+            if let index = updated.sources.firstIndex(where: { $0.id == source.id }) { updated.sources[index] = source }
+            else { updated.sources.append(source) }
+            try updated.save(at: libraryURL)
+            library = updated
             discardDraft()
-            await select(source)
-        } catch { issue = error.localizedDescription }
+            if selectAfterImport { await select(source) }
+            return source
+        } catch {
+            issue = error.localizedDescription
+            return nil
+        }
     }
 
     func discardDraft() {
@@ -340,6 +359,25 @@ final class ReaderModel: ObservableObject {
         #endif
     }
     #if os(iOS)
+    func refreshStoredCourse(_ source: CourseSource) async throws -> (CourseSnapshot, Bool) {
+        guard let repository = source.repository else { throw ReaderError.invalidRepository }
+        let token = try await accessToken(required: source.isPrivate)
+        let revision = try await client.latestCommit(repository: repository, branch: source.branch, token: token)
+        let store = SnapshotStore(directory: sourceDirectory(source))
+        if let current = try await BackgroundWork.run({ try store.current() }), current.revision == revision {
+            return (try await agentSnapshot(courseID: source.id), false)
+        }
+        let archive = try await client.download(revision: revision, repository: repository, token: token)
+        defer { try? FileManager.default.removeItem(at: archive) }
+        try Task.checkCancellation()
+        let prepared = try await BackgroundWork.run {
+            let base = try store.install(archive: archive, revision: revision, configuration: source.configuration)
+            return try CourseWorkspace(directory: store.directory.appendingPathComponent("workspace")).snapshot(base: base, configuration: source.configuration)
+        }
+        if selected?.id == source.id, !syncing { snapshot = prepared }
+        return (prepared, true)
+    }
+
     func replaceLocalSnapshot(_ prepared:CourseSnapshot,source:CourseSource) {
         guard selected?.id==source.id else{return}
         operation?.cancel();generation=UUID();syncing=false;syncPresentation=nil
@@ -385,10 +423,24 @@ final class ReaderModel: ObservableObject {
 
     private func accessToken(required: Bool) async throws -> String? {
         guard required else { return nil }
-        guard var credential = try Credentials.read() else { throw ReaderError.authorization }
+        guard let credential = try Credentials.read() else { throw ReaderError.authorization }
         if let expiresAt = credential.expiresAt, expiresAt.timeIntervalSinceNow < 60 {
-            credential = try await authorization.refresh(credential)
-            try Credentials.save(credential)
+            #if os(iOS)
+            if let credentialRefresh { return try await credentialRefresh.value }
+            let task = Task {
+                let renewed = try await authorization.refresh(credential)
+                guard try Credentials.read()?.accessToken == credential.accessToken else { throw ReaderError.authorization }
+                try Credentials.save(renewed)
+                return renewed.accessToken
+            }
+            credentialRefresh = task
+            defer { credentialRefresh = nil }
+            return try await task.value
+            #else
+            let renewed = try await authorization.refresh(credential)
+            try Credentials.save(renewed)
+            return renewed.accessToken
+            #endif
         }
         return credential.accessToken
     }

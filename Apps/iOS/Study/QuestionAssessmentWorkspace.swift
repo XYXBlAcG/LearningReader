@@ -27,6 +27,19 @@ final class QuestionAssessmentWorkspace: ObservableObject {
         return store.archive
     }
 
+    func states(courseID: String, courseKey: String, path: String, questions: [ReaderAssessmentQuery]) -> [String: String] {
+        let records = archive.records.filter {
+            $0.reference.courseKey == courseKey && $0.reference.source.kind == "exercise" && $0.reference.source.path == path
+        }
+        let masteryByKey = Dictionary(records.map { ($0.reference.questionKey, $0.mastery.title) }, uniquingKeysWith: { latest, _ in latest })
+        return Dictionary(questions.compactMap { question in
+            let source = StudySource(courseID: courseID, kind: "exercise", path: path, anchor: question.anchor, courseKey: courseKey)
+            guard let reference = QuestionAssessmentReference(source: source, title: question.label, question: question.request),
+                  let mastery = masteryByKey[reference.questionKey] else { return nil }
+            return (question.id, mastery)
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
     func save(_ assessment: QuestionAssessment) throws {
         guard let store else { throw CocoaError(.fileReadCorruptFile) }
         try store.save(assessment)
@@ -59,6 +72,16 @@ struct QuestionAssessmentSyncFile: Codable {
             throw CocoaError(.fileReadCorruptFile)
         }
         return try value.archive.validated()
+    }
+
+    static func decode(_ data: Data, path: String) throws -> (String, QuestionAssessmentArchive) {
+        let value = try JSONDecoder().decode(Self.self, from: data)
+        guard path == self.path(for: value.courseKey) else { throw CocoaError(.fileReadCorruptFile) }
+        return (value.courseKey, try decode(data, courseKey: value.courseKey))
+    }
+
+    static func path(for courseKey: String) -> String {
+        ".zhixu/assessments/" + StudySource.hash(courseKey) + ".json"
     }
 
     static func encode(_ archive: QuestionAssessmentArchive, courseKey: String) throws -> Data {

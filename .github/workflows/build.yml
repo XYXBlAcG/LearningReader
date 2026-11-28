@@ -46,13 +46,14 @@ jobs:
           node Tools/build_glossary.mjs --check
           node Tools/test_reader.mjs
       - name: Core checks
-        run: swift test --filter 'ToolboxRecallTests|RecallTests|ToolboxTests|CourseWorkspaceTests|CourseFileWriterTests|AgentStagingTests|AgentActionTests|AgentRepairTests|AgentContextTests|CourseTests|GitHubTests|WorkflowTests|HTMLImportTests|HTMLLibraryTests|ReviewSessionTests|WebPageTests|AITests|AITransportTests|AICitationTests|AISelectionTests|AIUsageTests|OpenCodeTests|StudySourceTests|CourseNavigationTests|CourseSearchTests|StudyRecordTests|StudyLibraryTests|CheckpointTests|CheckpointStoreTests|GlossaryTests|PracticeTests|QuestionAssessmentTests|WeeklyPracticePaperTests|LearningInsightTests|AnnotationTests'
+        run: swift test --filter 'ToolboxRecallTests|RecallTests|ToolboxTests|CourseWorkspaceTests|CourseFileWriterTests|AgentStagingTests|AgentActionTests|AgentRepairTests|AgentContextTests|CourseTests|GitHubTests|WorkflowTests|HTMLImportTests|HTMLLibraryTests|ReviewSessionTests|WebPageTests|AITests|AITransportTests|AICitationTests|AISelectionTests|AIUsageTests|OpenCodeTests|StudySourceTests|CourseNavigationTests|CourseSearchTests|StudyRecordTests|StudyLibraryTests|CheckpointTests|CheckpointStoreTests|GlossaryTests|PracticeTests|QuestionAssessmentTests|WeeklyPracticePaperTests|LearningInsightTests|AnnotationTests|EnglishPaperTests|EnglishQuizReviewTests|CETPaperShapeTests|SnapshotCacheTests'
       - name: Keyboard core checks
         run: swift test --package-path Apps/iOS/MathKeyboard
       - name: Course templates
         run: |
           swift run course validate Templates/minimal-course
           swift run course validate Templates/machine-learning-course
+          swift run course validate Examples/EnglishPractice
       - name: Real course checks
         run: |
           swift build -c release --product course

@@ -247,25 +247,29 @@ struct CatalogNotesSection: View {
     let onOpen: (HandwrittenNote) -> Void
     let onDelete: (HandwrittenNote) -> Void
 
+    @AppStorage("showSidebarPencilNotes") private var expanded = true
+
     var body: some View {
-        Section("手写笔记") {
-            Button("新建手写笔记", systemImage: "square.and.pencil", action: onCreate)
-            ForEach(store.notes) { note in
-                Button { onOpen(note) } label: {
-                    HStack(spacing: 8) {
-                        Label(note.title, systemImage: "scribble")
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                        Text("\(note.pages.count) 页")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        if note.id == selectedNoteID {
-                            Image(systemName: "checkmark").foregroundStyle(AppTheme.accent)
+        Section {
+            DisclosureGroup("手写笔记", isExpanded: $expanded) {
+                Button("新建手写笔记", systemImage: "square.and.pencil", action: onCreate)
+                ForEach(store.notes) { note in
+                    Button { onOpen(note) } label: {
+                        HStack(spacing: 8) {
+                            Label(note.title, systemImage: "scribble")
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            Text("\(note.pages.count) 页")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            if note.id == selectedNoteID {
+                                Image(systemName: "checkmark").foregroundStyle(AppTheme.accent)
+                            }
                         }
                     }
-                }
-                .contextMenu {
-                    Button("删除", systemImage: "trash", role: .destructive) { onDelete(note) }
+                    .contextMenu {
+                        Button("删除", systemImage: "trash", role: .destructive) { onDelete(note) }
+                    }
                 }
             }
         }

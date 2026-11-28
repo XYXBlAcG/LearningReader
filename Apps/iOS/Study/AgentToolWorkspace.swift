@@ -28,19 +28,19 @@ struct AgentExerciseDraft:Codable,Identifiable {
         staging=AgentStagingStore(root:self.draftsURL.deletingLastPathComponent().appendingPathComponent("StagedOutputs"))
     }
     func connect(model:ReaderModel,ai:AIWorkspace,classroom:ClassroomWorkspace,journal:LearningJournal,pdfs:LocalPDFLibrary?=nil){self.model=model;self.ai=ai;self.classroom=classroom;self.journal=journal;self.pdfs=pdfs}
-    func execute(tool:String,arguments a:[String:String],operationID:UUID?=nil) async->AgentToolResult? {
-        guard AgentToolDefinition.all.first(where:{$0.name==tool})?.scope == .workspace else{return nil}
+    func execute(tool name: String, arguments: [String: String], operationID: UUID? = nil,
+                 notes: AgentNoteStore? = nil, state: AgentRunState? = nil) async -> AgentToolResult? {
+        let call = AgentContentRequest.canonicalToolCall(.init(tool: name, arguments: arguments))
+        let tool = call.tool, a = call.arguments
+        guard AgentToolDefinition.all.first(where: { $0.name == tool })?.scope == .workspace else { return nil }
         do {
+            if tool == AgentContentRequest.tool {
+                let request = try AgentContentRequest(arguments: a)
+                return try await create(request, operationID: operationID ?? UUID(), notes: notes ?? .shared, state: state)
+            }
             guard let model,let ai,let classroom,let journal else{throw ReaderError.course("资料工作区尚未就绪")}
             let offset=max(0,Int(a["offset"] ?? "0") ?? 0),limit=min(50,max(1,Int(a["limit"] ?? "20") ?? 20))
             switch tool {
-            case "publish_staged_exercise":
-                guard let id=UUID(uuidString:a["artifactID"] ?? "") else{throw ReaderError.course("暂存产物 ID 无效")}
-                return await publish(try staging.read(id),courseID:a["courseID"] ?? "",path:a["targetPath"] ?? "",model:model)
-            case "create_course_exercise":
-                let title=a["title"] ?? "",question=a["question"] ?? "",answer=a["answer"] ?? ""
-                let output=try staging.stage(id:operationID ?? UUID(),title:title,body:AgentExerciseMarkdown.render(title:title,question:question,answer:answer))
-                return await publish(output,courseID:a["courseID"] ?? "",path:a["targetPath"] ?? "",model:model)
             case "get_library_overview":return .ok(try json(["courses":model.library.sources.count,"annotations":ai.annotations.items.count,"studies":ai.study.records.count,"practice":ai.practice.items.count,"classroom":classroom.lessons.count,"journal":journal.archive.events.count,"exercises":try drafts().count,"questionAssessments":ai.assessments.archive.records.count,"stagedOutputs":try staging.list().count,"selectedCourseID":model.selected?.id ?? "","countsAreMetadataOnly":true]))
             case "list_local_pdfs":
                 guard let pdfs else{throw ReaderError.course("PDF 资料库尚未就绪")}
@@ -118,6 +118,7 @@ struct AgentExerciseDraft:Codable,Identifiable {
                                 "date": dates.string(from: item.date), "mastery": item.mastery.rawValue,
                                 "firstStep": item.firstStep?.rawValue as Any? ?? NSNull(),
                                 "obstacle": item.obstacle?.rawValue as Any? ?? NSNull(),
+                                "selfReportedReflectionPreview": item.reflection.map { String($0.prefix(180)) } as Any? ?? NSNull(),
                                 "verification": item.verification.map { ["method": $0.method.rawValue, "verdict": $0.verdict.rawValue, "basis": $0.basis.rawValue] } as Any? ?? NSNull()]
                     }
                     return .ok(try page(rows, offset: offset, limit: limit))
@@ -143,46 +144,147 @@ struct AgentExerciseDraft:Codable,Identifiable {
             case "read_exercise":
                 guard let item=try drafts().first(where:{$0.id.uuidString.lowercased()==a["id"]?.lowercased()}) else{throw ReaderError.course("未找到习题")}
                 return .ok(try json(try objects([item])[0]))
-            case "create_exercise","create_flashcard":
-                guard let title=a["title"],let question=a["question"],let answer=a["answer"],!title.isEmpty,!question.isEmpty,!answer.isEmpty else{throw ReaderError.course("必须提供非空 title、question、answer")}
-                var source:StudySource?
-                if let path=a["sourcePath"],!path.isEmpty {
-                    let snapshot=try await model.agentSnapshot(courseID:a["courseID"] ?? model.selected?.id ?? "")
-                    guard let file=snapshot.course.documents.first(where:{$0.path==path}) else{
-                        let output=try staging.stage(id:operationID ?? UUID(),title:title,body:AgentExerciseMarkdown.render(title:title,question:question,answer:answer))
-                        return .error(try json(["message":"sourcePath 必须是已有来源；要新建课程文件，请用 publish_staged_exercise 并填写 targetPath","artifactID":output.id.uuidString,"id":output.id.uuidString]))
-                    }
-                    source=StudySource(courseID:a["courseID"] ?? model.selected?.id ?? "",kind:file.kind.rawValue,path:path,fingerprint:StudySource.hash(file.source))
-                }
-                let existing=try drafts()
-                if let operationID,let old=existing.first(where:{$0.id==operationID}){return .ok(try json(["id":old.id.uuidString,"duplicate":true,"verification":old.verification]))}
-                if let old=existing.first(where:{$0.question==question && $0.answer==answer && $0.source?.courseID==source?.courseID}){return .ok(try json(["id":old.id.uuidString,"duplicate":true,"verification":old.verification]))}
-                let approved=await ApprovalCenter.shared.request(.init(kind:.create,title:"创建待核验习题",detail:title+"\n"+question+"\n答案："+answer,count:1))
-                guard !Task.isCancelled else{return .error("任务已取消")}
-                guard approved else{return .denied("用户拒绝创建习题")}
-                var items=try drafts()
-                if let old=items.first(where:{$0.question==question && $0.answer==answer && $0.source?.courseID==source?.courseID}){return .ok(try json(["id":old.id.uuidString,"duplicate":true,"verification":old.verification]))}
-                let item=AgentExerciseDraft(id:operationID ?? UUID(),title:title,question:question,answer:answer,source:source,kind:tool=="create_flashcard" ? "knowledge":"question")
-                items.append(item);try FileManager.default.createDirectory(at:draftsURL.deletingLastPathComponent(),withIntermediateDirectories:true);try JSONEncoder().encode(items).write(to:draftsURL,options:.atomic)
-                return .ok(try json(["id":item.id.uuidString,"verification":"unverified","scheduled":false,"message":"已保存本地习题草稿；未写课程、未加入复习" ]))
             default:
                 return .error("工具未实现："+tool)
             }
         }catch{return .error(error.localizedDescription)}
     }
-    private func publish(_ output:AgentStagedOutput,courseID:String,path:String,model:ReaderModel)async->AgentToolResult {
-        do{
-            let target=try await model.agentCourseTarget(courseID:courseID,path:path)
-            let approved=await ApprovalCenter.shared.request(.init(kind:.create,title:"创建课程习题",detail:target.description+"\n\n"+output.body,count:1))
-            guard !Task.isCancelled else{return .error(try json(["message":"任务已取消，内容已暂存","artifactID":output.id.uuidString]))}
-            guard approved else{return .denied(try json(["message":"用户拒绝本地保存，内容已暂存","artifactID":output.id.uuidString]))}
-            let result=try await model.saveAgentCourseFile(target,markdown:output.body)
-            return .ok(try json(["id":output.id.uuidString,"artifactID":output.id.uuidString,"title":output.title,"courseID":courseID,"targetPath":result.path,"published":false,"savedLocally":true,"uploadedToGitHub":false,"fingerprint":output.fingerprint,"duplicate":result.duplicate,"revision":result.revision ?? "","refreshIssue":result.refreshIssue ?? "","summary":result.refreshIssue==nil ? "已保存到本地课程："+result.path:"本地内容已保存；目录刷新未完成，请重新打开课程"]))
-        }catch{
-            do{return .error(try json(["message":error.localizedDescription,"artifactID":output.id.uuidString,"id":output.id.uuidString,"contentRetained":true,"retryTool":"publish_staged_exercise"]))}
-            catch{return .error(error.localizedDescription)}
+    private func create(_ request: AgentContentRequest, operationID: UUID, notes: AgentNoteStore,
+                        state: AgentRunState?) async throws -> AgentToolResult {
+        let output: AgentStagedOutput
+        switch request.payload {
+        case .staged(let id):
+            output = try staging.read(id)
+        case .markdown(let title, let body):
+            output = try staging.stage(id: operationID, title: title, body: body)
+        case .exercise(let title, let parts):
+            output = try staging.stage(id: operationID, title: title,
+                                       body: AgentExerciseMarkdown.render(title: title, question: parts.question, answer: parts.answer),
+                                       exercise: parts)
+        }
+
+        var metadata: [String: Any] = ["id": output.id.uuidString, "artifactID": output.id.uuidString,
+            "title": output.title, "kind": request.kind.rawValue, "destination": request.destination.rawValue]
+        do {
+            if request.destination == .course {
+                guard let model else { throw ReaderError.course("课程工作区尚未就绪。") }
+                guard let id = request.courseID, model.library.sources.contains(where: { $0.id == id }) else {
+                    throw PublicationFieldError(field: "courseID", message: "请从 list_courses 选择已添加的课程。")
+                }
+                guard let path = request.targetPath else {
+                    throw PublicationFieldError(field: "targetPath", message: "请提供课程练习目录内的新 Markdown 路径。")
+                }
+                let target = try await model.agentCourseTarget(courseID: id, path: path)
+                if request.kind == .paper {
+                    let paper = try EnglishPaperGeneration.validated(output.body)
+                    let snapshot = try await model.agentSnapshot(courseID: id)
+                    let catalog = try await BackgroundWork.run { try EnglishPaper.catalog(in: snapshot.course) }
+                    guard !catalog.contains(where: { $0.key != path && $0.value.id == paper.id }) else {
+                        throw ReaderError.course("试卷 ID 已存在。请修改暂存的 paper.id 后重试。")
+                    }
+                }
+                let approved = await ApprovalCenter.shared.request(.init(kind: .create, title: "创建课程习题",
+                    detail: target.description + "\n\n" + output.body, count: 1))
+                try Task.checkCancellation()
+                guard approved else { throw PublicationDeclined() }
+                let result = try await model.saveAgentCourseFile(target, markdown: output.body)
+                metadata["targetPath"] = result.path
+                metadata["courseID"] = id
+                metadata["savedLocally"] = true
+                metadata["uploadedToGitHub"] = false
+                metadata["fingerprint"] = output.fingerprint
+                metadata["duplicate"] = result.duplicate
+                metadata["revision"] = result.revision
+                metadata["refreshIssue"] = result.refreshIssue
+                metadata["summary"] = result.refreshIssue == nil ? "已保存本地课程练习" : "已保存本地练习 · 目录待刷新"
+            } else if request.kind == .note {
+                if let old = notes.notes.first(where: { $0.id == output.id || ($0.title == output.title && $0.body == output.body) }) {
+                    metadata["id"] = old.id.uuidString
+                    metadata["duplicate"] = true
+                } else {
+                    if let state, state.created >= 5, !state.bulkApproved {
+                        let approved = await ApprovalCenter.shared.request(.init(kind: .bulkCreate, title: "批量创建笔记",
+                            detail: "当前已创建 \(state.created) 条笔记，是否继续？", count: state.created + 1))
+                        try Task.checkCancellation()
+                        guard approved else { throw PublicationDeclined() }
+                        state.bulkApproved = true
+                    }
+                    try Task.checkCancellation()
+                    guard let note = notes.create(id: output.id, title: output.title, body: output.body) else {
+                        throw ReaderError.course(notes.issue ?? "笔记保存失败。")
+                    }
+                    metadata["id"] = note.id.uuidString
+                    state?.created += 1
+                }
+                metadata["summary"] = "已保存 AI 笔记"
+            } else {
+                guard let parts = output.exercise else {
+                    throw ReaderError.course("此暂存只有 Markdown。保存到个人习题库时需要原来的题目和答案字段。")
+                }
+                var source: StudySource?
+                if let path = request.sourcePath {
+                    guard let model else { throw ReaderError.course("课程工作区尚未就绪。") }
+                    let courseID = request.courseID ?? model.selected?.id ?? ""
+                    let snapshot = try await model.agentSnapshot(courseID: courseID)
+                    guard let file = snapshot.course.documents.first(where: { $0.path == path }) else {
+                        throw PublicationFieldError(field: "sourcePath", message: "sourcePath 必须是已有来源；新课程文件使用 destination=course 与 targetPath。")
+                    }
+                    source = .init(courseID: courseID, kind: file.kind.rawValue, path: path, fingerprint: StudySource.hash(file.source))
+                }
+                let kind = request.kind == .flashcard ? "knowledge" : "question"
+                if try drafts().contains(where: { $0.id == output.id && $0.kind != kind }) {
+                    throw ReaderError.course("此暂存已保存为另一种个人复习草稿。")
+                }
+                let isDuplicate: (AgentExerciseDraft) -> Bool = {
+                    $0.kind == kind && ($0.id == output.id || ($0.question == parts.question &&
+                        $0.answer == parts.answer && $0.source?.courseID == source?.courseID))
+                }
+                if try !drafts().contains(where: isDuplicate) {
+                    let approved = await ApprovalCenter.shared.request(.init(kind: .create, title: "创建待核验草稿",
+                        detail: output.title + "\n" + parts.question + "\n答案：" + parts.answer, count: 1))
+                    try Task.checkCancellation()
+                    guard approved else { throw PublicationDeclined() }
+                }
+                var drafts = try drafts()
+                if let old = drafts.first(where: isDuplicate) {
+                    metadata["id"] = old.id.uuidString
+                    metadata["duplicate"] = true
+                    metadata["verification"] = old.verification
+                } else {
+                    let item = AgentExerciseDraft(id: output.id, title: output.title, question: parts.question,
+                                                  answer: parts.answer, source: source, kind: kind)
+                    drafts.append(item)
+                    try FileManager.default.createDirectory(at: draftsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try JSONEncoder().encode(drafts).write(to: draftsURL, options: .atomic)
+                    metadata["verification"] = item.verification
+                }
+                metadata["scheduled"] = false
+                metadata["summary"] = request.kind == .flashcard ? "已保存待核验闪卡" : "已保存待核验练习"
+            }
+            return .ok(try json(metadata))
+        } catch {
+            metadata["contentRetained"] = true
+            metadata["retryTool"] = AgentContentRequest.tool
+            if let field = error as? PublicationFieldError { metadata["field"] = field.field }
+            if let courseID = request.courseID { metadata["courseID"] = courseID }
+            if let targetPath = request.targetPath { metadata["targetPath"] = targetPath }
+            if error is PublicationDeclined {
+                metadata["message"] = "用户拒绝保存，内容已暂存。"
+                return .denied(try json(metadata))
+            }
+            metadata["message"] = error is CancellationError ? "任务已取消，内容已暂存。" : error.localizedDescription
+            return .error(try json(metadata))
         }
     }
+
+    private struct PublicationDeclined: Error {}
+
+    private struct PublicationFieldError: LocalizedError {
+        let field: String
+        let message: String
+        var errorDescription: String? { message }
+    }
+
     func drafts()throws->[AgentExerciseDraft]{FileManager.default.fileExists(atPath:draftsURL.path) ? try JSONDecoder().decode([AgentExerciseDraft].self,from:Data(contentsOf:draftsURL)):[]}
     private enum PersonalDataKind: String, CaseIterable {
         case staged = "staged_outputs", notes = "agent_notes", annotations, studies, practice, classroom, journal, assessments = "question_assessments"
@@ -225,10 +327,10 @@ struct AgentExerciseDraft:Codable,Identifiable {
             return try project(ai.practice.items, title: \.title) { $0.question + " " + ($0.source?.path ?? "") }
         case .classroom:
             if let issue = classroom.issue { throw ReaderError.course(issue) }
-            return try project(classroom.lessons, title: \.title, search: \.keywords)
+            return try project(classroom.lessons, title: \.title, search: \.combinedKeywords)
         case .assessments:
             let records = try ai.assessments.snapshot().records
-            return try project(records, title: { $0.reference.title }) { $0.reference.source.path }
+            return try project(records, title: { $0.reference.title }) { $0.reference.source.path + " " + ($0.reflection ?? "") }
         case .journal:
             if let issue = journal.issue { throw ReaderError.course(issue) }
             return try project(journal.archive.events, title: { $0.source.title }) { $0.source.path }

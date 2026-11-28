@@ -98,6 +98,25 @@ test('answer streaming host coalesces updates and replaces old MathJax items', a
   } finally { dom.window.close(); }
 });
 
+test('streaming hides only an unfinished formula and shows it when complete', async () => {
+  const dom = await reader();
+  try {
+    const w = dom.window;
+    w.scrollTo = () => {};
+    for (const file of ['code-blocks.js', 'ai-answer.js']) w.eval(fs.readFileSync(path.join(root, file), 'utf8'));
+    const article = w.document.getElementById('article');
+    const partial = String.raw`先求导：\(\frac{x}{`;
+    await w.AIAnswer.update(partial, true, 0, '', 'off', true);
+    assert.equal(article.textContent.trim(), '先求导：');
+    await w.AIAnswer.update(partial + String.raw`2}\)`, true, 0, '', 'off', true);
+    assert.equal(article.querySelectorAll('mjx-container').length, 1);
+    const code = '命令 `echo $HOME` 正文';
+    assert.equal(w.ReaderMarkdown.streamPrefix(code), code);
+    const price = String.raw`价格 \$20`;
+    assert.equal(w.ReaderMarkdown.streamPrefix(price), price);
+  } finally { dom.window.close(); }
+});
+
 test('Chinese punctuation and math inside strong text share correct emphasis parsing', async () => {
   const dom = await reader();
   try {
@@ -137,4 +156,37 @@ test('identical answer updates and viewport height changes preserve DOM, formula
  for(let height=300;height<600;height+=15){Object.defineProperty(w,'innerHeight',{value:height,configurable:true});w.dispatchEvent(new w.Event('resize'));await w.AIAnswer.update(source,false,120);}
  assert.equal(article.querySelector('mjx-container'),formula);assert.equal([...w.MathJax.startup.document.math].length,1);
  }finally{dom.window.close();}
+});
+
+test('chat roles are distinct and streamed tail preserves already typeset formula nodes', async () => {
+  const dom = await reader();
+  try {
+    const w = dom.window;
+    w.scrollTo = () => {};
+    for (const file of ['code-blocks.js', 'ai-answer.js']) w.eval(fs.readFileSync(path.join(root, file), 'utf8'));
+    const turns = [
+      { id: 'user-0', role: 'user', text: '求解这道题' },
+      { id: 'assistant-1', role: 'assistant', text: '起步 $x^2$。\n\n继续' }
+    ];
+    await w.AIAnswer.update('', true, 0, '', 'off', true, turns);
+    const article = w.document.getElementById('article');
+    const formula = article.querySelector('mjx-container');
+    assert.ok(formula);
+    assert.equal(article.querySelector('[data-role=user]').textContent.includes('求解这道题'), true);
+    assert.equal(article.querySelector('[data-role=assistant]').textContent.includes('继续'), true);
+    turns[1].text += '推导 $x=1$。';
+    await w.AIAnswer.update('', true, 0, '', 'off', true, turns);
+    assert.equal(article.querySelector('mjx-container'), formula);
+    assert.equal(article.querySelectorAll('mjx-container').length, 2);
+    assert.equal([...w.MathJax.startup.document.math].length, 2);
+    const selected = w.document.createRange();
+    selected.selectNodeContents(article.querySelector('[data-role=assistant] .chat-turn-content'));
+    w.getSelection().addRange(selected);
+    assert.match(w.AIAnswer.selectedText(), /\$x\^2\$/);
+    turns.push({ id: 'user-2', role: 'user', text: '我想追问 $y=2$。' });
+    turns.push({ id: 'assistant-3', role: 'assistant', text: '可以代入。' });
+    await w.AIAnswer.update('', true, 0, '', 'off', false, turns);
+    assert.equal(article.querySelector('mjx-container'), formula);
+    assert.equal(article.querySelectorAll('[data-role=user] mjx-container').length, 1);
+  } finally { dom.window.close(); }
 });

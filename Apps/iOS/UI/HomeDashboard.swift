@@ -2,69 +2,70 @@ import SwiftUI
 import LearningCore
 import PracticeCore
 
+struct HomeReviewSummary: Sendable {
+    static let empty = Self(items: [], now: .distantPast)
+    let due: [PracticeItem]
+    let englishDue: Int
+
+    init(items: [PracticeItem], now: Date) {
+        let day = Calendar.current.dateInterval(of: .day, for: now) ?? DateInterval(start: now, duration: 86_400)
+        due = items.filter { $0.subject == .general && $0.scheduled && $0.card.due < day.end }.sorted { $0.card.due < $1.card.due }
+        englishDue = items.filter { $0.subject == .english && $0.scheduled && !$0.reviews.isEmpty && EnglishReviewPolicy.eligibleDate(for: $0) <= now }.count
+    }
+}
+
+struct HomeReadingSummary: Sendable {
+    static let empty = Self(archive: .init(), courseID: nil, now: .distantPast)
+    let latest: LearningLocation?
+    let chapters: [ChapterReview]
+
+    init(archive: LearningArchive, courseID: String?, now: Date) {
+        let day = Calendar.current.dateInterval(of: .day, for: now) ?? DateInterval(start: now, duration: 86_400)
+        latest = archive.events.lazy.filter {
+            $0.kind == .opened && (courseID == nil || $0.source.courseID == courseID)
+        }.max { $0.date < $1.date }?.source
+        chapters = archive.chapters.filter { $0.due < day.end }.sorted { $0.due < $1.due }
+    }
+}
+
 @MainActor
 struct HomeDashboard {
-    let day: DateInterval
-    let due: [PracticeItem]
-    let reviewed: Int
-    let insight: LearningInsight
+    let review: HomeReviewSummary
+    let reading: HomeReadingSummary
     let currentDocumentTitle: String?
     let currentDocumentCourse: String?
-    let hasCourse: Bool
     let recentLocation: LearningLocation?
+    let hasCourse: Bool
     let sessionCurrent: UUID?
-    let chapters: [ChapterReview]
-    let openedToday: [LearningEvent]
+    var due: [PracticeItem] { review.due }
+    var chapters: [ChapterReview] { reading.chapters }
 
-    init(practice: PracticeWorkspace, journal: LearningJournal, model: ReaderModel, reader: ReaderController, now: Date) {
-        let interval = Calendar.current.dateInterval(of: .day, for: now) ?? DateInterval(start: now, duration: 86_400)
-        day = interval
-        due = interval.end > now ? practice.items.filter { $0.scheduled && $0.card.due < interval.end }.sorted { $0.card.due < $1.card.due } : []
-        reviewed = practice.items.flatMap(\.reviews).filter { $0.date >= interval.start && $0.date < interval.end }.count
-        insight = .make(items: practice.items, now: now)
-        sessionCurrent = practice.session?.current
-        hasCourse = model.selected != nil
-        let latest = journal.archive.events
-            .filter { $0.kind == .opened && (model.selected == nil || $0.source.courseID == model.selected?.id) }
-            .max { $0.date < $1.date }?.source
-        recentLocation = latest
-        if let state = reader.state, state.hasDocument {
+    init(review: HomeReviewSummary, reading: HomeReadingSummary, sessionCurrent: UUID?, model: ReaderModel, reader: ReaderController) {
+        self.review = review
+        self.reading = reading
+        self.sessionCurrent = sessionCurrent
+        let course = model.selected
+        hasCourse = course != nil
+        recentLocation = reading.latest.flatMap { course == nil || $0.courseID == course?.id ? $0 : nil }
+        if let state = reader.state, state.hasDocument, reader.loadedSourceID == course?.id {
             currentDocumentTitle = state.title
-            currentDocumentCourse = model.selected?.title
-        } else if let latest {
+            currentDocumentCourse = course?.title
+        } else if let latest = recentLocation {
             currentDocumentTitle = latest.title
             currentDocumentCourse = "继续阅读"
         } else {
-            currentDocumentTitle = model.selected.map { "继续“\($0.title)”" }
-            currentDocumentCourse = model.selected == nil ? nil : "打开最近课程"
-        }
-        chapters = journal.archive.chapters.filter { $0.due < interval.end }.sorted { $0.due < $1.due }
-        openedToday = journal.archive.uniqueOpened(on: interval)
-    }
-
-    var dueQuestions: Int { due.filter { $0.kind == "question" }.count }
-    var dueKnowledge: Int { due.count - dueQuestions }
-
-    func candidate(_ topic: LearningInsight.Topic) -> PracticeItem? {
-        due.first { $0.source?.path == topic.path && $0.source?.courseID == topic.courseID } ?? due.first
-    }
-
-    func conceptCandidate(_ concept: LearningInsight.Concept) -> PracticeItem? {
-        due.first { item in
-            item.kind == "knowledge" &&
-            (item.title.isEmpty ? String(item.question.prefix(40)) : item.title).trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == concept.id
+            currentDocumentTitle = course.map { "继续“\($0.title)”" }
+            currentDocumentCourse = course == nil ? nil : "打开最近课程"
         }
     }
+
 
     func context(model: ReaderModel, reader: ReaderController) -> HomeAIContext? {
-        if let state = reader.state, state.hasDocument, let kind = state.documentKind,
-           let snapshot = model.snapshot,
-           let document = snapshot.course.documents.first(where: { $0.kind.rawValue == kind && $0.path == state.path }) {
-            return HomeAIContext(title: state.title, document: document.source)
+        if let course = model.selected, reader.loadedSourceID == course.id,
+           let state = reader.state, state.hasDocument, let kind = state.documentKind {
+            return HomeAIContext(snapshot: model.snapshot, location: .init(course: course, kind: kind, path: state.path, title: state.title))
         }
-        guard let recent = recentLocation, let snapshot = model.snapshot,
-              let document = snapshot.course.documents.first(where: { $0.kind.rawValue == recent.kind && $0.path == recent.path }) else { return nil }
-        return HomeAIContext(title: recent.title, document: document.source)
+        return recentLocation.flatMap { HomeAIContext(snapshot: model.snapshot, location: $0) }
     }
 
     var firstDueID: UUID? { due.first?.id }
@@ -73,17 +74,9 @@ struct HomeDashboard {
 }
 
 struct HomeActions {
-    var onContinue: () -> Void = {}
-    var onReview: (UUID) -> Void = { _ in }
-    var onOpen: (LearningLocation) -> Void = { _ in }
-    var onCourses: () -> Void = {}
-    var onClassroom: () -> Void = {}
-    var onSearch: () -> Void = {}
-    var onPractice: (Int) -> Void = { _ in }
-    var onPDF: () -> Void = {}
-    var onAskAI: (() -> Void)?
-    var onAgent: () -> Void = {}
-    var onGlossary: () -> Void = {}
-    var onChapter: (ChapterReview) -> Void = { _ in }
-    var hasGlossary = false
+    let onContinue: () -> Void
+    let onReview: (UUID) -> Void
+    let onCourses: () -> Void
+    let onDestination: (HomeDestination) -> Void
+    let onChapter: (ChapterReview) -> Void
 }

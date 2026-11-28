@@ -8,14 +8,11 @@ struct PracticeDetailView: View {
     @EnvironmentObject private var toast: ToastCenter
     @State private var currentID: UUID
     @State private var revealed = false
-    @State private var flipped = false
     @State private var lastReviewed: UUID?
     @State private var finished = false
     @State private var notes = false
     @State private var evidence = false
     @State private var editingAnswer = false
-    @State private var questionHeight: Double = 1
-    @State private var answerHeight: Double = 1
 
     init(id: UUID, queue: [UUID]? = nil) {
         _currentID = State(initialValue: id)
@@ -38,27 +35,18 @@ struct PracticeDetailView: View {
     private func session(_ item: PracticeItem) -> some View {
         VStack(spacing: 12) {
             progressHeader(item)
-            QuestionToolboxButton(source:item.kind=="toolbox" && !flipped ? nil:item.source).font(.caption)
+            QuestionToolboxButton(source: item.kind == "vocabulary" || (item.kind == "toolbox" && !revealed) ? nil : item.source).font(.caption)
             ScrollView {
-                ZStack {
-                    face(item, showsAnswer: false)
-                        .opacity(flipped ? 0 : 1)
-                        .allowsHitTesting(!flipped)
-                        .accessibilityHidden(flipped)
-                    face(item, showsAnswer: true)
-                        .opacity(flipped ? 1 : 0)
-                        .allowsHitTesting(flipped)
-                        .accessibilityHidden(!flipped)
-                }
-                .animation(.easeInOut(duration: 0.22), value: flipped)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 4)
+                PracticeCardFace(item: item, showsAnswer: revealed, tint: tint(item), onReveal: revealAnswer)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 4)
             }
+            .id(CardPosition(item: item.id, answer: revealed))
             footer(item)
         }
         .padding(.top, 8)
         .padding(.bottom, 10)
-        .modifier(FormulaNavigationTitle(source:item.title))
+        .modifier(FormulaNavigationTitle(source: item.kind == "vocabulary" && !revealed && item.question.contains("_____") ? "词汇复习" : item.title))
         .toolbar { menu(item) }
         .sheet(isPresented: $notes) { PracticeNoteEditor(item: item) }
         .sheet(isPresented: $evidence) { ReviewEvidenceEditor() }
@@ -66,7 +54,6 @@ struct PracticeDetailView: View {
         .onAppear {
             practice.begin(currentID, ids: queue)
             revealed = practice.session?.revealed ?? false
-            flipped = revealed
             lastReviewed = practice.session?.lastGraded
         }
     }
@@ -74,7 +61,7 @@ struct PracticeDetailView: View {
     private func progressHeader(_ item: PracticeItem) -> some View {
         VStack(spacing: 6) {
             HStack(spacing: 8) {
-                Text((item.kind == "knowledge" || item.kind == "toolbox") ? "闪卡" : "问答题")
+                Text(item.kind == "vocabulary" ? "英语词汇" : (item.kind == "knowledge" || item.kind == "toolbox") ? "闪卡" : "问答题")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(tint(item))
                 if let session = practice.session {
@@ -97,47 +84,14 @@ struct PracticeDetailView: View {
         .padding(.horizontal, 16)
     }
 
-    private func face(_ item: PracticeItem, showsAnswer: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: (item.kind == "knowledge" || item.kind == "toolbox") ? "rectangle.stack" : "questionmark.circle")
-                    .font(.caption)
-                    .foregroundStyle(tint(item))
-                Text(showsAnswer ? "参考答案" : ((item.kind == "knowledge" || item.kind == "toolbox") ? "先回忆，再翻面" : "先作答，再看答案"))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                if !showsAnswer && !item.answer.isEmpty {
-                    Text("点击翻面").font(.caption2).foregroundStyle(.tertiary)
-                }
-            }
-            VStack(alignment: .leading, spacing: 16) {
-                if showsAnswer {
-                    FormulaSummary(source:item.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    MarkdownContentView(markdown: item.answer.isEmpty ? "暂无参考答案，可在题目笔记中补充或稍后处理。" : item.answer, onHeight: { answerHeight = $0 })
-                        .frame(height: max(1, answerHeight))
-                } else {
-                    FormulaSummary(source:item.title).font(.title3.weight(.semibold))
-                    MarkdownContentView(markdown: item.question, onHeight: { questionHeight = $0 })
-                        .frame(height: max(1, questionHeight))
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.05), lineWidth: 1)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { if !flipped { revealAnswer() } }
+    private struct CardPosition: Hashable {
+        let item: UUID
+        let answer: Bool
     }
 
     @ViewBuilder private func footer(_ item: PracticeItem) -> some View {
         VStack(spacing: 10) {
-            if flipped {
+            if revealed {
                 if item.answer.isEmpty {
                     Text("暂无参考答案，可在菜单补充答案或稍后处理。")
                         .font(.caption)
@@ -198,7 +152,6 @@ struct PracticeDetailView: View {
                     if practice.issue == nil {
                         currentID = lastReviewed
                         revealed = true
-                        flipped = true
                         finished = false
                         self.lastReviewed = nil
                     }
@@ -217,10 +170,10 @@ struct PracticeDetailView: View {
                 Button("题目笔记", systemImage: "square.and.pencil") { notes = true }
                 if item.kind != "toolbox"{Button("补充或修改参考答案", systemImage: "text.book.closed") { editingAnswer = true }}
                 NavigationLink("历史作答") { ReviewHistoryView(item: item) }
-                if flipped {
+                if revealed {
                     Button("隐藏答案") {
                         practice.reveal(false)
-                        if practice.issue == nil { revealed = false; flipped = false }
+                        if practice.issue == nil { revealed = false }
                     }
                 }
                 Toggle("收藏", isOn: Binding(get: { item.favorite }, set: { value in
@@ -232,7 +185,7 @@ struct PracticeDetailView: View {
                 Button("撤销上次评分") {
                     if let lastReviewed, let previous = practice.items.first(where: { $0.id == lastReviewed }) {
                         practice.undo(previous)
-                        if practice.issue == nil { currentID = lastReviewed; self.lastReviewed = nil; revealed = true; flipped = true }
+                        if practice.issue == nil { currentID = lastReviewed; self.lastReviewed = nil; revealed = true }
                     }
                 }
                 .disabled(lastReviewed == nil)
@@ -246,7 +199,6 @@ struct PracticeDetailView: View {
         practice.reveal(true)
         guard practice.issue == nil else { return }
         revealed = true
-        withAnimation { flipped = true }
     }
 
     private func grade(_ item: PracticeItem, _ choice: ReviewConfidence) {
@@ -264,7 +216,6 @@ struct PracticeDetailView: View {
 
     private func advanced() {
         revealed = false
-        flipped = false
         if let next = practice.session?.current {
             currentID = next
         } else {
@@ -290,5 +241,53 @@ struct PracticeDetailView: View {
         case .uncertain: return AppTheme.review
         case .remembered: return AppTheme.accent
         }
+    }
+}
+
+private struct PracticeCardFace: View {
+    let item: PracticeItem
+    let showsAnswer: Bool
+    let tint: Color
+    let onReveal: () -> Void
+    @State private var height: Double = 1
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: (item.kind == "knowledge" || item.kind == "toolbox") ? "rectangle.stack" : "questionmark.circle")
+                    .font(.caption)
+                    .foregroundStyle(tint)
+                Text(showsAnswer ? "参考答案" : ((item.kind == "knowledge" || item.kind == "toolbox") ? "先回忆，再翻面" : "先作答，再看答案"))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                if !showsAnswer && !item.answer.isEmpty {
+                    Text("点击翻面").font(.caption2).foregroundStyle(.tertiary)
+                }
+            }
+            VStack(alignment: .leading, spacing: 16) {
+                if showsAnswer {
+                    FormulaSummary(source:item.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    MarkdownContentView(markdown: item.answer.isEmpty ? "暂无参考答案，可在题目笔记中补充或稍后处理。" : item.answer, onHeight: { height = $0 })
+                        .frame(height: max(1, height))
+                } else {
+                    if item.kind != "vocabulary" || !item.question.contains("_____") {
+                        FormulaSummary(source: item.title).font(.title3.weight(.semibold))
+                    }
+                    MarkdownContentView(markdown: item.question, onHeight: { height = $0 })
+                        .frame(height: max(1, height))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.05), lineWidth: 1)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { if !showsAnswer { onReveal() } }
     }
 }

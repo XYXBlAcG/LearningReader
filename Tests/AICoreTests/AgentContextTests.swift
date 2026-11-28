@@ -2,6 +2,19 @@ import XCTest
 @testable import AICore
 
 final class AgentContextTests:XCTestCase {
+    func testOnlyUnifiedCreationIsAdvertisedAndRequiresTypedDestination() throws {
+        let definitions = Set(AgentToolDefinition.all.map(\.name))
+        XCTAssertTrue(definitions.contains("create_content"))
+        XCTAssertTrue(definitions.isDisjoint(with: ["create_note", "create_exercise", "create_flashcard", "create_course_exercise", "publish_staged_exercise"]))
+        let note = ["kind": "note", "destination": "personal", "title": "代换", "body": "正文"]
+        XCTAssertNoThrow(try AgentToolDefinition.validate(name: "create_content", arguments: note))
+        XCTAssertThrowsError(try AgentToolDefinition.validate(name: "create_content", arguments: note.merging(["destination": "course"]) { _, new in new }))
+        XCTAssertThrowsError(try AgentToolDefinition.validate(name: "create_content", arguments: note.merging(["artifactID": UUID().uuidString]) { _, new in new }))
+        let old = AgentContentRequest.canonicalToolCall(.init(tool: "create_note", arguments: ["title": "笔记", "body": "正文"]))
+        XCTAssertEqual(old.tool, "create_content")
+        XCTAssertEqual(old.arguments["kind"], "note")
+    }
+
     func testTwelveLargeReadsStayWithinBudgetAndKeepGoalAndReferences()throws {
         var context=AgentContext(command:"根据学习记录创建一致连续的五道难题与答案")
         for index in 0..<12 {
@@ -25,6 +38,17 @@ final class AgentContextTests:XCTestCase {
         XCTAssertTrue(text.contains("created-uuid"));XCTAssertFalse(text.contains(String(repeating:"题目",count:100)))
         let restored=try JSONDecoder().decode(AgentContext.self,from:JSONEncoder().encode(context))
         XCTAssertEqual(restored.id,context.id);XCTAssertEqual(restored.exchanges.count,13)
+    }
+    func testResumeSkipsSuccessfulWritesButAllowsFailedWrites() throws {
+        let applied = AgentToolCall(tool: "append_note", arguments: ["id": "note-id", "text": "新推导"])
+        let failed = AgentToolCall(tool: "append_note", arguments: ["id": "note-id", "text": "未保存的推导"])
+        var context = AgentContext(command: "补充笔记")
+        context.append(tool: applied.tool, arguments: applied.arguments, outcome: .ok("已追加"))
+        context.append(tool: failed.tool, arguments: failed.arguments, outcome: .error("保存失败"))
+        let restored = try JSONDecoder().decode(AgentContext.self, from: JSONEncoder().encode(context))
+        XCTAssertEqual(restored.writeAlreadyResolved(applied, skipCompleted: true), .ok)
+        XCTAssertNil(restored.writeAlreadyResolved(failed, skipCompleted: true))
+        XCTAssertNil(restored.writeAlreadyResolved(applied, skipCompleted: false))
     }
     func testGoalTooLargeFailsInsteadOfSilentlyDiscardingIt(){
         XCTAssertThrowsError(try AgentContext(command:String(repeating:"目标",count:10000)).messages(system:"system",maximumBytes:1000))

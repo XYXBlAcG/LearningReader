@@ -11,7 +11,7 @@ final class KeyboardCategoryBar: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         stack.axis = .horizontal
-        stack.spacing = 4
+        stack.spacing = 3
         stack.distribution = .fillEqually
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
@@ -36,11 +36,11 @@ final class KeyboardCategoryBar: UIView {
             let button = UIButton(type: .system)
             var configuration = UIButton.Configuration.plain()
             configuration.title = category.title
-            configuration.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 6, bottom: 5, trailing: 6)
-            configuration.background.cornerRadius = 12
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
+            configuration.background.cornerRadius = 9
             configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
                 var outgoing = incoming
-                outgoing.font = .systemFont(ofSize: 12.5, weight: .semibold)
+                outgoing.font = .systemFont(ofSize: KeyboardMetrics.categoryFontSize, weight: .medium)
                 return outgoing
             }
             button.configuration = configuration
@@ -65,9 +65,10 @@ final class KeyboardCategoryBar: UIView {
             let isSelected = category == selected
             configuration?.baseForegroundColor = isSelected ? .label : .secondaryLabel
             configuration?.background.backgroundColor = isSelected
-                ? UIColor { trait in trait.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.16) : UIColor(white: 0, alpha: 0.06) }
+                ? UIColor { trait in trait.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.22) : .white }
                 : .clear
             button.configuration = configuration
+            button.accessibilityTraits = isSelected ? [.button, .selected] : [.button]
         }
     }
 }

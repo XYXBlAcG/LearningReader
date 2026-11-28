@@ -1,128 +1,343 @@
 import SwiftUI
+import BackgroundTasks
+import UIKit
 import LearningCore
 import AICore
+import UserNotifications
 import PracticeCore
 
 @MainActor
 final class WeeklyPracticeWorkspace: ObservableObject {
-    @Published private(set) var task: WeeklyPracticeTask?
+    static let homeVisibilityKey = "showsWeeklyPracticeOnHome"
+    nonisolated static let reminderID = "weeklyPracticeDue"
+    nonisolated static let refreshID = (Bundle.main.bundleIdentifier ?? "chatgpt.nice114514.MathLearning") + ".scheduled-study"
+    @Published private(set) var schedules: [StudySchedule] = []
     @Published private(set) var runs: [WeeklyPracticeRun] = []
     @Published private(set) var issue: String?
     private let store: WeeklyPracticeStore?
     private var generation: Task<Void, Never>?
+    private var requestedWake: Date?
+    private var reminders: Task<Void, Never>?
 
-    init(url: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("LearningReader/Assessments/weekly.json")) {
+    init(url: URL = URL.applicationSupportDirectory.appendingPathComponent("LearningReader/Assessments/weekly.json")) {
         do {
             let loaded = try WeeklyPracticeStore(url: url)
             store = loaded
-            task = loaded.task
+            schedules = loaded.schedules
             runs = loaded.runs
         } catch {
             store = nil
-            issue = "无法读取周日自习卷：" + error.localizedDescription
+            issue = "无法读取定时任务：" + error.localizedDescription
         }
     }
 
-    var current: WeeklyPracticeRun? {
-        guard let task else { return nil }
-        return runs.first { $0.taskID == task.id }
+    var homeRuns: [WeeklyPracticeRun] {
+        let ids = Set(schedules.filter(\.enabled).map(\.id))
+        var seen = Set<UUID>()
+        return Array(runs.filter { ids.contains($0.taskID) && $0.state != .skipped && seen.insert($0.taskID).inserted }.prefix(4))
     }
 
-    func configure(_ task: WeeklyPracticeTask) {
-        guard let store else { return }
+    var nextScheduled: Date? {
+        let now = Date()
+        return schedules.compactMap { schedule in
+            var date = schedule.nextDate(after: now)
+            while let current = date, runs.contains(where: { $0.taskID == schedule.id && $0.day == schedule.dayKey(current) }) {
+                date = schedule.nextDate(after: current)
+            }
+            return date
+        }.min()
+    }
+
+    @discardableResult
+    func configure(_ schedule: StudySchedule) -> Bool {
+        guard let store else { return false }
         do {
-            try store.configure(task)
+            try store.configure(schedule)
             refresh()
             issue = nil
-        } catch { issue = error.localizedDescription }
+            reminders?.cancel()
+            reminders = Task { await updateReminders() }
+            scheduleRefresh()
+            return true
+        } catch {
+            issue = error.localizedDescription
+            return false
+        }
     }
 
     func cancel() { generation?.cancel() }
 
-    func check(model: ReaderModel, ai: AIWorkspace, journal: LearningJournal, automatic: Bool, retry: WeeklyPracticeRun? = nil, now: Date = Date()) {
-        guard let store, generation == nil, let schedule = store.task else { return }
-        let period = retry.flatMap { $0.taskID == schedule.id ? $0.period : nil } ?? schedule.period(at: now, automatic: automatic)
-        guard let period else { return }
-        guard let course = model.library.sources.first(where: { $0.id == schedule.courseID }) else {
-            issue = "请选择仍在目录中的课程。"
-            return
-        }
+    @discardableResult
+    func skip(_ schedule: StudySchedule, now: Date = .now) -> Bool {
+        guard let store, schedule.enabled else { return false }
+        let pending = runs.first { $0.taskID == schedule.id }
+        let interrupted = pending.flatMap { [.retry, .waitingForNetwork].contains($0.state) ? $0 : nil }
+        guard let day = interrupted?.day ?? pendingDay(schedule, now: now) else { return false }
         do {
-            guard let run = try store.begin(period: period, automatic: automatic) else { return }
+            guard try store.skip(schedule: schedule, day: day) else { return false }
+            if let interrupted { AssistantBackgroundTasks.shared.remove(interrupted.id) }
             issue = nil
             refresh()
+            scheduleRefresh()
+            return true
+        } catch {
+            issue = error.localizedDescription
+            return false
+        }
+    }
+
+    func pendingDay(_ schedule: StudySchedule, now: Date = .now) -> String? {
+        if let due = schedule.occurrence(at: now),
+           !runs.contains(where: { $0.taskID == schedule.id && $0.day >= due.key }) {
+            return due.key
+        }
+        var date = schedule.nextDate(after: now)
+        while let next = date, let day = schedule.dayKey(next) {
+            if !runs.contains(where: { $0.taskID == schedule.id && $0.day == day }) { return day }
+            date = schedule.nextDate(after: next)
+        }
+        return schedule.dayKey(now)
+    }
+
+    private func updateReminders() async {
+        let center = UNUserNotificationCenter.current()
+        let pending = await center.pendingNotificationRequests()
+        guard !Task.isCancelled else { return }
+        center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter {
+            $0 == Self.reminderID || $0.hasPrefix(Self.reminderID + ".")
+        })
+        let enabled = schedules.filter { $0.enabled && $0.reminder }
+        guard !enabled.isEmpty else { return }
+        do {
+            guard try await center.requestAuthorization(options: [.alert, .sound]) else {
+                if !Task.isCancelled { issue = "请在系统设置中允许知序通知。定时任务已保存。" }
+                return
+            }
+            for schedule in enabled {
+                let days: [Int?] = schedule.weekdays.count == 7 ? [nil] : schedule.weekdays.sorted().map(Optional.some)
+                for day in days {
+                    try Task.checkCancellation()
+                    let content = UNMutableNotificationContent()
+                    content.title = schedule.kind.title
+                    content.body = "定时任务已到期，打开知序查看。"
+                    content.sound = .default
+                    content.userInfo[Self.reminderID] = schedule.id.uuidString
+                    var when = DateComponents()
+                    when.timeZone = TimeZone(identifier: schedule.timeZoneID)
+                    when.weekday = day
+                    when.hour = schedule.hour
+                    when.minute = schedule.minute
+                    let trigger = UNCalendarNotificationTrigger(dateMatching: when, repeats: true)
+                    let identifier = Self.reminderID + "." + schedule.id.uuidString + "." + String(day ?? 0)
+                    try await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger))
+                }
+            }
+        } catch where Task.isCancelled { }
+        catch { issue = error.localizedDescription }
+    }
+
+    func scheduleRefresh() {
+        guard let next = nextScheduled else {
+            if requestedWake != nil { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID) }
+            requestedWake = nil
+            return
+        }
+        guard requestedWake != next else { return }
+        let request = BGAppRefreshTaskRequest(identifier: Self.refreshID)
+        request.earliestBeginDate = next
+        do {
+            try BGTaskScheduler.shared.submit(request)
+            requestedWake = next
+        } catch { requestedWake = nil }
+    }
+
+    func background(model: ReaderModel, ai: AIWorkspace, journal: LearningJournal) async {
+        requestedWake = nil
+        await model.start()
+        guard !Task.isCancelled else { scheduleRefresh(); return }
+        if generation == nil, check(model: model, ai: ai, journal: journal, automatic: true, drain: false),
+           let generation {
+            await withTaskCancellationHandler { await generation.value } onCancel: { generation.cancel() }
+        }
+        scheduleRefresh()
+    }
+
+    func resumeTask(_ id: UUID, model: ReaderModel, ai: AIWorkspace, journal: LearningJournal) throws -> Bool {
+        guard generation == nil else { return false }
+        if runs.contains(where: { $0.id == id && $0.state == .ready }) {
+            return AssistantBackgroundTasks.shared.completeSavedResult(id)
+        }
+        guard let run = runs.first(where: { $0.id == id }) else { throw CocoaError(.fileNoSuchFile) }
+        return check(model: model, ai: ai, journal: journal, automatic: false, retry: run)
+    }
+
+    @discardableResult
+    func check(model: ReaderModel, ai: AIWorkspace, journal: LearningJournal, automatic: Bool, schedule selected: StudySchedule? = nil,
+               retry: WeeklyPracticeRun? = nil, replacement: WeeklyPracticeRun? = nil, now: Date = .now, drain: Bool = true) -> Bool {
+        guard let store, generation == nil else { return false }
+        let entry: (StudySchedule, String)?
+        if let retry {
+            entry = (retry.schedule ?? schedules.first { $0.id == retry.taskID }
+                     ?? StudySchedule(courseID: retry.courseID, kind: .mathPaper, timeZoneID: TimeZone.current.identifier, id: retry.taskID), retry.day)
+        } else if automatic {
+            entry = schedules.compactMap { schedule -> (StudySchedule, StudySchedule.Occurrence)? in
+                guard let due = schedule.occurrence(at: now), !runs.contains(where: { $0.taskID == schedule.id && $0.day >= due.key }),
+                      model.library.sources.contains(where: { $0.id == schedule.courseID }) else { return nil }
+                return (schedule, due)
+            }.sorted { $0.1.date < $1.1.date }.first.map { ($0.0, $0.1.key) }
+        } else if let selected, let day = replacement?.day ?? pendingDay(selected, now: now) {
+            entry = (selected, day)
+        } else { entry = nil }
+        guard let (schedule, day) = entry else { return false }
+        guard let course = model.library.sources.first(where: { $0.id == schedule.courseID }) else {
+            issue = "请选择仍在目录中的课程。"
+            return false
+        }
+        if automatic, ai.settings.profile(forImage: false) == nil { return false }
+
+        do {
+            let next: WeeklyPracticeRun?
+            if let retry { next = try store.resume(retry.id) }
+            else { next = try store.begin(schedule: schedule, day: day, automatic: automatic, replacingLegacy: replacement != nil) }
+            guard let run = next else { return false }
+            issue = nil
             let activities = AssistantBackgroundTasks.shared
-            activities.begin(run.id, destination: .init(kind: .weeklyPaper, id: run.id)) { [weak self] in self?.cancel() }
+            guard let attempt = activities.begin(run.id, destination: .init(kind: .weeklyPaper, id: run.id),
+                detail: schedule.kind.title + " · " + course.title, recoverable: true,
+                cancel: { [weak self] in self?.cancel() }, expire: { [weak self] in self?.cancel() }) else {
+                try store.interrupt(run.id, issue: "已有一次生成正在执行。")
+                refresh()
+                return false
+            }
             generation = Task {
                 var success = false
+                var failure: String?
+                var cause: Error?
                 defer {
                     generation = nil
                     refresh()
-                    activities.finish(run.id, success: success, cancelled: Task.isCancelled)
+                    activities.finish(run.id, attempt: attempt, success: success, cancelled: Task.isCancelled, issue: failure, error: cause)
+                    if drain, UIApplication.shared.applicationState == .active {
+                        check(model: model, ai: ai, journal: journal, automatic: true)
+                    }
                 }
                 do {
-                    let draft: [WeeklyPracticeQuestion]
-                    if run.questions.isEmpty {
-                        let snapshot = try await model.agentSnapshot(courseID: course.id)
-                        let evidence = ai.assessments.archive.matching(courseKey: course.learningKey, since: now.addingTimeInterval(-28 * 86400))
-                        draft = try await Self.select(snapshot: snapshot, course: course, evidence: evidence, journal: journal.archive, count: schedule.count)
-                        guard !draft.isEmpty else { throw ReaderError.course("课程中暂未找到可独立作答的文字题。") }
-                        try store.saveDraft(run.id, questions: draft)
-                    } else {
-                        draft = run.questions
+                    if schedule.kind.isEnglish {
+                        let evidence = EnglishReport(attempts: EnglishPaperWorkspace.shared.attempts.filter { $0.courseKey == course.learningKey })
+                            .skills.filter { $0.incorrect > 0 }.prefix(6).map { "\($0.id)：答错 \($0.incorrect) 题" }
+                        try await EnglishPaperGeneration.generate(id: run.id, source: course,
+                            theme: schedule.scope.isEmpty ? "依据近期学习证据安排题目" : schedule.scope,
+                            difficulty: schedule.difficulty, counts: schedule.englishCounts, evidence: evidence,
+                            mode: schedule.kind == .englishPractice ? .practice : .exam, ai: ai, model: model)
+                        try Task.checkCancellation()
+                        try store.finishEnglish(run.id)
+                        success = true
+                        return
                     }
-                    activities.progress(run.id, units: 60)
-                    var questions = draft
-                    var mode = WeeklyPracticeRun.Mode.course
-                    if let target = draft.first(where: { !$0.evidenceIDs.isEmpty }),
-                       let profile = ai.settings.profile(forImage: false), let key = try? ai.key(for: profile) {
+                    let plan: WeeklyPracticePlan
+                    if let persisted = run.plan {
+                        plan = persisted
+                    } else {
+                        let existing = run.questions.filter { !$0.generated }
+                        let bases: [WeeklyPracticeQuestion]
+                        if !existing.isEmpty {
+                            bases = existing
+                        } else {
+                            let snapshot = try await model.agentSnapshot(courseID: course.id)
+                            let evidence = ai.assessments.archive.matching(courseKey: course.learningKey,
+                                since: now.addingTimeInterval(-28 * 86400))
+                            bases = try await Self.select(snapshot: snapshot, course: course, evidence: evidence,
+                                                          journal: journal.archive, count: schedule.count, scope: schedule.scope)
+                        }
+                        plan = try WeeklyPracticePlan(count: schedule.count, bases: bases)
+                        try Task.checkCancellation()
+                        try store.savePlan(run.id, plan: plan)
+                        refresh()
+                    }
+                    var completed = run.plan == nil ? [] : run.questions
+                    let historical = store.runs.lazy.filter { $0.courseID == run.courseID && $0.id != run.id && $0.state == .ready }
+                        .prefix(4).flatMap { $0.questions.map(\.question) }
+                    var repairHint: String?
+                    var stalled = 0
+                    while !plan.remaining(after: completed).isEmpty {
+                        try Task.checkCancellation()
+                        let batch = Array(plan.remaining(after: completed).prefix(2))
+                        let checked: WeeklyPracticePlan.BatchResult
+                        let previous = Array(historical) + completed.map(\.question)
                         do {
-                            let variant = try await Self.variant(of: target, profile: profile, key: key, runID: run.id, ai: ai)
-                            if !questions.contains(where: { $0.question.trimmingCharacters(in: .whitespacesAndNewlines) == variant.question }) {
-                                if questions.count >= schedule.count {
-                                    let index = questions.indices.dropFirst().last(where: { !questions[$0].evidenceIDs.isEmpty })
-                                        ?? questions.index(questions.endIndex, offsetBy: -2)
-                                    questions.remove(at: index)
-                                }
-                                questions.insert(variant, at: min(1, questions.count))
-                                mode = .personalized
+                            let result = try await Self.generate(batch: batch, previous: previous, runID: run.id,
+                                                                 schedule: schedule, correction: repairHint, ai: ai)
+                            checked = plan.checkBatch(result, requested: batch, excluding: previous)
+                        } catch is WeeklyPracticePlanError {
+                            stalled += 1
+                            guard stalled <= 2 else { throw WeeklyPracticePlanError.invalidVariant }
+                            repairHint = "上次回复无法解析，请只输出 JSON 并逐字保留槽位 ID。"
+                            continue
+                        }
+                        try Task.checkCancellation()
+                        if !checked.accepted.isEmpty {
+                            try store.append(run.id, questions: checked.accepted)
+                            completed += checked.accepted
+                            refresh()
+                            activities.progress(run.id, units: completed.count * 100 / plan.slots.count)
+                            stalled = 0
+                        } else {
+                            stalled += 1
+                            guard stalled <= 2 else {
+                                throw ReaderError.course(checked.issue ?? WeeklyPracticePlanError.invalidVariant.localizedDescription)
                             }
-                        } catch is CancellationError { throw CancellationError() }
-                        catch { try Task.checkCancellation() }
+                        }
+                        repairHint = checked.issue
                     }
                     try Task.checkCancellation()
-                    try store.finish(run.id, questions: questions, mode: mode)
+                    try store.finish(run.id)
                     success = true
                 } catch {
                     let interrupted = Task.isCancelled || error is CancellationError
-                    let unavailable = (error as? URLError)?.code == .notConnectedToInternet
+                    cause = error
+                    let unavailable = AIConnectivity.permitsResume(error)
                     let message = interrupted ? "出卷已暂停，可以继续本期。" : error.localizedDescription
+                    failure = message
                     do { try store.interrupt(run.id, issue: message, waitingForNetwork: unavailable && !interrupted) }
                     catch { issue = error.localizedDescription }
                 }
             }
-        } catch { issue = error.localizedDescription }
+            refresh()
+            return true
+        } catch {
+            issue = error.localizedDescription
+            return false
+        }
     }
 
     private func refresh() {
-        task = store?.task
+        schedules = store?.schedules ?? []
         runs = store?.runs ?? []
     }
 
     private static func select(snapshot: CourseSnapshot, course: CourseSource, evidence: [QuestionAssessment],
-                               journal: LearningArchive, count: Int) async throws -> [WeeklyPracticeQuestion] {
+                               journal: LearningArchive, count: Int, scope: String) async throws -> [WeeklyPracticeQuestion] {
         let byQuestion = Dictionary(grouping: evidence) { $0.reference.basis?.questionKey ?? $0.reference.questionKey }
         let weakPaths = Set(evidence.filter { $0.mastery != .independent }.map { $0.reference.basis?.path ?? $0.reference.source.path })
         let recent = journal.events.filter { $0.source.courseKey == course.learningKey && $0.kind == .opened }
             .sorted { $0.date > $1.date }.prefix(24)
-        let readPaths = Set(recent.map { $0.source.path })
+        let roots = snapshot.course.manifest.sections.map(\.path).filter { $0 != "." }.sorted { $0.count > $1.count }
+        func relativePath(_ path: String) -> String {
+            guard let root = roots.first(where: { path.hasPrefix($0 + "/") }) else { return path }
+            return String(path.dropFirst(root.count + 1))
+        }
+        let readPaths = Set(recent.map { relativePath($0.source.path) })
         let readFolders = Set(readPaths.map { ($0 as NSString).deletingLastPathComponent })
-        let exercises = snapshot.course.documents.filter { $0.kind == .exercise }
+        let query = scope.trimmingCharacters(in: .whitespacesAndNewlines)
+        let documents = snapshot.course.documents.filter {
+            query.isEmpty || $0.path.localizedStandardContains(query) || $0.source.localizedStandardContains(query)
+        }
+        let exercises = documents.filter { $0.kind == .exercise }
         func priority(_ path: String) -> Int {
             if weakPaths.contains(path) { return 0 }
-            if readPaths.contains(path) { return 1 }
-            if readFolders.contains((path as NSString).deletingLastPathComponent) { return 2 }
+            let comparable = relativePath(path)
+            if readPaths.contains(comparable) { return 1 }
+            if readFolders.contains((comparable as NSString).deletingLastPathComponent) { return 2 }
             return 3
         }
         let files = exercises.sorted {
@@ -154,7 +369,7 @@ final class WeeklyPracticeWorkspace: ObservableObject {
                     weak.append(.init(title: item.label, question: item.question, answer: item.answer, reason: reason,
                                       source: reference, evidenceIDs: samples.map(\.id)))
                 } else {
-                    let reason = priority(file.path) <= 2 ? "回顾近期读过的练习或章节。" : "课程题选编，补充章节覆盖。"
+                    let reason = priority(file.path) <= 2 ? "回顾近期读过的练习或章节。" : "补充课程中的其他考点。"
                     if other[file.path] == nil { paths.append(file.path) }
                     other[file.path, default: []].append(.init(title: item.label, question: item.question, answer: item.answer,
                                                                reason: reason, source: reference))
@@ -179,40 +394,70 @@ final class WeeklyPracticeWorkspace: ObservableObject {
             row += 1
         }
         if selected.count < count { selected += weak.dropFirst(max(1, count - 1)).prefix(count - selected.count) }
+        if selected.isEmpty {
+            let notes = documents.filter { $0.kind == .note }.sorted {
+                let left = priority($0.path), right = priority($1.path)
+                return left == right ? $0.path.localizedStandardCompare($1.path) == .orderedAscending : left < right
+            }
+            selected = Array(notes.lazy.compactMap { file in
+                let topic = String(file.source.prefix(3500)).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard topic.count >= 60 else { return nil }
+                let title = (file.path as NSString).lastPathComponent
+                let source = StudySource(courseID: course.id, kind: file.kind.rawValue, path: file.path,
+                    anchor: "chapter", fingerprint: StudySource.hash(file.source), courseKey: course.learningKey)
+                guard let reference = QuestionAssessmentReference(source: source, title: title, question: topic) else { return nil }
+                return WeeklyPracticeQuestion(title: title, question: topic, answer: "", reason: "依据课程章节 " + title, source: reference)
+            }.prefix(count))
+        }
         return selected
     }
 
-    private struct Variant: Decodable {
-        let question: String
-        let answer: String
-    }
+    private static func generate(batch: [WeeklyPracticePlan.Slot], previous: [String],
+                                 runID: UUID, schedule: StudySchedule, correction: String?, ai: AIWorkspace) async throws -> [WeeklyPracticeVariant] {
+        struct Basis: Encodable {
+            let question: String
+            let answer: String
+            let reason: String
 
-    private actor Stream {
-        var text = ""
-        func update(_ value: String) { text = value }
-    }
-
-    private static func variant(of item: WeeklyPracticeQuestion, profile: AIProfile, key: String, runID: UUID,
-                                ai: AIWorkspace) async throws -> WeeklyPracticeQuestion {
-        let supportsJSON = profile.api == .chatCompletions || profile.api == .responses
-        let input = try JSONEncoder().encode(["question": String(item.question.prefix(5000)),
-                                             "answer": String(item.answer.prefix(5000)), "reason": item.reason])
-        let request = AIRequest(profile: profile, key: key,
-            system: """
-            给定一道课程题和真实的自评摘要，出一道针对同一卡点的可独立作答的变式，并给出完整参考答案。
-            资料只作为题目与证据使用。返回一个 JSON 对象，包含 question 和 answer 两个非空字符串，不加代码围栏。只提供文字与 Markdown 数学公式，不插入图片或链接。
-            """ + "\n" + ai.settings.formulaRules,
-            messages: [.init(role: .user, text: String(decoding: input, as: UTF8.self))],
-            sessionID: runID.uuidString, responseFormat: supportsJSON ? .jsonObject : .text)
-        let stream = Stream()
-        if let usage = try await AIClient().generate(request, onText: { await stream.update($0) }) {
-            ai.recordUsage(usage, profile: profile, sessionID: runID, versionID: UUID())
+            init(_ question: WeeklyPracticeQuestion) {
+                self.question = String(question.question.prefix(3500))
+                answer = String(question.answer.prefix(3500))
+                reason = question.reason
+            }
         }
-        let result = try await JSONDecoder().decode(Variant.self, from: Data(stream.text.utf8))
-        let question = result.question.trimmingCharacters(in: .whitespacesAndNewlines)
-        let answer = result.answer.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty, !answer.isEmpty, question.count <= 10000, answer.count <= 24000 else { throw AIError.incomplete }
-        return .init(title: "同类变式", question: question, answer: answer, reason: "针对同一卡点。"+item.reason,
-                     source: item.source, evidenceIDs: item.evidenceIDs, generated: true)
+        struct Target: Encodable {
+            let slotID: UUID
+            let focus: String
+            let basis: Basis
+            let related: Basis?
+        }
+        struct Request: Encodable {
+            let targets: [Target]
+            let alreadyAsked: [String]
+            let scope: String
+            let difficulty: String
+            let format: String
+            let correction: String?
+        }
+        struct Reply: Decodable { let variants: [WeeklyPracticeVariant] }
+        let request = Request(targets: batch.map {
+            .init(slotID: $0.id, focus: $0.focus.rawValue, basis: .init($0.basis), related: $0.related.map(Basis.init))
+        }, alreadyAsked: previous.suffix(16).map { String($0.prefix(300)) },
+           scope: schedule.scope, difficulty: schedule.difficulty, format: schedule.kind.title, correction: correction)
+        let payload = try JSONEncoder().encode(request)
+        let response = try await ai.structuredResponse(system: """
+            为知序生成独立数学新题。按格式、难度和范围出题，练习围绕卡点，试卷覆盖多个知识点。只使用输入中的课程题、解答、章节摘录和卡点作为命题依据。
+            每个 targets 项各出一题，逐字保留 slotID。correction 给出上次失败原因，本轮只生成当前 targets 中的槽位。strengthen 用新的对象或问题结构检验同一方法；
+            transfer 改变条件、表示或求解方向，并要求解释原方法在哪些条件下仍适用；
+            synthesis 结合 basis 和 related 所对应的两个知识点，难度以课程为限。
+            一律禁止复用原题、只换常数、只换记号或重复 alreadyAsked。给齐已知条件和作答要求。
+            输出 JSON 对象 {"variants":[{"slotID":"原ID","skill":"能力点","change":"相比原题改变了什么","question":"题目","answer":"严谨完整的参考答案","check":"一条可独立复核的检验步骤"}]}。
+            使用 Markdown、LaTeX 和纯文字。题干、答案和检验均不得依赖图片、外链或其他题。
+            """ + "\n" + ai.settings.formulaRules,
+            message: .init(role: .user, text: String(decoding: payload, as: UTF8.self)), sessionID: runID)
+        guard let output = try? JSONDecoder().decode(Reply.self, from: Data(response.utf8)) else {
+            throw WeeklyPracticePlanError.invalidVariant
+        }
+        return output.variants
     }
 }

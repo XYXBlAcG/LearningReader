@@ -21,8 +21,11 @@ struct PersonalReportView: View {
     @State private var filename = "知序个人报告"
     @State private var shareText = ""
     @State private var sharing = false
-    @State private var generating = false
+    @ObservedObject private var tasks = AssistantBackgroundTasks.shared
+    @State private var reportID: UUID?
     @State private var aiIssue: String?
+    private var activity: AssistantBackgroundTasks.Activity? { tasks.activities.first { $0.id == reportID } }
+    private var generating: Bool { activity?.state.isActive == true }
 
     var body: some View {
         NavigationStack {
@@ -51,7 +54,7 @@ struct PersonalReportView: View {
                     Button("生成诊断包并分享") { generateLocal() }
                     Button("让知序 AI 生成报告") { generateAI() }.disabled(generating)
                     if generating { HStack { ProgressView().controlSize(.small); Text("正在生成报告…").font(.caption) } }
-                    if let aiIssue {
+                    if let aiIssue = aiIssue ?? activity?.issue {
                         HStack(alignment:.top,spacing:10) {
                             Text(aiIssue)
                                 .foregroundStyle(.red)
@@ -73,6 +76,14 @@ struct PersonalReportView: View {
                 if case .failure(let error) = result { ai.issue = error.localizedDescription }
             }
             .sheet(isPresented: $sharing) { ActivityView(items: [shareText]) }
+            .onChange(of: activity?.state) { _, state in
+                if state == .complete, let reportID {
+                    do {
+                        shareText = try AssistantResultStore.shared.load(String.self, id: reportID)
+                        sharing = true
+                    } catch { aiIssue = error.localizedDescription }
+                }
+            }
         }
     }
 
@@ -88,21 +99,22 @@ struct PersonalReportView: View {
 
     private func generateAI() {
         guard let profile = ai.settings.profile(forImage: false) else { aiIssue = "请先在 AI 设置中配置文字服务。"; return }
+        let id = UUID()
         let report = localReport()
-        generating = true; aiIssue = nil
-        Task {
-            do {
-                let system = "你是知序的学习诊断助手。请只根据提供的诊断包分析，区分事实、推断和未知；证据不足时先提问，不要从阅读时长推断掌握。\n" + ai.settings.teachingRules + "\n" + ai.settings.formulaRules
-                let request = AIRequest(profile: profile, key: try ai.key(for: profile), system: system, messages: [.init(role: .user, text: report)], sessionID: UUID().uuidString)
-                _ = try await AIClient().generate(request) { text in await MainActor.run { shareText = text } }
-                await MainActor.run {
-                    generating = false
-                    sharing = !shareText.isEmpty
-                    if shareText.isEmpty { aiIssue = "AI 没有返回可分享的内容。" }
-                }
-            } catch {
-                await MainActor.run { generating = false; aiIssue = error.localizedDescription }
-            }
+        let system = "你是知序的学习诊断助手。请只根据提供的诊断包分析，区分事实、推断和未知；证据不足时先提问，不要从阅读时长推断掌握。\n" + ai.settings.teachingRules + "\n" + ai.settings.formulaRules
+        let request: AIRequest
+        do {
+            request = .init(profile: profile, key: try ai.key(for: profile), system: system,
+                            messages: [.init(role: .user, text: report)], sessionID: id.uuidString)
+        } catch {
+            aiIssue = error.localizedDescription
+            return
+        }
+        reportID = id
+        aiIssue = nil
+        let input = AssistantModelInput(request)
+        tasks.start(.init(kind: .report, id: id), detail: options.preset.title, input: .model(input, .report)) {
+            try await AssistantModelJob.run(input, result: .report, id: id, ai: ai)
         }
     }
 

@@ -2,6 +2,20 @@ import Foundation
 import LearningCore
 
 extension ReaderModel {
+    func updateLocalEnglishPaper(courseID: String, path: String, markdown: String) async throws {
+        guard let source = library.sources.first(where: { $0.id == courseID }), source.repository != nil else {
+            throw ReaderError.invalidRepository
+        }
+        let workspace = courseWorkspace(source)
+        try await BackgroundWork.run {
+            guard let file = try workspace.files().first(where: { $0.path == path }) else {
+                throw ReaderError.course("找不到保存过的本地草稿。")
+            }
+            try workspace.update(file, data: Data(markdown.utf8))
+        }
+        try await reloadLocalCourse(source)
+    }
+
     func courseWorkspace(_ source:CourseSource)->CourseWorkspace {
         CourseWorkspace(directory:sourceDirectory(source).appendingPathComponent("workspace"))
     }
@@ -90,7 +104,20 @@ extension ReaderModel {
         guard try workspace.files().contains(where:{$0.id==file.id && $0.path==file.path && $0.data==file.data}) else{throw ReaderError.course("本地文件已变动，请重新打开")}
         let target=try await agentCourseTarget(courseID:source.id,path:file.path)
         let token=try await githubAccessToken()
-        _=try await GitHubSyncClient().create(repository:repository,path:target.repositoryPath,branch:source.branch,message:"知序：添加课程习题",data:file.data,token:token)
+        let client = GitHubSyncClient()
+        if let expected = file.replaces {
+            let remote = try await client.read(repository: repository, path: target.repositoryPath, branch: source.branch, token: token)
+            if remote?.data != file.data {
+                guard let remote, remote.data == expected else {
+                    throw ReaderError.course("GitHub 上的文件已变动，请更新课程后核对两份内容。")
+                }
+                _ = try await client.write(repository: repository, path: target.repositoryPath, branch: source.branch,
+                                           message: "知序：更新课程练习", data: file.data, sha: remote.sha, token: token)
+            }
+        } else {
+            _ = try await client.create(repository: repository, path: target.repositoryPath, branch: source.branch,
+                                        message: "知序：添加课程习题", data: file.data, token: token)
+        }
         try workspace.markSubmitted(id:file.id,path:file.path,data:file.data)
     }
     private func withLocalRepository<Value>(_ source:CourseSource,operation:(URL)async throws->Value)async throws->Value {

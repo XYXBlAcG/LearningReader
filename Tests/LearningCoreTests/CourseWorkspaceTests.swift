@@ -2,6 +2,26 @@ import XCTest
 @testable import LearningCore
 
 final class CourseWorkspaceTests:XCTestCase {
+    func testConfirmedRevisionKeepsBaseUntilSubmission() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let base = try fixture(root.appendingPathComponent("base"), text: "课程")
+        let workspace = CourseWorkspace(directory: root.appendingPathComponent("workspace"))
+        let path = "练习/原题.md"
+        let expected = Data("原题".utf8)
+        let changed = Data("# 课文 Quiz 更新".utf8)
+        XCTAssertThrowsError(try workspace.stageRevision(data: changed, path: path, expected: Data(), base: base))
+        try workspace.stageRevision(data: changed, path: path, expected: expected, base: base)
+        let staged = try XCTUnwrap(workspace.files().first)
+        XCTAssertEqual(staged.replaces, expected)
+        XCTAssertEqual(try Data(contentsOf: base.course.root.appendingPathComponent(path)), expected)
+        let view = try workspace.snapshot(base: base, configuration: .standard)
+        XCTAssertEqual(try Data(contentsOf: view.course.root.appendingPathComponent(path)), changed)
+        try workspace.markSubmitted(id: staged.id, path: path, data: changed)
+        let next = Data("# 下一次修订".utf8)
+        try workspace.stageRevision(data: next, path: path, expected: changed, base: base)
+        XCTAssertEqual(try workspace.files().first?.replaces, changed)
+    }
     func testLocalCreateMoveDeleteAndReopenWithoutChangingBase()throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:root)}

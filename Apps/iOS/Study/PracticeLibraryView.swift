@@ -5,9 +5,15 @@ import AICore
 import UniformTypeIdentifiers
 
 struct PracticeLibraryView:View {
-    let model:ReaderModel?
+    let model: ReaderModel
+    private let journal: LearningJournal
+    private let classroom: ClassroomWorkspace
+    let onReadingHistory: () -> Void
+    @State private var report = false
     @State private var sourceLabels:[String:String]=[:]
-    var courseTitles: [String: String] = [:]
+    private var courseTitles: [String: String] {
+        Dictionary(uniqueKeysWithValues: model.library.sources.map { ($0.id, $0.title) })
+    }
     @EnvironmentObject private var practice:PracticeWorkspace
     @EnvironmentObject private var library:StudyWorkspace
     @Environment(\.dismiss) private var dismiss
@@ -16,12 +22,18 @@ struct PracticeLibraryView:View {
     @State private var search = ""
     @State private var course = ""
     @State private var kind = ""
-    init(courseTitles:[String:String]=[:],initialFilter:Int=0,model:ReaderModel?=nil){self.model=model;self.courseTitles=courseTitles;_filter=State(initialValue:initialFilter)}
+    init(model: ReaderModel, journal: LearningJournal, classroom: ClassroomWorkspace,
+         onReadingHistory: @escaping () -> Void) {
+        self.model = model
+        self.journal = journal
+        self.classroom = classroom
+        self.onReadingHistory = onReadingHistory
+    }
     private var visible:[PracticeItem] {
         practice.items
             .filter { item in
                 switch filter {
-                case 0: return item.scheduled && item.card.due <= Date()
+                case 0: return item.subject == .general && item.scheduled && item.card.due <= Date()
                 case 1: return item.favorite
                 default: return item.mistake
                 }
@@ -59,8 +71,7 @@ struct PracticeLibraryView:View {
                 }
 
             }.navigationTitle("学习记录")
-            .task(id:(model?.snapshot?.id ?? "")+practice.items.compactMap{$0.source.map{PracticeSourceLabels.key($0)}}.sorted().joined()) {
-                guard let model else{return}
+            .task(id:(model.snapshot?.id ?? "")+practice.items.compactMap{$0.source.map{PracticeSourceLabels.key($0)}}.sorted().joined()) {
                 var loaded:[String:String]=[:]
                 for courseID in Set(practice.items.compactMap{$0.source?.courseID}) {
                     do {
@@ -75,8 +86,16 @@ struct PracticeLibraryView:View {
             .searchable(text: $search, prompt: "搜索题目或来源")
             .toolbar {
                 ToolbarItem(placement:.cancellationAction){Button("完成"){dismiss()}}
-                ToolbarItem(placement:.primaryAction){Button("导出摘要"){exporting=true}}
+                ToolbarItem(placement: .primaryAction) {
+                    Menu("更多", systemImage: "ellipsis.circle") {
+                        Button("阅读历史", systemImage: "clock", action: onReadingHistory)
+                            .disabled(model.snapshot == nil)
+                        Button("学习报告", systemImage: "chart.bar.xaxis") { report = true }
+                        Button("导出摘要", systemImage: "square.and.arrow.up") { exporting = true }
+                    }
+                }
             }
+            .sheet(isPresented: $report) { PersonalReportView(courses: model.library.sources, journal: journal, classroom: classroom) }
             .fileExporter(isPresented:$exporting,document:StudyDataDocument(data:Data((practice.summary()+"\n\n## 已保存的 AI 讲解\n\n"+library.records.map{$0.title+" · "+$0.updatedAt.formatted()}.joined(separator:"\n")).utf8)),contentType:UTType(importedAs:"net.daringfireball.markdown"),defaultFilename:"知序学习摘要.md"){result in if case .failure(let error)=result {practice.issue=error.localizedDescription}}
             .alert("学习记录",isPresented:Binding(get:{practice.issue != nil},set:{if !$0 {practice.issue=nil}})){Button("知道了"){practice.issue=nil}}message:{Text(practice.issue ?? "")}
         }

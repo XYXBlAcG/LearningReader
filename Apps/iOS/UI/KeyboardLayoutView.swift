@@ -14,7 +14,7 @@ struct KeyboardLayoutView: View {
     var body: some View {
         Form {
             Section("启用与试打") {
-                Text("系统设置 → 通用 → 键盘 → 键盘 → 添加新键盘 → 知序数学。输入时长按地球键切换。")
+                Text("系统设置 → 通用 → 键盘 → 键盘 → 添加新键盘 → 知序数学，首次启用选择「允许完全访问」（按键音与设置共享依赖它）。输入时长按地球键切换。")
                     .font(.footnote).foregroundStyle(.secondary)
                 TextField("试打公式", text: $sample, axis: .vertical)
                     .textInputAutocapitalization(.never)
@@ -47,7 +47,7 @@ struct KeyboardLayoutView: View {
             } header: {
                 Text("常用键")
             } footer: {
-                Text("最多 6 个，可拖动排序。")
+                Text("最多 6 个，可拖动排序，显示在键区上方的常用键行。")
             }
             Section {
                 ForEach(layout.categories, id: \.self) { category in
@@ -97,6 +97,7 @@ struct KeyboardLayoutView: View {
                     Text("Unicode").tag(SymbolOutput.unicode)
                 }
                 Toggle("按键振动", isOn: $layout.hapticsEnabled)
+                Toggle("按键音", isOn: $layout.keyClicksEnabled)
                 Toggle("显示符号行", isOn: $layout.showsSymbolRow)
                 Toggle("显示导航行", isOn: $layout.showsNavigationRow)
             }

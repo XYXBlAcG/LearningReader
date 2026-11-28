@@ -30,13 +30,29 @@ targets:
       properties:
         CFBundleDevelopmentRegion: zh-Hans
         CFBundleLocalizations: [zh-Hans]
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Markdown
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [net.daringfireball.markdown]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: net.daringfireball.markdown
+            UTTypeConformsTo: [public.plain-text]
+            UTTypeTagSpecification:
+              public.filename-extension: [md, markdown]
+              public.mime-type: [text/markdown]
         NSCameraUsageDescription: 拍摄题目或手写答案，由你选择的图片服务识别。
         NSAppTransportSecurity:
           NSAllowsArbitraryLoadsInWebContent: true
         BGTaskSchedulerPermittedIdentifiers:
           - "$(PRODUCT_BUNDLE_IDENTIFIER).assistant.*"
+          - "$(PRODUCT_BUNDLE_IDENTIFIER).personal-sync"
+          - "$(PRODUCT_BUNDLE_IDENTIFIER).scheduled-study"
         UIBackgroundModes:
           - processing
+          - fetch
         CFBundleURLTypes:
           - CFBundleURLName: chatgpt.nice114514.MathLearning.zhixu
             CFBundleURLSchemes:
@@ -47,6 +63,7 @@ targets:
       - path: Web
       - path: Study
       - path: Classroom
+      - path: ClassroomInboxShared
       - path: AI
       - path: ../Shared
       - path: Assets.xcassets
@@ -72,6 +89,8 @@ targets:
       - package: MathKeyboard
         product: MathEditorCore
       - target: MathKeyboardExtension
+        embed: true
+      - target: ClassroomShare
         embed: true
     settings:
       base:
@@ -108,7 +127,7 @@ targets:
             IsASCIICapable: true
             PrimaryLanguage: zh-Hans
             PrefersRightToLeft: false
-            RequestsOpenAccess: false
+            RequestsOpenAccess: true
     dependencies:
       - package: MathKeyboard
         product: MathEditorCore
@@ -121,15 +140,53 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
+  ClassroomShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ClassroomShare
+      - path: ClassroomInboxShared
+    info:
+      path: Generated-ClassroomShare-Info.plist
+      properties:
+        CFBundleDisplayName: 知序
+        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleLocalizations: [zh-Hans]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ClassroomShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule: >-
+              SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $provider,
+              ANY $provider.registeredTypeIdentifiers UTI-CONFORMS-TO "public.image" OR
+              ANY $provider.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text" OR
+              ANY $provider.registeredTypeIdentifiers UTI-CONFORMS-TO "net.daringfireball.markdown" OR
+              ANY $provider.registeredTypeIdentifiers == "public.file-url" OR
+              ANY $provider.registeredTypeIdentifiers == "public.data" OR
+              ANY $provider.registeredTypeIdentifiers UTI-CONFORMS-TO "com.adobe.pdf" OR
+              ANY $provider.registeredTypeIdentifiers UTI-CONFORMS-TO "public.presentation").@count > 0).@count > 0
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(inherited).ClassroomShare
+        TARGETED_DEVICE_FAMILY: "1,2"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
   ReaderPDFTests:
     type: bundle.unit-test
     platform: iOS
     sources:
       - path: Tests
+      - path: ../../Examples/EnglishPractice
+        type: folder
+        buildPhase: resources
       - path: ../../build/paper-fixtures
         type: folder
     dependencies:
       - target: LearningReader
+      - package: ZIPFoundation
+        product: ZIPFoundation
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

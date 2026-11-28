@@ -15,6 +15,8 @@ struct WebBrowserScreen: View {
     @State private var editorItem: CourseAnnotation?
     @State private var annotationVersion = 0
     @State private var annotationLibrary = false
+    @AppStorage(AssistantFloatingEntry.preference) private var showAssistant = true
+    @State private var assistantPage: AssistantTab?
     private var annotationPath:String { WebAnnotationPath.stable(for: .website(address), url: state.webView?.url ?? address) }
 
     init(initialURL: URL) { _address = State(initialValue: initialURL) }
@@ -41,6 +43,13 @@ struct WebBrowserScreen: View {
                 .background(.background)
             }
             Menu {
+                if showAssistant {
+                    Menu("知序助手", systemImage: "sparkles") {
+                        ForEach([AssistantTab.ask, .agent, .tasks]) { page in
+                            Button(page.title, systemImage: page.symbol) { assistantPage = page }
+                        }
+                    }
+                }
                 Button("笔记与高亮", systemImage: "highlighter") { annotationLibrary = true }
                 Button("输入网址", systemImage: "link") { editingAddress = true }
                 Button("退出", systemImage: "xmark") { dismiss() }
@@ -57,6 +66,8 @@ struct WebBrowserScreen: View {
             .padding(12)
         }
         .modifier(AIHost(interaction: interaction))
+        .modifier(AssistantResultHost())
+        .sheet(item: $assistantPage) { AssistantAuxiliaryPage(page: $0) }
         .sheet(item:$editorItem){AnnotationEditor(item:$0)}
         .sheet(isPresented:$annotationLibrary){AnnotationLibraryView(kind:"html",path:annotationPath)}
         .onReceive(annotations.$items){_ in annotationVersion += 1}

@@ -1,35 +1,126 @@
 (function(root) {
   'use strict';
-  let glossaryView=null;
-  let previous=null, pending = null, rendering = false, first=true, followOutput=true, initialPosition=0, scrollTimer;
-  window.addEventListener('scroll',()=>{clearTimeout(scrollTimer);scrollTimer=setTimeout(()=>window.webkit?.messageHandlers?.studyPosition?.postMessage(window.scrollY),300);});
-  ReaderSelectionCopy.bind(document.getElementById('article'));
-  async function update(source,follow=true,position=0,glossary="",mode="off") {
-    followOutput=follow;initialPosition=position;
-    pending = source;
-    if (rendering) return;
-    rendering = true;
-    try {
-      await MathJax.startup.promise;
-      while (pending !== null) {
-        const value = pending; pending = null;
-        if(value===previous)continue;
-        const article = document.getElementById('article');
-        const following = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 80;
-        const position = window.scrollY;
-        glossaryView?.dispose();glossaryView=null;
+  const article = document.getElementById('article');
+  const turns = new Map();
+  let glossaryView = null;
+  let previous = null, pending = null, rendering = null, first = true, scrollTimer;
+  let isChat = false;
+
+  window.addEventListener('scroll', () => {
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => window.webkit?.messageHandlers?.studyPosition?.postMessage(window.scrollY), 300);
+  });
+  ReaderSelectionCopy.bind(article);
+
+  function replaceBlocks(state, value) {
+    const template = document.createElement('template');
+    template.innerHTML = ReaderMarkdown.render(value);
+    const nodes = [...template.content.childNodes].filter(node => node.nodeType !== 3 || node.textContent.trim());
+    const content = nodes.map(node => node.outerHTML ?? node.textContent);
+    let unchanged = 0;
+    while (unchanged < content.length && unchanged < state.blocks.length && state.blocks[unchanged].source === content[unchanged]) {
+      unchanged += 1;
+    }
+    const removed = state.blocks.splice(unchanged).map(block => block.node);
+    if (removed.length) MathJax.typesetClear(removed);
+    removed.forEach(node => node.remove());
+    return nodes.slice(unchanged).map((node, index) => {
+      const block = document.createElement('div');
+      block.className = 'chat-markdown-block';
+      block.append(node);
+      state.content.append(block);
+      state.blocks.push({source: content[index + unchanged], node: block});
+      ReaderCodeBlocks.enhance(block);
+      return block;
+    });
+  }
+
+  async function updateChat(messages, streaming) {
+    const ids = new Set(messages.map(message => message.id));
+    for (const [id, state] of turns) {
+      if (ids.has(id)) continue;
+      MathJax.typesetClear([state.container]);
+      state.container.remove();
+      turns.delete(id);
+    }
+    let anchor = article.firstElementChild;
+    const changed = [];
+    for (const [index, message] of messages.entries()) {
+      let state = turns.get(message.id);
+      if (!state) {
+        const container = document.createElement('section');
+        container.dataset.role = message.role;
+        container.className = 'chat-turn';
+        const label = document.createElement('div');
+        label.dataset.copyIgnore = 'true';
+        label.className = 'chat-role-label';
+        label.textContent = message.role === 'user' ? '你' : '知序';
+        const content = document.createElement('div');
+        content.className = 'chat-turn-content';
+        container.append(label, content);
+        state = {container, content, blocks: [], value: null};
+        turns.set(message.id, state);
+      }
+      if (anchor !== state.container) article.insertBefore(state.container, anchor);
+      anchor = state.container.nextElementSibling;
+      const selected = streaming && index === messages.length - 1 && message.role === 'assistant';
+      const value = selected ? ReaderMarkdown.streamPrefix(message.text) : message.text;
+      if (state.value === value) continue;
+      changed.push(...replaceBlocks(state, value));
+      state.value = value;
+    }
+    if (changed.length) await MathJax.typesetPromise(changed);
+  }
+
+  async function run() {
+    await MathJax.startup.promise;
+    while (pending !== null) {
+      const next = pending;
+      pending = null;
+      const following = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 80;
+      const position = window.scrollY;
+      const chat = Array.isArray(next.messages);
+      if (chat !== isChat) {
+        glossaryView?.dispose();
+        glossaryView = null;
+        MathJax.typesetClear([article]);
+        article.replaceChildren();
+        turns.clear();
+        previous = null;
+        isChat = chat;
+      }
+      if (chat) {
+        await updateChat(next.messages, next.streaming);
+      } else {
+        const value = next.streaming ? ReaderMarkdown.streamPrefix(next.source) : next.source;
+        if (value === previous) continue;
+        glossaryView?.dispose();
+        glossaryView = null;
         MathJax.typesetClear([article]);
         article.innerHTML = ReaderMarkdown.render(value);
         ReaderCodeBlocks.enhance(article);
         await MathJax.typesetPromise([article]);
-        if(glossary){
-          const library=JSON.parse(glossary);
-          glossaryView=await ReaderGlossaryUI.mount(article,{library,mode,onPresent:ids=>window.webkit?.messageHandlers?.studyTerm?.postMessage(ids),typeset:nodes=>MathJax.typesetPromise(nodes),onNavigate:note=>window.webkit?.messageHandlers?.studyTerm?.postMessage({kind:note.kind,path:note.path,anchor:note.anchor})});
+        if (next.glossary) {
+          const library = JSON.parse(next.glossary);
+          glossaryView = await ReaderGlossaryUI.mount(article, {
+            library, mode: next.mode,
+            onPresent: ids => window.webkit?.messageHandlers?.studyTerm?.postMessage(ids),
+            typeset: nodes => MathJax.typesetPromise(nodes),
+            onNavigate: note => window.webkit?.messageHandlers?.studyTerm?.postMessage({kind: note.kind, path: note.path, anchor: note.anchor})
+          });
         }
-        window.scrollTo(0,first?initialPosition:followOutput&&following?document.documentElement.scrollHeight:position);
-        previous=value;first=false;
+        previous = value;
       }
-    } finally { rendering = false; }
+      window.scrollTo(0, first ? next.position : next.follow && following ? document.documentElement.scrollHeight : position);
+      first = false;
+    }
   }
-  root.AIAnswer = {update};
+
+  function update(source, follow = true, position = 0, glossary = '', mode = 'off', streaming = false, messages = null) {
+    pending = {source, follow, position, glossary, mode, streaming, messages};
+    if (rendering === null) rendering = run().finally(() => { rendering = null; });
+    return rendering;
+  }
+
+  root.AIAnswer = {update, selectedText: () => ReaderSelectionCopy.selectionMarkdown(article)};
 })(window);

@@ -2,9 +2,9 @@ import SwiftUI
 import AICore
 
 struct StudyComparisonView<Answer:View>:View {
-    @EnvironmentObject private var toast:ToastCenter
     let question:String
     var image:AIImage?
+    var verification: IntegralQuestionContext?
     @ViewBuilder let answer:()->Answer
     @State private var share=1.0/3.0
     @State private var dragStart:Double?
@@ -21,9 +21,7 @@ struct StudyComparisonView<Answer:View>:View {
                 HStack(spacing:6) {
                     Text("题目／所选内容").font(.caption).foregroundStyle(.secondary)
                     Spacer(minLength:8)
-                    Button { UIPasteboard.general.string=question;toast.show("已复制题目",icon:QuestionActionIcon.copy.symbol) } label:{
-                        Image(systemName:QuestionActionIcon.copy.symbol).font(.system(size:14,weight:.semibold)).frame(width:30,height:30).contentShape(Rectangle())
-                    }.accessibilityLabel("复制题目")
+                    QuestionOperationMenu(question: question, verification: verification)
                     Button { expanded=true } label:{
                         Image(systemName:"arrow.up.left.and.arrow.down.right").font(.system(size:14,weight:.semibold)).frame(width:30,height:30).contentShape(Rectangle())
                     }.accessibilityLabel("展开题目")
@@ -88,7 +86,7 @@ struct ReferenceStudyView:View {
                     Picker("选择题目",selection:$selected) {
                         ForEach(study.questions.indices,id:\.self){index in Text(study.questions[index].label).tag(index)}
                     }.pickerStyle(.menu)
-                    StudyComparisonView(question:item.question) {
+                    StudyComparisonView(question:item.question, verification: IntegralQuestionContext(item)) {
                         if item.answer.isEmpty {
                             ContentUnavailableView("未找到明确对应的答案",systemImage:"questionmark",description:Text("请回到原文核对答案，或使用讲一讲。"))
                         } else {GlossaryMarkdownContent(markdown:item.answer)}
@@ -107,7 +105,10 @@ struct ReferenceStudyView:View {
                     }.padding()
                 }
                 .navigationTitle("参考答案").navigationBarTitleDisplayMode(.inline)
-                .toolbar{ToolbarItem(placement:.cancellationAction){Button("完成"){dismiss()}}}
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
+                    ToolbarItem(placement: .primaryAction) { AssistantQuickLauncher() }
+                }
                 .sheet(isPresented:$saved){StudyLibraryView(courseID:item.source?.courseID,question:item.question,source:item.source)}
             }
         }.modifier(AIHost(interaction:interaction))

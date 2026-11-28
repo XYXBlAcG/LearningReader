@@ -1,9 +1,10 @@
 import Foundation
 import AICore
 import PracticeCore
+import CryptoKit
 
-struct IntegralQuestionContext: Identifiable {
-    let id = UUID()
+struct IntegralQuestionContext: Codable, Identifiable {
+    var id = UUID()
     let title: String
     let stem: String
     let referenceAnswer: String
@@ -20,9 +21,18 @@ struct IntegralQuestionContext: Identifiable {
         self.init(title: question.label, stem: question.request, referenceAnswer: question.answer, assessment: question.assessmentReference)
     }
 
-    var canVerify: Bool { !problems.isEmpty || stem.contains("\\int") || stem.contains("不定积分") }
+    var canVerify: Bool { !problems.isEmpty || stem.contains("不定积分") }
 
-    struct Problem: Equatable, Hashable {
+    var sourceKey: String {
+        if let assessment { return assessment.locationKey }
+        return title + ":" + fingerprint
+    }
+
+    var fingerprint: String {
+        SHA256.hash(data: Data(stem.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    struct Problem: Codable, Hashable {
         let integrand: String
         let variable: String
         let interval: String
@@ -31,15 +41,49 @@ struct IntegralQuestionContext: Identifiable {
     var problems: [Problem] {
         var seen = Set<Problem>()
         return Self.math(in: stem).compactMap { source in
-            let left = source.split(separator: "=", maxSplits: 1).first.map(String.init) ?? ""
-            let head = #"^\s*\\int(?![A-Za-z])\s*(.*?)\s*(?:\\mathrm\{d\}|(?<![A-Za-z])d|\bd)\s*([A-Za-z])\s*[,，。]?\s*$"#
-            guard let groups = Self.captures(head, in: left), groups.count == 2 else { return nil }
-            let integrand = groups[0].trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let first = integrand.first, first != "_", first != "^", !integrand.contains("\\int"),
-                  !integrand.contains("\\\\") else { return nil }
-            let item = Problem(integrand: integrand, variable: groups[1], interval: explicitInterval(variable: groups[1]))
+            guard let (integrand, variable) = Self.extractIntegral(source) else { return nil }
+            let item = Problem(integrand: integrand, variable: variable, interval: explicitInterval(variable: variable))
             return seen.insert(item).inserted ? item : nil
         }
+    }
+
+    static func extractIntegral(_ source: String) -> (String, String)? {
+        let left = source.split(separator: "=", maxSplits: 1).first.map(String.init) ?? ""
+        guard let captured = captures(#"^\s*\\int(?![A-Za-z])\s*(.+?)\s*[,，。]?\s*$"#, in: left)?.first else { return nil }
+        let body = captured.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.hasPrefix("_"), !body.hasPrefix("^"), !body.contains("\\int"), !body.contains("\\\\") else { return nil }
+        return integrand(in: body)
+    }
+
+    private static func integrand(in body: String) -> (String, String)? {
+        let spacing = #"(?:\\[,;:!]|\\(?:qquad|quad)\b|\s)*"#
+        let differential = spacing + #"(?:\\mathrm\s*\{d\}|(?<![A-Za-z])d)\s*([A-Za-z])\s*$"#
+        func split(_ value: String) -> (String, String)? {
+            guard let groups = captures("^(.*?)" + differential, in: value) else { return nil }
+            return (groups[0].trimmingCharacters(in: .whitespacesAndNewlines), groups[1])
+        }
+        if let result = split(body) { return (result.0.isEmpty ? "1" : result.0, result.1) }
+        guard let prefix = body.range(of: #"^\\(?:frac|dfrac|tfrac)\s*"#, options: .regularExpression) else { return nil }
+        var remainder = body[prefix.upperBound...]
+        func group() -> String? {
+            remainder = remainder.drop(while: \.isWhitespace)
+            guard remainder.first == "{" else { return nil }
+            var depth = 0
+            for index in remainder.indices {
+                let character = remainder[index]
+                if character == "{" { depth += 1 }
+                if character == "}" { depth -= 1 }
+                if depth == 0 {
+                    let contents = String(remainder[remainder.index(after: remainder.startIndex)..<index])
+                    remainder = remainder[remainder.index(after: index)...]
+                    return contents
+                }
+            }
+            return nil
+        }
+        guard let numerator = group(), let denominator = group(), remainder.allSatisfy(\.isWhitespace),
+              let (coefficient, variable) = split(numerator) else { return nil }
+        return (#"\frac{"# + (coefficient.isEmpty ? "1" : coefficient) + "}{" + denominator + "}", variable)
     }
 
     var referenceCandidates: [String] {
@@ -97,7 +141,7 @@ struct IntegralQuestionContext: Identifiable {
     }
 }
 
-struct IntegralVerificationInput: Encodable, Equatable {
+struct IntegralVerificationInput: Codable, Equatable {
     var target: String
     var candidate: String
     var variable: String
@@ -111,6 +155,17 @@ struct IntegralVerificationInput: Encodable, Equatable {
     var isValid: Bool {
         !target.isEmpty && target.count <= 500 && !candidate.isEmpty && candidate.count <= 500 &&
         variable.range(of: #"^[a-df-zA-BD-Z]$"#, options: .regularExpression) != nil && interval.count <= 240
+    }
+
+    var normalized: Self {
+        var formula = IntegralQuestionContext.clean(target)
+        let variable = variable.trimmingCharacters(in: .whitespacesAndNewlines)
+        if mode == .integrand, let (integrand, differential) = IntegralQuestionContext.extractIntegral(formula),
+           variable == differential {
+            formula = integrand
+        }
+        return .init(target: formula, candidate: IntegralQuestionContext.clean(candidate), variable: variable,
+                     interval: interval.trimmingCharacters(in: .whitespacesAndNewlines), mode: mode)
     }
 }
 

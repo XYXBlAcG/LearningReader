@@ -202,6 +202,7 @@ extension AgentRuntimeTests {
         for _ in 0..<500 {if !runner.running{break};try await Task.sleep(for:.milliseconds(10))}
         XCTAssertFalse(runner.running);XCTAssertNil(runner.issue)
         XCTAssertEqual(runner.result,"完成")
+        XCTAssertEqual(runner.milestones, ["已完成第一阶段，可用 $x^2$ 检查。"])
         XCTAssertEqual(AgentBatchFixture.state.requests.count,2)
         XCTAssertEqual(runner.steps.map(\.title),["list_notes","list_notes"])
         XCTAssertEqual(runner.diagnostics.count,2)
@@ -215,7 +216,8 @@ extension AgentRuntimeTests {
         XCTAssertEqual(reports.reports.first?.toolCalls,2)
         XCTAssertEqual(reports.reports.first?.totalTokens,30)
         let backfilled=AgentReportStore(root:root.appendingPathComponent("backfilled"))
-        _=AgentRunner(client:AIClient(),checkpointURL:root.appendingPathComponent("run.json"),reportStore:backfilled)
+        let restored = AgentRunner(client:AIClient(),checkpointURL:root.appendingPathComponent("run.json"),reportStore:backfilled)
+        XCTAssertEqual(restored.milestones, runner.milestones)
         XCTAssertEqual(backfilled.reports.count,1)
         XCTAssertEqual(backfilled.reports.first?.status.rawValue,"completed")
     }
@@ -228,7 +230,7 @@ private final class AgentBatchFixture:URLProtocol {
     override func startLoading(){
         let count=Self.state.append(request)
         let action:[String:Any]
-        if count==1 {action=["calls":[["tool":"list_notes","arguments":[:]],["tool":"list_notes","arguments":[:]]]]}
+        if count==1 {action=["message":"已完成第一阶段，可用 $x^2$ 检查。","calls":[["tool":"list_notes","arguments":[:]],["tool":"list_notes","arguments":[:]]]]}
         else {action=["done":true,"message":"完成"]}
         do{
             let text=String(decoding:try JSONSerialization.data(withJSONObject:action),as:UTF8.self)
@@ -344,7 +346,7 @@ extension AgentRuntimeTests {
         for _ in 0..<500 {if !runner.running{break};try await Task.sleep(for:.milliseconds(10))}
         XCTAssertFalse(runner.running);XCTAssertNil(runner.issue);XCTAssertEqual(runner.result,"完成")
         XCTAssertTrue(notes.notes.isEmpty)
-        XCTAssertEqual(runner.steps.map(\.title),["create_note","create_note"])
+        XCTAssertEqual(runner.steps.map(\.title),["create_content","create_content"])
         XCTAssertEqual(runner.steps.map(\.kind),[.error,.error])
         XCTAssertTrue(runner.steps.last?.detail.contains("前一个写入未成功")==true)
         XCTAssertEqual(runner.summary.failures,2)

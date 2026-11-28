@@ -48,11 +48,11 @@ struct AgentToolInvocation {
                                 values=exchange.arguments
                             }else{values=inv.arguments}
                             let title=values["title"] ?? "暂存产物"
-                            let body:String
-                            if let text=values["body"] {body=text}
-                            else if let question=values["question"],let answer=values["answer"] {body=AgentExerciseMarkdown.render(title:title,question:question,answer:answer)}
+                            let body:String, parts: AgentExerciseParts?
+                            if let text=values["body"] {body=text;parts=nil}
+                            else if let question=values["question"],let answer=values["answer"] {body=AgentExerciseMarkdown.render(title:title,question:question,answer:answer);parts = .init(question: question, answer: answer)}
                             else{throw AIError.generation("该调用没有可复用的 Markdown 或题目答案")}
-                            let output=try workspace.staging.stage(id:AgentOperationID.uuid(taskID:inv.taskID,callID:inv.callID),title:title,body:body)
+                            let output=try workspace.staging.stage(id:AgentOperationID.uuid(taskID:inv.taskID,callID:inv.callID),title:title,body:body,exercise:parts)
                             return Self.json(["id":output.id.uuidString,"artifactID":output.id.uuidString,"title":output.title,"fingerprint":output.fingerprint,"summary":"已暂存 · \(output.body.count) 字符"])
                         }catch{return .error(error.localizedDescription)}
                     }
@@ -74,29 +74,6 @@ struct AgentToolInvocation {
                         guard let note=notes.find(inv.arguments["id"] ?? "") else{return .error("未找到笔记。")}
                         let offset=min(Int(inv.arguments["offset"] ?? "0") ?? 0,note.body.count),limit=min(8000,Int(inv.arguments["limit"] ?? "4000") ?? 4000)
                         return Self.json(["id":note.id.uuidString,"title":note.title,"totalCharacters":note.body.count,"offset":offset,"nextOffset":offset+limit<note.body.count ? offset+limit:NSNull(),"content":String(note.body.dropFirst(offset).prefix(limit))])
-                    }
-                case "create_note":
-                    handlers[name]={inv in
-                        let rawTitle=inv.arguments["title"] ?? ""
-                        let title=rawTitle.isEmpty ? "未命名笔记":rawTitle
-                        let body=inv.arguments["body"] ?? ""
-                        let noteID=AgentOperationID.uuid(taskID:inv.taskID,callID:inv.callID)
-                        if let existing=notes.notes.first(where:{$0.id==noteID || ($0.title==title && $0.body==body)}) {
-                            return Self.json(["id":existing.id.uuidString,"title":existing.title,"operation":"created","duplicate":true])
-                        }
-                        if state.created >= 5 && !state.bulkApproved {
-                            let approved=await ApprovalCenter.shared.request(.init(kind:.bulkCreate,title:"批量创建笔记",detail:"当前运行已创建 \(state.created) 条笔记，是否继续创建更多？",count:state.created+1))
-                            guard !Task.isCancelled else{return .error("任务已取消")}
-                            guard approved else {
-                                setPhase(.toolFailed("批量创建笔记","用户拒绝继续创建。"))
-                                return .denied("用户拒绝继续创建笔记。")
-                            }
-                            state.bulkApproved=true
-                        }
-                        setPhase(.tool("创建笔记"))
-                        guard let note=notes.create(id:noteID,title:title,body:body) else{return .error("保存失败："+(notes.issue ?? "未知原因"))}
-                        state.created+=1
-                        return Self.json(["id":note.id.uuidString,"title":note.title,"operation":"created"])
                     }
                 case "update_note":
                     handlers[name]={inv in
@@ -147,14 +124,16 @@ struct AgentToolInvocation {
             case .workspace:
                 handlers[name]={inv in
                     let operationID=AgentOperationID.uuid(taskID:inv.taskID,callID:inv.callID)
-                    guard let result=await workspace.execute(tool:name,arguments:inv.arguments,operationID:operationID) else{return .error("工具未实现："+name)}
+                    guard let result=await workspace.execute(tool:name,arguments:inv.arguments,operationID:operationID,notes:notes,state:state) else{return .error("工具未实现："+name)}
                     return result
                 }
             }
         }
         self.handlers=handlers
     }
-    func execute(tool:String,arguments:[String:String],callID:String) async -> AgentToolResult {
+    func execute(tool name:String,arguments: [String:String],callID:String) async -> AgentToolResult {
+        let call = AgentContentRequest.canonicalToolCall(.init(tool: name, arguments: arguments))
+        let tool = call.tool, arguments = call.arguments
         do{try AgentToolDefinition.validate(name:tool,arguments:arguments)}
         catch{return .error(error.localizedDescription)}
         guard let handler=handlers[tool] else{return .error("未知工具："+tool)}

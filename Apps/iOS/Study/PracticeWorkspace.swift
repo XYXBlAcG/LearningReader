@@ -12,6 +12,8 @@ final class PracticeWorkspace:NSObject,ObservableObject,UNUserNotificationCenter
     @Published private(set) var items:[PracticeItem]=[]
     @Published private(set) var settings=PracticeSettings()
     @Published private(set) var session: ReviewSession?
+    @Published private(set) var englishSession: ReviewSession?
+    @Published private(set) var englishSettings = EnglishReviewSettings()
     @Published var issue:String?
     private var store:PracticeStore?
     init(storeURL:URL?=nil) {
@@ -24,6 +26,10 @@ final class PracticeWorkspace:NSObject,ObservableObject,UNUserNotificationCenter
         } catch {issue=error.localizedDescription}
     }
     func saveToolboxRecalls(_ recalls:[RecallExercise],enroll:Bool){guard enroll || items.contains(where:{$0.kind=="toolbox"}) else{return};perform{try store?.saveRecalls(recalls,enroll:enroll)}}
+    func saveVocabulary(_ recalls: [RecallExercise], enroll: Bool) {
+        guard !recalls.isEmpty else { return }
+        perform { try store?.saveRecalls(recalls, enroll: enroll, kind: .vocabulary) }
+    }
     func refreshToolbox(snapshot:CourseSnapshot,courseID:String)async {
         guard items.contains(where:{$0.kind=="toolbox" && $0.source?.courseID==courseID}) else{return}
         do {
@@ -56,10 +62,21 @@ final class PracticeWorkspace:NSObject,ObservableObject,UNUserNotificationCenter
             Task { @MainActor in AssistantBackgroundTasks.shared.notificationDestination = destination }
         }
         if response.notification.request.content.userInfo["practice"] as? Bool == true {Task{@MainActor in if let value=response.notification.request.content.userInfo["questionID"] as? String,let id=UUID(uuidString:value),self.items.contains(where:{$0.id==id}) {self.onOpenQuestion?(id)}else{self.onOpen?()}}}
+        let reminder = WeeklyPracticeWorkspace.reminderID
+        if response.notification.request.identifier == reminder ||
+            response.notification.request.content.userInfo[reminder] != nil {
+            let id = (response.notification.request.content.userInfo[reminder] as? String).flatMap(UUID.init(uuidString:))
+            Task { @MainActor in
+                NotificationCenter.default.post(name: Notification.Name(reminder), object: id)
+            }
+        }
         completionHandler()
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler(notification.request.content.userInfo[AssistantBackgroundTasks.notificationKey] == nil ? [] : [.banner, .list, .sound])
+        let visible = notification.request.content.userInfo[AssistantBackgroundTasks.notificationKey] != nil
+            || notification.request.identifier == WeeklyPracticeWorkspace.reminderID
+            || notification.request.content.userInfo[WeeklyPracticeWorkspace.reminderID] != nil
+        completionHandler(visible ? [.banner, .list, .sound] : [])
     }
 
     func refresh(){reschedule()}
@@ -85,13 +102,30 @@ final class PracticeWorkspace:NSObject,ObservableObject,UNUserNotificationCenter
             }
         }
     }
-    func grade(_ item:PracticeItem,_ grade:Int){perform{try store?.review(item.id,grade:grade,now:Date(),evidence:session?.evidence)}}
+    func grade(_ item:PracticeItem,_ grade:Int){perform{try store?.review(item.id,grade:grade,now:Date(),evidence:item.subject == .general ? session?.evidence : nil)}}
     func begin(_ id: UUID, ids: [UUID]? = nil) {
         guard session?.current != id else { return }
-        let tail = items.filter { $0.scheduled && $0.card.due <= Date() && $0.id != id }.sorted { $0.card.due < $1.card.due }
+        let tail = items.filter { $0.subject == .general && $0.scheduled && $0.card.due <= Date() && $0.id != id }.sorted { $0.card.due < $1.card.due }
         let remaining = (ids ?? tail.map(\.id)).filter { $0 != id }
         perform { try store?.startSession(ids: Array(([id] + remaining).prefix(settings.dailyLimit))) }
     }
+    func beginVocabulary(_ recalls: [RecallExercise]) {
+        perform {
+            guard let store, !recalls.isEmpty else { return }
+            let courseKey = recalls.first?.source.courseKey
+            try store.saveRecalls(recalls, enroll: true, kind: .vocabulary)
+            let byAnchor = Dictionary(store.items.compactMap { item -> (String, UUID)? in
+                guard item.subject == .english, let origin = item.source, origin.courseKey == courseKey else { return nil }
+                return (origin.anchor, item.id)
+            }, uniquingKeysWith: { first, _ in first })
+            let ids = recalls.compactMap { byAnchor[$0.source.anchor] }
+            if let current = store.englishSession?.current, ids.contains(current),
+               let session = store.englishSession, Set(session.ids.dropFirst(session.position)).isSubset(of: Set(ids)) { return }
+            if !ids.isEmpty { try store.startSession(ids: ids) }
+        }
+    }
+    func configureEnglish(_ settings: EnglishReviewSettings) { perform { try store?.configureEnglish(settings) } }
+    func revealVocabulary() { perform { try store?.revealSession(true, subject: .english) } }
     func reveal(_ visible: Bool) { perform { try store?.revealSession(visible) } }
     func deferCurrent() { perform { try store?.deferCurrent() } }
     func saveEvidence(_ evidence: ReviewEvidence) { perform { try store?.saveEvidence(evidence) } }
@@ -106,7 +140,7 @@ final class PracticeWorkspace:NSObject,ObservableObject,UNUserNotificationCenter
         }catch{issue=error.localizedDescription}
     }
     private func perform(_ operation:() throws->Void){do{guard store != nil else {throw CocoaError(.fileReadUnknown)};try operation();issue=nil;reload();reschedule()}catch{issue=error.localizedDescription}}
-    private func reload(){items=store?.items ?? [];settings=store?.settings ?? PracticeSettings();session=store?.session}
+    private func reload(){items=store?.items ?? [];settings=store?.settings ?? PracticeSettings();session=store?.session;englishSession=store?.englishSession;englishSettings=store?.englishSettings ?? EnglishReviewSettings()}
     private func reschedule(){
         let settings=settings,items=items
         notificationTask?.cancel()
@@ -122,10 +156,16 @@ final class PracticeWorkspace:NSObject,ObservableObject,UNUserNotificationCenter
             let calendar=Calendar.current,now=Date()
             for offset in 0..<14 {
                 guard let day=calendar.date(byAdding:.day,value:offset,to:now),let time=calendar.date(bySettingHour:settings.hour,minute:settings.minute,second:0,of:day),time>now else {continue}
-                let due=items.filter{$0.scheduled && $0.card.due<=time}.sorted{$0.card.due<$1.card.due}
+                let due = items.filter {
+                    $0.scheduled && ($0.subject == .general || !$0.reviews.isEmpty)
+                        && EnglishReviewPolicy.eligibleDate(for: $0, calendar: calendar) <= time
+                }.sorted {
+                    EnglishReviewPolicy.eligibleDate(for: $0, calendar: calendar) < EnglishReviewPolicy.eligibleDate(for: $1, calendar: calendar)
+                }
                 guard !due.isEmpty else {continue}
                 let content=UNMutableNotificationContent();content.title="今日复习";content.sound = .default
-                content.body=settings.preview ? String(NotificationPreview.text(due[0].question).prefix(100)) : "有待复习的题目与知识点，打开知序开始回忆。"
+                content.body = settings.preview ? String(NotificationPreview.text(due[0].question).prefix(100))
+                    : (due[0].subject == .english ? "有到期词条，打开知序开始英语复习。" : "有待复习的题目与知识点，打开知序开始回忆。")
                 content.userInfo=["practice":true,"questionID":due[0].id.uuidString]
                 let trigger=UNCalendarNotificationTrigger(dateMatching:calendar.dateComponents([.year,.month,.day,.hour,.minute],from:time),repeats:false)
                 let identifier="practice-"+generation+"-\(offset)"

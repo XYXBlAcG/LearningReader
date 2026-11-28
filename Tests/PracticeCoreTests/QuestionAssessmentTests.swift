@@ -3,6 +3,25 @@ import AICore
 @testable import PracticeCore
 
 final class QuestionAssessmentTests: XCTestCase {
+    func testReflectionPersistsSearchesAndClearsLastMatchAfterDeletion() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("records.json")
+        let source = StudySource(courseID: "calculus", kind: "exercise", path: "A.md", anchor: "a")
+        let reference = try XCTUnwrap(QuestionAssessmentReference(source: source, title: "积分", question: "题干"))
+        let store = try QuestionAssessmentStore(url: url)
+        var attempt = QuestionAssessment(reference: reference, mastery: .developing)
+        attempt.reflection = "换元时漏掉了新变量的取值范围。"
+        try store.save(attempt)
+        let reopened = try QuestionAssessmentStore(url: url)
+        XCTAssertEqual(reopened.archive.attempts(for: reference).first?.reflection, attempt.reflection)
+        XCTAssertEqual(reopened.archive.matching(query: "取值范围").map(\.id), [attempt.id])
+        let revision = try XCTUnwrap(QuestionAssessmentReference(source: source, title: "积分", question: "新版题干"))
+        XCTAssertTrue(reopened.archive.attempts(for: revision).isEmpty)
+        try reopened.delete(attempt.id)
+        XCTAssertTrue(reopened.archive.attempts(for: reference).isEmpty)
+    }
+
     func testAttemptsAreIndependentOfPracticeAndSurviveReopen() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

@@ -47,17 +47,31 @@ struct LongTextEditor: UIViewRepresentable {
 
 struct ClassroomNotesEditor: View {
     @Binding var text: String
-    let onDone: () -> Void
+    @ObservedObject var workspace: ClassroomWorkspace
+    let onDone: () -> Bool
+    var cancelTitle = "取消"
     @Environment(\.dismiss) private var dismiss
+    @State private var showSaveIssue = false
 
     var body: some View {
         NavigationStack {
             LongTextEditor(text: $text)
+                .safeAreaInset(edge: .top) {
+                    if showSaveIssue, let issue = workspace.issue {
+                        Text(issue).font(.footnote).foregroundStyle(.red)
+                            .frame(maxWidth: .infinity).padding(10)
+                    }
+                }
                 .navigationTitle("课堂速记")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-                    ToolbarItem(placement: .confirmationAction) { Button("完成") { onDone(); dismiss() } }
+                    ToolbarItem(placement: .cancellationAction) { Button(cancelTitle) { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("完成") {
+                            if onDone() { dismiss() }
+                            else { showSaveIssue = true }
+                        }
+                    }
                 }
                 .dismissKeyboardToolbar()
         }

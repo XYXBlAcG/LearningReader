@@ -113,6 +113,7 @@ struct SavedStudyView:View {
     let onSource:(StudySource)->Void
     @EnvironmentObject private var library:StudyWorkspace
     @EnvironmentObject private var ai:AIWorkspace
+    @EnvironmentObject private var toast:ToastCenter
     @Environment(\.dismiss) private var dismiss
     @StateObject private var interaction=AIInteraction()
     @State private var versionID:UUID?
@@ -123,7 +124,16 @@ struct SavedStudyView:View {
     @State private var exporting=false
     @State private var document:StudyDataDocument?
     @State private var contentType:UTType = .plainText
-    private var record:StudyRecord {library.record(initial.id) ?? initial}
+    init(initial: StudyRecord, onSource: @escaping (StudySource) -> Void, initialVersionID: UUID? = nil) {
+        self.initial = initial
+        self.onSource = onSource
+        _versionID = State(initialValue: initialVersionID)
+    }
+    private var record:StudyRecord {
+        guard let stored = library.record(initial.id),
+              versionID == nil || stored.versions.contains(where: { $0.id == versionID }) else { return initial }
+        return stored
+    }
     private var version:StudyVersion? {record.versions.first(where:{$0.id==versionID}) ?? record.versions.last(where:{!$0.answer.isEmpty})}
     var body:some View {
         VStack(spacing:0) {
@@ -154,7 +164,11 @@ struct SavedStudyView:View {
             }
             Button(library.hiddenAnnotations.contains(record.id.uuidString) ? "恢复原文高亮":"取消原文高亮"){library.toggleAnnotation(record.id)}
             Button("修改讲解内容",systemImage:"pencil"){editedAnswer=version?.answer ?? "";editingAnswer=true}
-            Button("复制讲解",systemImage:QuestionActionIcon.copy.symbol){UIPasteboard.general.string=version?.transcript}
+            Button("复制讲解",systemImage:QuestionActionIcon.copy.symbol){
+                guard let version else { return }
+                UIPasteboard.general.string = version.transcript
+                toast.show("已复制讲解", icon: QuestionActionIcon.copy.symbol)
+            }.disabled(version == nil)
             Button("导出 Markdown",systemImage:"square.and.arrow.up"){
                 var markdown="# "+record.title+"\n\n## 题目\n\n"+record.question+"\n\n## 讲解\n\n"+(version?.transcript ?? "")
                 if let image=record.initial.image {markdown="![题图](data:"+image.mimeType+";base64,"+image.data.base64EncodedString()+")\n\n"+markdown}

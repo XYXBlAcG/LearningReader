@@ -2,6 +2,20 @@
   'use strict';
   const mathPattern = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\begin\{[\s\S]+?\\end\{[^}]+\}|\$[^$\n]+?\$|\\\([\s\S]+?\\\)/g;
   const parser = new marked.Marked({gfm:true,breaks:false}, ReaderCJK.default());
+  const streamTokens = new RegExp('(`{3,}[\\s\\S]*?(?:`{3,}|$)|`+[^`\\n]*`+)|(' + mathPattern.source + ')|(\\$\\$|\\$|\\\\\\(|\\\\\\[|\\\\begin\\{[^}]+\\})','g');
+
+  function streamPrefix(source) {
+    for (const token of source.matchAll(streamTokens)) {
+      if (!token[3]) continue;
+      const start = token.index;
+      let slash = start - 1;
+      while (slash >= 0 && source[slash] === '\\') slash--;
+      if ((start - 1 - slash) % 2) continue;
+      if (token[3] === '$' && source.indexOf('\n', start) >= 0) continue;
+      return source.slice(0,start);
+    }
+    return source;
+  }
 
   function render(source, transform = value => value, checkpoints = true) {
     const blocks=checkpoints&&root.ReaderCheckpoints?root.ReaderCheckpoints.extract(source):[];
@@ -42,5 +56,5 @@
     return DOMPurify.sanitize(template.innerHTML, {FORBID_TAGS:['iframe','form','style'], FORBID_ATTR:['style']});
   }
 
-  root.ReaderMarkdown = {render};
+  root.ReaderMarkdown = {render,streamPrefix};
 })(window);

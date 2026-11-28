@@ -30,12 +30,22 @@ struct CourseSyncPopup:View {
                     }
                 }
                 if let detail=progress.detail{Text(detail).font(.callout).foregroundStyle(progress.phase == .failed ? .red:.secondary)}
-                if progress.phase == .failed{Button("重试",action:onRetry).buttonStyle(.borderedProminent)}
-                Button(progress.running ? "后台继续，返回阅读":"完成",action:{dismiss()}).buttonStyle(.bordered).frame(maxWidth:.infinity)
+                if progress.phase == .failed {
+                    Button("重试") {
+                        model.syncPresentation=nil
+                        dismiss()
+                        DispatchQueue.main.async(execute:onRetry)
+                    }.buttonStyle(.borderedProminent)
+                }
+                Button(progress.running ? "后台继续，返回阅读":"完成") {
+                    if model.syncPresentation?.id==progress.id { model.syncPresentation=nil }
+                    dismiss()
+                }.buttonStyle(.bordered).frame(maxWidth:.infinity)
             }.padding(24)
             .navigationTitle(progress.phase == .completed ? "课程已就绪":progress.phase == .failed ? "同步未完成":"正在更新课程")
             .navigationBarTitleDisplayMode(.inline)
         }.presentationDetents([.height(370)]).interactiveDismissDisabled(progress.running)
         .onReceive(model.$syncPresentation){if let update=$0,update.id==progress.id{progress=update}}
+        .onDisappear{if model.syncPresentation?.id==progress.id{model.syncPresentation=nil}}
     }
 }

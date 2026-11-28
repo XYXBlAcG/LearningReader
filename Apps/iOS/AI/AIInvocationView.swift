@@ -3,14 +3,14 @@ import AICore
 
 struct AIInvocationView: View {
     @ObservedObject var invocation:AIInvocation
-    let onMaterial:(AIMaterial)->Void
     @EnvironmentObject private var workspace:AIWorkspace
+    @EnvironmentObject private var toast:ToastCenter
     @Environment(\.dismiss) private var dismiss
     @State private var settings=false
     var body:some View {
         Group {
             if let conversation=invocation.conversation {
-                AIConversationView(session:conversation,onMaterial:onMaterial)
+                AIConversationView(session: conversation)
             } else {
                 NavigationStack {
                     VStack(alignment:.leading,spacing:20) {
@@ -27,7 +27,10 @@ struct AIInvocationView: View {
                                         .controlSize(.small)
                                 }
                             }
-                            Button("复制诊断") { UIPasteboard.general.string=invocation.action.title+"\n"+issue }
+                            Button("复制诊断") {
+                                UIPasteboard.general.string = invocation.action.title + "\n" + issue
+                                toast.show("已复制诊断", icon: QuestionActionIcon.copy.symbol)
+                            }
                             Button("AI 设置") { settings=true }
                         } else if let material=invocation.material {
                             Text(material.title).font(.headline).lineLimit(2)

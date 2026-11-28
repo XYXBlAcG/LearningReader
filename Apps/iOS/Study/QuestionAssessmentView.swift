@@ -20,6 +20,7 @@ struct QuestionAssessmentView: View {
     @State private var editing: QuestionAssessment?
     @State private var issue: String?
     @State private var verification: QuestionVerification?
+    @State private var reflection = ""
     private let incomingVerification: QuestionVerification?
 
     init(reference: QuestionAssessmentReference, workspace: QuestionAssessmentWorkspace, verification: QuestionVerification? = nil) {
@@ -31,7 +32,7 @@ struct QuestionAssessmentView: View {
     @State private var showOtherRecords = false
 
     private var courseRecords: [QuestionAssessment] { workspace.archive.matching(courseKey: reference.courseKey) }
-    private var history: [QuestionAssessment] { courseRecords.filter { $0.reference.questionKey == reference.questionKey } }
+    private var history: [QuestionAssessment] { workspace.archive.attempts(for: reference) }
 
     var body: some View {
         NavigationStack {
@@ -72,6 +73,20 @@ struct QuestionAssessmentView: View {
                         }
                     }
                 }
+                Section("我的作答复盘") {
+                    TextEditor(text: $reflection).frame(minHeight: 150)
+                        .accessibilityLabel("我的作答复盘")
+                    Menu("插入复盘提示", systemImage: "text.badge.plus") {
+                        ForEach(["试过的方法", "卡在哪里", "想通的关键", "下次怎么做"], id: \.self) { prompt in
+                            Button(prompt) {
+                                reflection += (reflection.isEmpty ? "" : "\n\n") + prompt + "："
+                            }
+                        }
+                    }
+                    if reflection.utf8.count > QuestionAssessment.reflectionByteLimit {
+                        Text("复盘内容过长，请精简后保存。").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 if let verification {
                     Section("答案核验") {
                         LabeledContent(verification.title, value: verification.method == .symbolic ? "符号计算" : "AI 参考")
@@ -85,7 +100,12 @@ struct QuestionAssessmentView: View {
                             Button {
                                 load(item)
                             } label: {
-                                LabeledContent(item.date.formatted(date: .abbreviated, time: .shortened), value: item.mastery.title)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    LabeledContent(item.date.formatted(date: .abbreviated, time: .shortened), value: item.mastery.title)
+                                    if let reflection = item.reflection {
+                                        Text(reflection).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                    }
+                                }
                             }
                             .swipeActions {
                                 Button("删除", role: .destructive) {
@@ -126,9 +146,11 @@ struct QuestionAssessmentView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存", action: save).disabled(mastery == nil || workspace.loadIssue != nil)
+                    Button("保存", action: save)
+                        .disabled(mastery == nil || workspace.loadIssue != nil || reflection.utf8.count > QuestionAssessment.reflectionByteLimit)
                 }
             }
+            .dismissKeyboardToolbar()
         }
     }
 
@@ -147,6 +169,7 @@ struct QuestionAssessmentView: View {
         obstacle = item?.obstacle
         duration = item?.duration
         evidence = item?.evidence ?? ReviewEvidence()
+        reflection = item?.reflection ?? ""
         verification = incomingVerification ?? (item?.reference.questionKey == reference.questionKey ? item?.verification : nil)
     }
 
@@ -160,6 +183,8 @@ struct QuestionAssessmentView: View {
         item.duration = duration
         item.evidence = evidence
         item.verification = verification
+        let written = reflection.trimmingCharacters(in: .whitespacesAndNewlines)
+        item.reflection = written.isEmpty ? nil : written
         item.updatedAt = max(Date(), item.updatedAt)
         do { try workspace.save(item); dismiss() }
         catch { issue = error.localizedDescription }

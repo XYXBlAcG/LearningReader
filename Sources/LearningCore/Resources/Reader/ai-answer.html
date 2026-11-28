@@ -12,6 +12,12 @@
 html,body{height:auto;min-height:100%;overflow:auto;display:block;background:var(--bg);color:var(--ink)}
 #article{padding:16px 20px 32px;overflow:visible;height:auto;width:100%;max-width:none;min-width:0}
 .prose{max-width:none;overflow-wrap:anywhere}.prose mjx-container[display="true"]{overflow-x:auto;max-width:100%;padding:4px 0}
+.chat-turn{margin:0 0 22px;min-width:0}
+.chat-role-label{font-size:.8em;font-weight:600;color:var(--muted);margin-bottom:5px}
+.chat-turn[data-role="user"]{margin-left:auto;width:fit-content;max-width:92%;padding:10px 14px;border-radius:16px;background:var(--accent-soft)}
+.chat-turn[data-role="user"] .chat-turn-content{min-width:0}
+.chat-turn[data-role="assistant"] .chat-role-label{color:var(--accent)}
+.chat-markdown-block{display:contents}
 </style>
 <script src="math-config.js"></script>
 <script src="vendor/marked.min.js"></script>

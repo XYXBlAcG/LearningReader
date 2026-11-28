@@ -3,104 +3,258 @@ import LearningCore
 import PracticeCore
 import AICore
 
-struct WeeklyPracticeSettingsView: View {
+struct ScheduledStudySettingsView: View {
     @ObservedObject var model: ReaderModel
     @ObservedObject var journal: LearningJournal
     @ObservedObject var workspace: WeeklyPracticeWorkspace
+    let onOpen: (WeeklyPracticeRun) -> Void
     @EnvironmentObject private var ai: AIWorkspace
-    @State private var enabled = false
-    @State private var courseID = ""
-    @State private var count = 5
-    @State private var zoneID = TimeZone.current.identifier
+    @EnvironmentObject private var toast: ToastCenter
+    @AppStorage(WeeklyPracticeWorkspace.homeVisibilityKey) private var showOnHome = true
+    @State private var draft: StudySchedule?
+    @State private var filter: StudySchedule.Kind?
 
     var body: some View {
         Form {
-            Section("周日自习卷") {
-                Toggle("周日打开时自动出卷", isOn: $enabled)
-                Picker("课程", selection: $courseID) {
-                    Text("请选择").tag("")
-                    ForEach(model.library.sources) { Text($0.title).tag($0.id) }
-                }
-                Stepper("题量：\(count) 道", value: $count, in: 3...10)
-                Picker("出卷时区", selection: $zoneID) {
-                    ForEach(Array(Set(TimeZone.knownTimeZoneIdentifiers + [zoneID])).sorted(), id: \.self) { Text($0).tag($0) }
-                }.pickerStyle(.navigationLink)
-                if let issue = workspace.issue { Text(issue).foregroundStyle(.red) }
-            }
             Section {
-                Button("保存设置") { apply() }
-                    .disabled(courseID.isEmpty)
-                Button("准备本期试卷") {
-                    apply(manual: true)
+                Toggle("在首页显示定时任务", isOn: $showOnHome)
+                Button("新建定时任务", systemImage: "plus") {
+                    draft = StudySchedule(courseID: model.selected?.id ?? model.library.sources.first?.id ?? "",
+                                          kind: .mathPaper, timeZoneID: TimeZone.current.identifier)
                 }
-                .disabled(courseID.isEmpty || workspace.current?.state == .preparing)
+                if let issue = workspace.issue { Text(issue).font(.footnote).foregroundStyle(.secondary) }
+            }
+            Section("排程") {
+                if workspace.schedules.isEmpty {
+                    Text("暂无定时任务").foregroundStyle(.secondary)
+                }
+                ForEach(workspace.schedules) { schedule in
+                    HStack {
+                        Button { draft = schedule } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(schedule.kind.title).foregroundStyle(.primary)
+                                Text(model.library.sources.first { $0.id == schedule.courseID }?.title ?? "课程已移除")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                if let next = schedule.nextDate(after: .now) {
+                                    Text((schedule.dayKey(next) ?? "") + " " + String(format: "%02d:%02d", schedule.hour, schedule.minute) + " · " + schedule.timeZoneID)
+                                        .font(.caption).foregroundStyle(.secondary)
+                                } else {
+                                    Text("已暂停").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Menu {
+                            Button("立即运行", systemImage: "play") { run(schedule) }
+                                .disabled(workspace.runs.contains { $0.state == .preparing })
+                            Button("跳过本期", systemImage: "forward.end") {
+                                if workspace.skip(schedule) { toast.show("已跳过本期") }
+                            }.disabled(!schedule.enabled || workspace.runs.contains { $0.taskID == schedule.id && $0.state == .preparing })
+                            if !schedule.kind.isEnglish, let run = workspace.runs.first(where: { $0.taskID == schedule.id }), run.isLegacy {
+                                Button("按本期另生成变式", systemImage: "doc.badge.plus") {
+                                    _ = workspace.check(model: model, ai: ai, journal: journal, automatic: false,
+                                                        schedule: schedule, replacement: run)
+                                }.disabled(workspace.runs.contains { $0.state == .preparing })
+                            }
+                            Button(schedule.enabled ? "暂停排程" : "启用排程",
+                                   systemImage: schedule.enabled ? "pause" : "play") {
+                                var updated = schedule
+                                updated.enabled.toggle()
+                                if updated.enabled { updated.activationDay = updated.dayKey(.now) }
+                                if workspace.configure(updated) { toast.show(updated.enabled ? "排程已启用" : "排程已暂停") }
+                            }
+                        } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("任务操作") }
+                        .buttonStyle(.borderless)
+                    }
+                }
+            }
+            if !workspace.runs.isEmpty {
+                Section("生成历史") {
+                    Picker("类型", selection: $filter) {
+                        Text("全部").tag(StudySchedule.Kind?.none)
+                        ForEach(StudySchedule.Kind.allCases) { Text($0.title).tag(Optional($0)) }
+                    }
+                    ForEach(workspace.runs.filter { filter == nil || $0.kind == filter }) { run in
+                        ScheduledStudyRow(run: run, workspace: workspace, onOpen: onOpen) { resume(run) }
+                    }
+                }
             }
         }
-        .navigationTitle("学习任务")
-        .onAppear {
-            if let task = workspace.task {
-                enabled = task.enabled
-                courseID = task.courseID
-                count = task.count
-                zoneID = task.timeZoneID
-            } else {
-                courseID = model.selected?.id ?? ""
+        .navigationTitle("定时任务")
+        .sheet(item: $draft) { schedule in
+            ScheduledStudyEditor(value: schedule, courses: model.library.sources) { updated in
+                var updated = updated
+                let previous = workspace.schedules.first { $0.id == updated.id }
+                if previous == nil || (previous?.enabled == false && updated.enabled) {
+                    updated.activationDay = updated.dayKey(.now)
+                }
+                guard workspace.configure(updated) else { return false }
+                toast.show("定时任务已保存")
+                workspace.check(model: model, ai: ai, journal: journal, automatic: true)
+                return true
             }
         }
     }
 
-    private func apply(manual: Bool = false) {
-        let current = workspace.task.flatMap { $0.courseID == courseID ? $0 : nil }
-        var task = current ?? WeeklyPracticeTask(courseID: courseID, timeZoneID: zoneID)
-        task.enabled = enabled
-        task.count = count
-        task.timeZoneID = zoneID
-        workspace.configure(task)
-        if workspace.issue == nil {
-            workspace.check(model: model, ai: ai, journal: journal, automatic: !manual)
+    private func run(_ schedule: StudySchedule) {
+        if let pending = workspace.runs.first(where: { $0.taskID == schedule.id }),
+           [.waitingForNetwork, .retry].contains(pending.state) {
+            resume(pending)
+        } else if workspace.check(model: model, ai: ai, journal: journal, automatic: false, schedule: schedule) {
+            toast.show("开始生成" + schedule.kind.title)
+        } else if workspace.issue == nil {
+            toast.show("本期已有记录")
+        }
+    }
+
+    private func resume(_ run: WeeklyPracticeRun) {
+        if workspace.check(model: model, ai: ai, journal: journal, automatic: false, retry: run) {
+            toast.show("继续生成" + run.kind.title)
         }
     }
 }
 
-struct WeeklyPracticeCard: View {
+private struct ScheduledStudyEditor: View {
+    @State var value: StudySchedule
+    let courses: [CourseSource]
+    let onSave: (StudySchedule) -> Bool
+    @Environment(\.dismiss) private var dismiss
+
+    private let days = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+    private var time: Binding<Date> {
+        Binding(get: {
+            Calendar.current.date(bySettingHour: value.hour, minute: value.minute, second: 0, of: .now) ?? .now
+        }, set: {
+            value.hour = Calendar.current.component(.hour, from: $0)
+            value.minute = Calendar.current.component(.minute, from: $0)
+        })
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("生成内容") {
+                    Picker("类型", selection: $value.kind) {
+                        ForEach(StudySchedule.Kind.allCases) { Text($0.title).tag($0) }
+                    }
+                    Picker("课程", selection: $value.courseID) {
+                        if !courses.contains(where: { $0.id == value.courseID }) { Text("选择课程").tag(value.courseID) }
+                        ForEach(courses) { Text($0.title).tag($0.id) }
+                    }
+                    TextField("范围或话题，留空按近期学习", text: $value.scope)
+                    Picker("难度", selection: $value.difficulty) {
+                        ForEach(["基础", "适中", "较难"], id: \.self) { Text($0) }
+                    }
+                    if value.kind.isEnglish {
+                        ForEach(EnglishPaper.Item.Kind.allCases, id: \.self) { kind in
+                            Stepper("\(kind.title) · \(value.englishCounts[kind.rawValue] ?? 0) 题",
+                                    value: Binding(get: { value.englishCounts[kind.rawValue] ?? 0 }, set: { count in
+                                        value.englishCounts[kind.rawValue] = count > 0 ? count : nil
+                                    }), in: 0...12)
+                        }
+                    } else {
+                        Stepper("题量 · \(value.count) 题", value: $value.count, in: value.kind.mathCountRange)
+                    }
+                }
+                Section("重复") {
+                    Button(value.weekdays.count == 7 ? "每天 · 已选" : "每天") { value.weekdays = Set(1...7) }
+                    ForEach([2, 3, 4, 5, 6, 7, 1], id: \.self) { day in
+                        Toggle(days[day - 1], isOn: Binding(get: { value.weekdays.contains(day) }, set: { enabled in
+                            if enabled { value.weekdays.insert(day) } else { value.weekdays.remove(day) }
+                        }))
+                    }
+                    DatePicker("时间", selection: time, displayedComponents: .hourAndMinute)
+                    Picker("时区", selection: $value.timeZoneID) {
+                        ForEach(Set(TimeZone.knownTimeZoneIdentifiers + [value.timeZoneID]).sorted(), id: \.self) { Text($0) }
+                    }
+                    Toggle("到点提醒", isOn: $value.reminder)
+                    Toggle("启用排程", isOn: $value.enabled)
+                }
+            }
+            .navigationTitle("定时任务")
+            .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: value.kind) { _, kind in
+                if !kind.isEnglish { value.count = max(value.count, kind.mathCountRange.lowerBound) }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") { if onSave(value) { dismiss() } }
+                        .disabled(!value.isValid || !courses.contains { $0.id == value.courseID })
+                }
+            }
+        }
+    }
+}
+
+struct WeeklyPracticeRows: View {
     @ObservedObject var workspace: WeeklyPracticeWorkspace
+    let onOpen: (WeeklyPracticeRun) -> Void
+    let onRetry: (WeeklyPracticeRun) -> Void
+
+    var body: some View {
+        if workspace.homeRuns.isEmpty, let next = workspace.nextScheduled {
+            LabeledContent("下次定时任务", value: next.formatted(date: .abbreviated, time: .shortened))
+                .font(.subheadline).foregroundStyle(.secondary)
+        }
+        ForEach(workspace.homeRuns) { run in
+            ScheduledStudyRow(run: run, workspace: workspace, onOpen: onOpen) { onRetry(run) }
+        }
+    }
+}
+
+private struct ScheduledStudyRow: View {
+    let run: WeeklyPracticeRun
+    let workspace: WeeklyPracticeWorkspace
     let onOpen: (WeeklyPracticeRun) -> Void
     let onRetry: () -> Void
 
     var body: some View {
-        if let run = workspace.current {
-            VStack(alignment: .leading, spacing: 10) {
-                Label("周日自习卷", systemImage: "doc.text")
-                    .font(.headline)
-                switch run.state {
-                case .preparing:
-                    HStack {
-                        ProgressView().controlSize(.small)
-                        Text("正在准备").foregroundStyle(.secondary)
-                        Spacer()
-                        Button("暂停") { workspace.cancel() }
-                    }
-                case .ready:
-                    Button { onOpen(run) } label: {
-                        LabeledContent {
-                            Text("\(run.questions.count) 道题 · 打开")
-                        } label: {
-                            Text(run.period)
-                            if run.mode == .course { Text("课程原题选编") }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                case .waitingForNetwork, .retry:
-                    if let issue = run.issue { Text(issue).font(.footnote).foregroundStyle(.secondary) }
-                    HStack {
-                        Button("继续准备", action: onRetry)
-                        if !run.questions.isEmpty { Button("查看草稿") { onOpen(run) }.tint(.secondary) }
-                    }
+        let count = run.visibleQuestions.count
+        switch run.state {
+        case .ready:
+            CatalogRow(title: run.kind.title, subtitle: run.day + (count > 0 ? " · \(count) 题" : ""),
+                       symbol: "doc.text", tint: AppTheme.classroom, action: { onOpen(run) })
+        case .preparing:
+            HStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text("正在生成" + run.kind.title).font(.subheadline)
+                if let total = run.plan?.slots.count { Text("\(count) / \(total)").font(.caption).foregroundStyle(.secondary) }
+                Spacer()
+                Button("暂停") { workspace.cancel() }.buttonStyle(.borderless)
+            }
+        case .waitingForNetwork, .retry:
+            VStack(alignment: .leading, spacing: 3) {
+                CatalogRow(title: "继续生成" + run.kind.title, subtitle: run.issue ?? run.day,
+                           symbol: "doc.text", tint: AppTheme.classroom, subtitleLineLimit: 2, action: onRetry)
+                if count > 0 {
+                    Button("查看已生成的 \(count) 题") { onOpen(run) }.font(.subheadline).buttonStyle(.borderless)
                 }
             }
-            .padding(16)
-            .catalogCard()
+        case .skipped:
+            LabeledContent(run.kind.title, value: run.day + " · 已跳过")
         }
+    }
+}
+
+struct WeeklyPracticeClock: View {
+    @ObservedObject var workspace: WeeklyPracticeWorkspace
+    let active: Bool
+    let onDue: () -> Void
+
+    var body: some View {
+        let date = active ? workspace.nextScheduled : nil
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .task(id: date) {
+                guard let date else { return }
+                do { try await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow))) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                onDue()
+            }
     }
 }
 
@@ -110,18 +264,16 @@ struct WeeklyPracticePaperView: View {
     let onOpenSource: (StudySource) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var selection: UUID?
-    @State private var assessment: QuestionAssessmentReference?
-    @State private var integral: IntegralQuestionContext?
     @State private var reveal = false
     @State private var includeAnswers = false
     @State private var export = false
     @State private var preview: ExportedExercise?
     @State private var issue: String?
     @State private var renderer = ExercisePDFRenderer()
-    private let title = "周日自习卷"
+    private var title: String { run.kind.title }
 
     private var selected: WeeklyPracticeQuestion? {
-        run.questions.first { $0.id == selection } ?? run.questions.first
+        run.visibleQuestions.first { $0.id == selection } ?? run.visibleQuestions.first
     }
 
     var body: some View {
@@ -129,31 +281,14 @@ struct WeeklyPracticePaperView: View {
             if let item = selected {
                 VStack(alignment: .leading, spacing: 12) {
                     Picker("题目", selection: $selection) {
-                        ForEach(Array(run.questions.enumerated()), id: \.element.id) { index, question in
+                        ForEach(Array(run.visibleQuestions.enumerated()), id: \.element.id) { index, question in
                             Text("第 \(index + 1) 题").tag(Optional(question.id))
                         }
                     }
                     .pickerStyle(.menu)
-                    Text(item.reason).font(.footnote).foregroundStyle(.secondary)
-                    if item.generated {
-                        Label("AI 变式 · 答案待核对", systemImage: "sparkles").font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let source = item.source?.source {
-                        Button { onOpenSource(source) } label: {
-                            Label(source.path, systemImage: "arrow.up.right")
-                                .lineLimit(1)
-                        }
-                        .font(.caption)
-                    }
-                    if !item.evidenceIDs.isEmpty {
-                        let matched = assessments.archive.records.filter { item.evidenceIDs.contains($0.id) }
-                        DisclosureGroup("自评依据 · \(item.evidenceIDs.count) 次") {
-                            ForEach(matched) { record in
-                                LabeledContent(record.date.formatted(date: .abbreviated, time: .omitted), value: record.mastery.title)
-                            }
-                            if matched.isEmpty { Text("关联的自评已删除或尚未同步。").font(.caption).foregroundStyle(.secondary) }
-                        }
-                        .font(.footnote)
+                    if reveal {
+                        DisclosureGroup("命题与来源") { details(for: item) }
+                            .font(.footnote)
                     }
                     MarkdownContentView(markdown: reveal ? (item.answer.isEmpty ? "原课程未提供参考答案。" : item.answer) : item.question)
                         .id(item.id)
@@ -163,13 +298,9 @@ struct WeeklyPracticePaperView: View {
                         Spacer()
                         let context = IntegralQuestionContext(title: item.title, stem: item.question,
                                                               referenceAnswer: item.answer, assessment: reference(for: item))
-                        if context.canVerify {
-                            Button { integral = context } label: {
-                                Image(systemName: QuestionActionIcon.verify.symbol)
-                            }.buttonStyle(.bordered).accessibilityLabel("核验不定积分")
-                        }
+                        QuestionOperationMenu(question: item.question, verification: context)
                         if let ref = reference(for: item) {
-                            Button("作答自评", systemImage: "checkmark.circle") { assessment = ref }
+                            QuestionAssessmentButton(reference: ref, workspace: assessments)
                                 .buttonStyle(.bordered)
                         }
                     }
@@ -179,6 +310,7 @@ struct WeeklyPracticePaperView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
+                    ToolbarItem(placement: .primaryAction) { AssistantQuickLauncher() }
                     ToolbarItem(placement: .primaryAction) {
                         Menu {
                             Button("导出题目 PDF") { includeAnswers = false; export = true }
@@ -191,14 +323,12 @@ struct WeeklyPracticePaperView: View {
                     }
                 }
                 .background { ExerciseRenderHost(renderer: renderer).frame(width: 1, height: 1).accessibilityHidden(true) }
-                .sheet(item: $integral) { IntegralVerificationView(context: $0) }
-                .sheet(item: $assessment) { QuestionAssessmentView(reference: $0, workspace: assessments) }
                 .sheet(item: $preview) { ExercisePDFPreview(url: $0.url) }
                 .alert("导出试卷失败", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
                     Button("好", role: .cancel) {}
                 } message: { Text(issue ?? "") }
                 .onChange(of: selection, initial: true) {
-                    if selection == nil { selection = run.questions.first?.id }
+                    if selection == nil { selection = run.visibleQuestions.first?.id }
                     reveal = false
                 }
                 .task(id: export) { if export { await exportPDF() } }
@@ -206,9 +336,38 @@ struct WeeklyPracticePaperView: View {
         }
     }
 
+    @ViewBuilder private func details(for item: WeeklyPracticeQuestion) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if item.generated {
+                Label("AI 参考答案 · 待核对", systemImage: "sparkles")
+            }
+            if let variant = item.variant {
+                Text(variant.focus.title + " · " + variant.change)
+                if let source = variant.relatedSource?.source {
+                    Button { onOpenSource(source) } label: { Label(source.path, systemImage: "arrow.up.right") }
+                }
+            }
+            Text(item.reason).foregroundStyle(.secondary)
+            if let source = item.source?.source {
+                Button { onOpenSource(source) } label: {
+                    Label(source.path, systemImage: "arrow.up.right").lineLimit(2)
+                }
+            }
+            if !item.evidenceIDs.isEmpty {
+                let matched = assessments.archive.records.filter { item.evidenceIDs.contains($0.id) }
+                ForEach(matched) { record in
+                    LabeledContent(record.date.formatted(date: .abbreviated, time: .omitted), value: record.mastery.title)
+                }
+                if matched.isEmpty {
+                    Text("关联的自评已删除或尚未同步。").foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
     private func reference(for item: WeeklyPracticeQuestion) -> QuestionAssessmentReference? {
         if !item.generated { return item.source }
-        let source = StudySource(courseID: run.courseID, kind: "weeklyPaper", path: title + " " + run.period, anchor: item.id.uuidString,
+        let source = StudySource(courseID: run.courseID, kind: "weeklyPaper", path: (item.variant == nil ? "周日自习卷 " : "每周自习卷 ") + run.period, anchor: item.id.uuidString,
                                  courseKey: item.source?.courseKey ?? run.courseID)
         return .init(source: source, title: item.title, question: item.question, basis: item.source.map(QuestionAssessmentReference.Basis.init))
     }
@@ -216,7 +375,7 @@ struct WeeklyPracticePaperView: View {
     private func exportPDF() async {
         defer { export = false }
         do {
-            let paper = try await renderer.compose(run.questions, title: title + " " + run.period, answers: includeAnswers)
+            let paper = try await renderer.compose(run.visibleQuestions, title: title + " " + run.period, answers: includeAnswers)
             let data = try await renderer.export(paper, header: false, footer: false, style: .init(tex: true))
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -15,8 +15,8 @@ final class ClassroomChatSession: ObservableObject, Identifiable {
     @Published private(set) var thinking = false
     @Published private(set) var issue: String?
     @Published private(set) var usage: AIUsage?
-    private var task: Task<Void, Never>?
-    private var generation = UUID()
+    private var taskID: UUID?
+    private var lastSnapshot = Date.distantPast
 
     init(lesson: ClassroomLesson, context: [AIMessage], profile: AIProfile, key: String, system: String) {
         self.lesson = lesson
@@ -35,65 +35,90 @@ final class ClassroomChatSession: ObservableObject, Identifiable {
     func send(_ text: String) {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, !running else { return }
+        answer = ""
         messages.append(.init(role: .user, text: value))
         generate()
     }
 
     func retry() {
         guard !running else { return }
+        if let taskID, let activity = AssistantBackgroundTasks.shared.activities.first(where: { $0.id == taskID }),
+           AssistantBackgroundTasks.shared.canResume(activity.destination) {
+            AssistantBackgroundTasks.shared.resume(activity.destination)
+            return
+        }
         if messages.last?.role == .assistant { messages.removeLast() }
         guard messages.last?.role == .user else { return }
         generate()
     }
 
     func stop() {
-        generation = UUID()
-        task?.cancel()
-        task = nil
-        if !answer.isEmpty {
-            messages.append(.init(role: .assistant, text: answer))
-            answer = ""
-        }
-        running = false
-        thinking = false
+        if let taskID { AssistantBackgroundTasks.shared.cancel(taskID) }
+    }
+
+    func resumeTask(_ token: UUID, request: AIRequest, result: AssistantModelResult) -> Bool? {
+        guard taskID == token else { return nil }
+        guard !running else { return false }
+        return generate(token: token, request: request, result: result)
     }
 
     private func generate() {
         guard messages.last?.role == .user else { return }
-        let token = UUID()
-        generation = token
         answer = ""
-        issue = nil
-        running = true
-        thinking = false
         let request = AIRequest(profile: profile, key: key, system: system, messages: context + messages, sessionID: id.uuidString)
-        task = Task { [weak self] in
-            do {
-                let value = try await AIClient().generate(request, onThinking: { [weak self] in
+        _ = generate(token: UUID(), request: request, result: .classroomChat(prefix: transcript + "\n\n---\n\n**知序：**\n\n"))
+    }
+
+    private func generate(token: UUID, request: AIRequest, result: AssistantModelResult) -> Bool {
+        let tasks = AssistantBackgroundTasks.shared
+        let started = tasks.start(.init(kind: .classroomChat, id: id, resultID: token), detail: lesson.title,
+            input: .model(.init(request), result), onEnd: { error in
+                self.running = false
+                self.thinking = false
+                self.issue = error?.localizedDescription
+                if error == nil && !Task.isCancelled { self.taskID = nil }
+            }) {
+            let output: String
+            if let saved = try AssistantResumeStore.shared.response(String.self, id: token) {
+                output = saved
+            } else {
+                try AssistantResultStore.shared.save(self.transcript, id: token)
+                let buffer = AssistantTextBuffer()
+                self.usage = try await AIClient().generate(request, onThinking: { [weak self] in
                     guard let self else { return }
-                    await MainActor.run { if self.generation == token { self.thinking = true } }
+                    await MainActor.run { if self.taskID == token { self.thinking = true } }
                 }) { [weak self] text in
-                    guard let self else { return }
-                    await MainActor.run {
-                        guard self.generation == token else { return }
-                        if !text.isEmpty { self.thinking = false }
-                        self.answer = text
-                    }
+                    await buffer.set(text)
+                    await self?.receive(text, token: token)
                 }
-                guard let self, self.generation == token else { return }
-                self.usage = value
-                if !self.answer.isEmpty { self.messages.append(.init(role: .assistant, text: self.answer)) }
-                self.answer = ""
-                self.running = false
-                self.thinking = false
-                self.task = nil
-            } catch {
-                guard let self, self.generation == token else { return }
-                if !Task.isCancelled { self.issue = error.localizedDescription }
-                self.running = false
-                self.thinking = false
-                self.task = nil
+                output = await buffer.text
+                try Task.checkCancellation()
+                try AssistantResumeStore.shared.saveResponse(output, id: token)
             }
+            try Task.checkCancellation()
+            if case .classroomChat(let prefix) = result {
+                try AssistantResultStore.shared.save(prefix + output, id: token)
+            }
+            self.messages.append(.init(role: .assistant, text: output))
+            self.answer = ""
+        }
+        if started {
+            taskID = token
+            running = true
+            thinking = false
+            issue = nil
+            lastSnapshot = .distantPast
+        }
+        return started
+    }
+
+    private func receive(_ text: String, token: UUID) {
+        guard taskID == token else { return }
+        if !text.isEmpty { thinking = false }
+        answer = text
+        if Date().timeIntervalSince(lastSnapshot) >= 0.65 {
+            lastSnapshot = .now
+            try? AssistantResultStore.shared.save(transcript, id: token)
         }
     }
 }
@@ -146,7 +171,7 @@ struct ClassroomChatView: View {
             .navigationTitle("课堂 AI")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("完成") { session.stop(); dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(session.running ? "继续学习" : "完成") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button("重新回答", systemImage: "arrow.clockwise") { session.retry() }.disabled(session.running)
@@ -154,7 +179,6 @@ struct ClassroomChatView: View {
                     } label: { Image(systemName: "ellipsis.circle") }
                 }
             }
-            .onDisappear { session.stop() }
             .dismissKeyboardToolbar()
         }
     }

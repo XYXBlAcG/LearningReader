@@ -61,6 +61,7 @@ struct PDFReaderView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
+                ToolbarItem(placement: .primaryAction) { AssistantQuickLauncher() }
                 ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
                     Button("手写批注", systemImage: "square.and.pencil") { inkMode = true }

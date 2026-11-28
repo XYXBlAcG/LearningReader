@@ -33,17 +33,17 @@ final class AgentPublicationTests:XCTestCase {
         let search = await tools.execute(tool: "search_course", arguments: ["courseID": courseID, "query": "一致连续"])
         XCTAssertTrue(search?.output.contains("一致连续") == true)
         let operationID=UUID()
-        let failure=await tools.execute(tool:"create_course_exercise",arguments:["courseID":courseID,"targetPath":"不存在的分组/题目.md","title":"一致连续五题","question":"求证 $f$ 一致连续。","answer":"完整答案"],operationID:operationID)
+        let failure=await tools.execute(tool:"create_content",arguments:["kind":"exercise","destination":"course","courseID":courseID,"targetPath":"不存在的分组/题目.md","title":"一致连续五题","question":"求证 $f$ 一致连续。","answer":"完整答案"],operationID:operationID)
         XCTAssertEqual(failure?.status,.error)
         XCTAssertEqual(try tools.staging.read(operationID).title,"一致连续五题")
         XCTAssertTrue(failure?.output.contains(operationID.uuidString)==true)
         let target="数学练习/微积分/02-02-极限/03-连续性/一致连续较难五题.md"
-        let arguments=["courseID":courseID,"targetPath":target,"artifactID":operationID.uuidString]
-        let success=await tools.execute(tool:"publish_staged_exercise",arguments:arguments)
+        let arguments=["kind":"exercise","destination":"course","courseID":courseID,"targetPath":target,"artifactID":operationID.uuidString]
+        let success=await tools.execute(tool:"create_content",arguments:arguments)
         XCTAssertEqual(success?.status,.ok,success?.output ?? "")
         XCTAssertEqual(try String(contentsOf:course.appendingPathComponent(target),encoding:.utf8),try tools.staging.read(operationID).body)
         XCTAssertTrue(model.snapshot?.course.documents.contains(where:{$0.kind == .exercise && $0.path==target})==true)
-        let duplicate=await tools.execute(tool:"publish_staged_exercise",arguments:arguments)
+        let duplicate=await tools.execute(tool:"create_content",arguments:arguments)
         XCTAssertEqual(duplicate?.status,.ok)
         XCTAssertTrue(duplicate?.output.contains("\"duplicate\":true")==true)
         let conflict=try tools.staging.stage(id:UUID(),title:"不同",body:"不同正文")

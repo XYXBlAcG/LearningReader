@@ -7,7 +7,7 @@ public struct CourseDocument: Codable, Sendable {
     public let source: String
 }
 
-public struct IndexedCourse: Sendable {
+public struct IndexedCourse: Codable, Sendable {
     public let manifest: CourseManifest
     public let root: URL
     public let documents: [CourseDocument]
@@ -83,7 +83,13 @@ public enum CourseIndexer {
         guard let context = JSContext() else { throw ReaderError.invalidIndex }
         context.evaluateScript(try String(contentsOf:ReaderAssets.reader.appendingPathComponent("checkpoint-core.js"),encoding:.utf8))
         context.evaluateScript(script)
-        let input = try JSONEncoder().encode(documents)
+        let papers = try EnglishPaper.catalog(documents, root: root)
+        let reviews = try EnglishQuizReview.catalog(documents, reserved: Set(papers.values.map(\.id)))
+        let indexedDocuments = documents.map { document in
+            let markdown = reviews[document.path]?.searchMarkdown ?? papers[document.path]?.searchMarkdown
+            return markdown.map { CourseDocument(kind: document.kind, path: document.path, source: $0) } ?? document
+        }
+        let input = try JSONEncoder().encode(indexedDocuments)
         guard context.exception == nil, let output = context.objectForKeyedSubscript("ReaderContentIndex")?.forProperty("buildJSON")?.call(withArguments: [String(decoding: input, as: UTF8.self)])?.toString(), context.exception == nil,
               let data = output.data(using: .utf8), let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw ReaderError.course(context.exception?.toString() ?? "课程索引无效") }
         if configuration.markdown, let files = (object["files"] as? [String: Any])?["notes"] as? [[String: String]], let title = files.first(where: { $0["path"] == manifest.entry })?["label"], !title.isEmpty {
@@ -95,6 +101,8 @@ public enum CourseIndexer {
             indices[name] = try JSONSerialization.data(withJSONObject: value)
         }
         indices["glossary.json"] = try CourseGlossary.build(root: root, available: available, documents: documents)
+        indices["english-papers.json"] = try JSONEncoder().encode(papers)
+        indices[EnglishQuizReview.indexName] = try JSONEncoder().encode(reviews)
         let unresolved = ((object["graph"] as? [String: Any])?["unresolved"] as? [[String: Any]] ?? []).map { "\($0["source"] ?? "") → \($0["target"] ?? "")" }
         let redirects = try manifest.redirects.map { try Data(contentsOf: CoursePath.file($0, in: root)) } ?? Data("{\"note\":{},\"exercise\":{}}".utf8)
         _ = try JSONDecoder().decode([String: [String: String]].self, from: redirects)

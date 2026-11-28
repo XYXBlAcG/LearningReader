@@ -109,6 +109,12 @@ extension AgentReliabilityTests {
         let second=await tools.execute(tool:"create_exercise",arguments:arguments,operationID:operationID)
         XCTAssertEqual(first?.status,.ok);XCTAssertEqual(second?.status,.ok)
         XCTAssertEqual(try tools.drafts().count,1)
+        let flashcard = await tools.execute(tool: "create_content", arguments: [
+            "kind": "flashcard", "destination": "personal", "title": "概念",
+            "question": "什么是一致连续？", "answer": "在整个定义域上使用同一个控制量。",
+        ])
+        XCTAssertEqual(flashcard?.status, .ok)
+        XCTAssertEqual(Set(try tools.drafts().map(\.kind)), ["knowledge", "question"])
     }
 
     func testNumericToolPaginationArgumentsAreAccepted(){

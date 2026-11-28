@@ -181,6 +181,53 @@ def parse_formula(raw, variable):
     return formula
 
 
+def radical_relation(expr, variable, relation):
+    radicals = expr.atoms(s.Pow)
+    roots = {root for root in radicals if root.exp == s.S.Half and root.base.is_polynomial(variable)}
+    if len(roots) != 1:
+        return None
+    root = next(iter(roots))
+    z = s.Dummy("root")
+    numerator, denominator = s.together(expr.xreplace({root: z})).as_numer_denom()
+    if not all(part.is_polynomial(z, variable) for part in (numerator, denominator)):
+        return None
+
+    def signs(part):
+        part = s.rem(part, z**2 - root.base, z)
+        a, b = part.subs(z, 0), part.coeff(z)
+        p = s.expand(a*a - b*b*root.base)
+        def positive(a, b):
+            return (s.And(a > 0, s.Or(b >= 0, p > 0))
+                    | s.And(s.Eq(a, 0), b > 0, root.base > 0)
+                    | s.And(a < 0, b > 0, p < 0))
+        return positive(a, b), positive(-a, -b)
+
+    np, nn = signs(numerator)
+    dp, dn = signs(denominator)
+    valid = s.And(root.base >= 0, s.Or(dp, dn))
+    positive = s.Or(s.And(np, dp), s.And(nn, dn))
+    negative = s.Or(s.And(nn, dp), s.And(np, dn))
+    allowed = {">": positive, ">=": ~negative, "<": negative, "<=": ~positive,
+               "!=": np | nn, "==": ~(np | nn)}[relation]
+    return s.And(valid, allowed).as_set()
+
+
+def condition_domain(condition, variable):
+    expr = condition.lhs - condition.rhs
+    relation = condition.rel_op
+    if isinstance(expr, s.Abs) and relation == ">":
+        expr, relation = expr.args[0], "!="
+    reduced = radical_relation(expr, variable, relation)
+    if reduced is not None:
+        return reduced
+    if relation in {"!=", "=="}:
+        zeros = s.solveset(expr, variable, domain=s.S.Reals)
+        if zeros.has(s.ConditionSet):
+            raise Uncertain("无法证明分母或函数在何处为零。")
+        return s.S.Reals - zeros if relation == "!=" else zeros
+    return s.solve_univariate_inequality(condition, variable, relational=False)
+
+
 def real_domain(formula, variable):
     domain = s.S.Reals
     for condition in set(formula.restrictions):
@@ -190,13 +237,7 @@ def real_domain(formula, variable):
             return s.S.EmptySet
         if condition.free_symbols - {variable}:
             raise Uncertain("定义域依赖未知参数，请先代入参数。")
-        if isinstance(condition, s.Unequality):
-            removed = s.solveset(condition.lhs - condition.rhs, variable, domain=s.S.Reals)
-            if removed.has(s.ConditionSet):
-                raise Uncertain("无法证明分母或函数在何处为零。")
-            domain -= removed
-        else:
-            domain &= s.solve_univariate_inequality(condition, variable, relational=False)
+        domain &= condition_domain(condition, variable)
     return domain
 
 
@@ -260,7 +301,7 @@ def corner_failure(candidate, expected, variable, domain, reference=None):
     for expr in set(candidate.corners + (reference.corners if reference else ())):
         if expr == 0 or variable not in expr.free_symbols:
             continue
-        roots = s.solveset(expr, variable, domain=domain)
+        roots = condition_domain(s.Eq(expr, 0, evaluate=False), variable).intersect(domain)
         if roots is s.S.EmptySet:
             continue
         if not isinstance(roots, s.FiniteSet) or len(roots) > 16:
@@ -282,6 +323,14 @@ def corner_failure(candidate, expected, variable, domain, reference=None):
     return None
 
 
+def real_derivative(value, variable):
+    differentiable = value.replace(
+        lambda node: node.func == s.log and node.args[0].func == s.Abs,
+        lambda node: s.log(node.args[0].args[0]),
+    )
+    return s.diff(differentiable, variable)
+
+
 def verify(payload):
     var = payload.get("variable", "")
     if not isinstance(var, str) or not re.fullmatch(r"[a-df-zA-BD-Z]", var):
@@ -299,8 +348,8 @@ def verify(payload):
     except Uncertain as error:
         raise Uncertain("你的答案：" + str(error)) from error
     reference = target if mode == "reference" else None
-    expected = s.diff(target.value, x) if reference else target.value
-    derivative = s.diff(candidate.value, x)
+    expected = real_derivative(target.value, x) if reference else target.value
+    derivative = real_derivative(candidate.value, x)
     basis = real_domain(target, x)
     chosen = requested_interval(payload.get("interval", ""), x)
     if chosen is not None and chosen.is_subset(basis) is not True:
@@ -356,9 +405,28 @@ def verify(payload):
 def verify_json(request):
     payload = json.loads(request)
     try:
-        result = verify(payload)
+        result = integrate(payload) if payload.get("operation") == "integrate" else verify(payload)
     except Uncertain as error:
         result = {"status": "indeterminate", "mode": payload.get("mode", "integrand"), "message": str(error)}
     except (ValueError, TypeError, NotImplementedError, RecursionError, ZeroDivisionError):
         result = {"status": "indeterminate", "mode": payload.get("mode", "integrand"), "message": "符号引擎无法确认这个公式或区间。"}
     return json.dumps(result, ensure_ascii=False)
+
+
+def integrate(payload):
+    var = payload.get("variable", "")
+    if not re.fullmatch(r"[a-df-zA-BD-Z]", var):
+        raise Uncertain("请选择单个积分变量，例如 x 或 t。")
+    x = s.Symbol(var, real=True)
+    target = parse_formula(payload.get("target"), x).value
+    solution = s.integrate(target, x)
+    if not solution.has(s.Integral, s.Piecewise):
+        formula = s.latex(solution)
+        if len(formula) <= 500:
+            try:
+                checked = verify(dict(payload, candidate=formula))
+                if checked["status"] == "correct":
+                    return {"formula": formula, "message": "已求导验证。"}
+            except Uncertain:
+                pass
+    return {"message": "本地引擎未找到可核验的原函数，可从课程参考答案提取。"}

@@ -1,44 +1,113 @@
 import SwiftUI
 
+struct AssistantProgressRow: View {
+    let title: String
+    var since: Date?
+    var moving = true
+    var slowHint: String?
+    let onStop: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: reduceMotion || !moving ? 3 : 0.45)) { timeline in
+            let slow = since.map { timeline.date.timeIntervalSince($0) > 18 } == true
+            let dots = reduceMotion || !moving ? 3 : Int(timeline.date.timeIntervalSinceReferenceDate / 0.45) % 3 + 1
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 2) {
+                        Text(title).font(.subheadline.weight(.medium))
+                        if moving {
+                            Text("•••").hidden()
+                                .overlay(alignment: .leading) { Text(String(repeating: "•", count: dots)) }
+                                .font(.system(size: 7, weight: .semibold))
+                                .foregroundStyle(AppTheme.accent)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    if slow, let slowHint {
+                        Text(slowHint).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                Button("停止", action: onStop)
+                    .font(.subheadline.weight(.medium))
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 7)
+        }
+    }
+}
+
 struct AIProgressRow: View {
     let startedAt: Date?
     let thinking: Bool
     let answerEmpty: Bool
     let thoughtCompleted: Bool
     let onStop: () -> Void
+    @State private var justFinishedThinking = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { context in
-            let elapsed = startedAt.map { max(0, context.date.timeIntervalSince($0)) } ?? 0
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text(phase).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                    Text("\(Int(elapsed))s")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.tertiary)
-                    Button("停止", action: onStop)
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                }
-                ProgressView().progressViewStyle(.linear).tint(AppTheme.accent)
-                if elapsed >= 15 {
-                    Text(elapsed >= 60 ? "请求时间较长，可以停止后重试。" : "网络响应较慢，仍在等待…")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+        AssistantProgressRow(title: title, since: startedAt,
+            slowHint: answerEmpty ? "还在等待模型，可以先继续学习。" : nil, onStop: onStop)
+            .task(id: thoughtCompleted) {
+                justFinishedThinking = thoughtCompleted
+                if thoughtCompleted {
+                    do { try await Task.sleep(for: .seconds(2)) }
+                    catch { return }
+                    justFinishedThinking = false
                 }
             }
-            .padding(12)
-            .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }
     }
 
-    private var phase: String {
-        if thinking { return "正在思考…" }
-        if answerEmpty {
-            return thoughtCompleted ? "思考完成，正在组织回答…" : "正在连接模型，等待回答…"
-        }
-        return thoughtCompleted ? "思考已完成 · 正在讲解…" : "正在讲解…"
+    private var title: String {
+        if thinking { return "正在思考" }
+        if justFinishedThinking { return "思考已完成，正在回答" }
+        return answerEmpty ? "等待模型响应" : "正在回答"
+    }
+}
+
+struct AssistantAutoFollow<Revision: Equatable>: ViewModifier {
+    private struct ScrollState: Equatable {
+        let height: CGFloat
+        let nearBottom: Bool
+    }
+    let revision: Revision
+    let bottomID: String
+    let proxy: ScrollViewProxy
+    @State private var follows = true
+    @State private var nearBottom = true
+    @State private var phase = ScrollPhase.idle
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: ScrollState.self) { geometry in
+                .init(height: geometry.contentSize.height, nearBottom: geometry.contentSize.height - geometry.visibleRect.maxY < 48)
+            } action: { old, next in
+                nearBottom = next.nearBottom
+                if phase == .interacting || phase == .decelerating { follows = nearBottom }
+                else if follows && next.height != old.height && !nearBottom {
+                    proxy.scrollTo(bottomID, anchor: .bottom)
+                }
+            }
+            .onScrollPhaseChange { _, next in
+                phase = next
+                if next == .idle && nearBottom { follows = true }
+            }
+            .onChange(of: revision) {
+                if follows { proxy.scrollTo(bottomID, anchor: .bottom) }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !follows && !nearBottom {
+                    Button("回到最新", systemImage: "arrow.down") {
+                        follows = true
+                        proxy.scrollTo(bottomID, anchor: .bottom)
+                    }
+                    .font(.caption.weight(.medium))
+                    .buttonStyle(.bordered)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(12)
+                }
+            }
     }
 }

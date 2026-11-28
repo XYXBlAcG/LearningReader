@@ -12,6 +12,8 @@ li:has(>.paper-question) { break-inside:avoid; page-break-inside:avoid; }
 li::marker { font-weight:600; }
 .paper-question { break-inside:avoid; page-break-inside:avoid; }
 .paper-tail { break-inside:avoid; page-break-inside:avoid; }
+.paper-writing-line { height:22pt; border-bottom:0.5pt solid #aaa; break-inside:avoid; }
+.paper-illustration { max-height:85mm; }
 .paper-question[data-space="medium"] .paper-space { height:36mm; }
 .paper-question[data-space="large"] .paper-space { height:65mm; }
 .paper-answers { break-before:page; page-break-before:always; }

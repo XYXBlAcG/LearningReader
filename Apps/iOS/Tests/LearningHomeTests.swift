@@ -8,6 +8,27 @@ import UIKit
 @testable import LearningReader
 
 final class LearningHomeTests:XCTestCase {
+    func testHomeDestinationsAvoidDuplicateCourseAndFilterCourseTools() {
+        XCTAssertEqual(HomeDestination.shortcuts(nil), [.assistant, .englishReview, .records, .tools])
+        XCTAssertEqual(HomeDestination.shortcuts("courses,englishReview,courses"), [.courses, .englishReview])
+        XCTAssertEqual(HomeDestination.courseTools(hasGlossary: false, hasToolbox: false), [])
+        XCTAssertEqual(HomeDestination.courseTools(hasGlossary: true, hasToolbox: false), [.glossary])
+        XCTAssertEqual(HomeDestination.courseTools(hasGlossary: false, hasToolbox: true), [.toolbox])
+    }
+
+    func testHomeAssistantSurfacesApprovalsAndKeepsRunningTasksVisible() {
+        let destination = AssistantTaskDestination(kind: .agent, id: UUID())
+        let older = AssistantBackgroundTasks.Activity(id: UUID(), destination: destination,
+            state: .approval, detail: nil, startedAt: .distantPast, seen: true)
+        let newer = AssistantBackgroundTasks.Activity(id: UUID(), destination: destination,
+            state: .running, detail: nil, startedAt: .now, seen: true)
+        let complete = AssistantBackgroundTasks.Activity(id: UUID(), destination: destination,
+            state: .complete, detail: nil, startedAt: .now, seen: true)
+        XCTAssertEqual(HomeAssistantSummary.activity(in: [complete, newer, older])?.id, older.id)
+        XCTAssertEqual(HomeAssistantSummary.activity(in: [complete, newer])?.id, newer.id)
+        XCTAssertNil(HomeAssistantSummary.activity(in: [complete]))
+    }
+
     func testPreviewRemovesSyntaxWithoutDeletingLiteralHashes() {
         XCTAssertEqual(NotificationPreview.text("# 题目\n\n**求导** [提示](https://example.org)\n\nC# 与 $x^2$"),"题目 求导 提示 C# 与 $x^2$")
     }
@@ -266,8 +287,13 @@ extension LearningHomeTests {
         let store=try ClassroomStore(root:url)
         var lesson=ClassroomLesson(title:"中值定理",source:nil)
         lesson.keywords="罗尔定理"
-        let attachment=try store.importData(Data("课件原文".utf8),name:"lecture.txt",kind:.text)
-        lesson.attachments=[attachment]
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let source = url.appendingPathComponent("lecture.txt")
+        try Data("课件原文".utf8).write(to: source)
+        let files: [ClassroomCaptureFile] = [.init(url: source, name: "lecture.txt", kind: .text)]
+        let packet = try ClassroomInboxPacket(course: nil, date: .now, notes: "", files: files)
+        lesson = try store.receive(packet, files: files, in: lesson)
+        let attachment = try XCTUnwrap(lesson.attachments.first)
         lesson.drafts=[ClassroomDraft(text:"结论 [S1 p1]",sources:[attachment])]
         try store.save(lesson)
         let loaded=try ClassroomStore(root:url)

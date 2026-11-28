@@ -139,7 +139,7 @@ public struct AISettingsStore: Sendable {
 }
 
 public enum AIError: LocalizedError, Equatable {
-    case configuration, missingKey, imageUnsupported, invalidStream, incomplete, empty, contextLimit, outputLimit, service(Int), serviceMessage(Int,String), generation(String)
+    case configuration, missingKey, imageUnsupported, invalidStream, incomplete, streamDisconnected, empty, contextLimit, outputLimit, service(Int), serviceMessage(Int,String), generation(String)
     public var errorDescription: String? {
         switch self {
         case .configuration: return "请检查接口类型、HTTPS API 地址和模型 ID。地址不能包含密钥、账号或额外查询参数。"
@@ -147,6 +147,7 @@ public enum AIError: LocalizedError, Equatable {
         case .imageUnsupported: return "请配置支持图片的模型，并选择为图片服务。"
         case .invalidStream: return "服务返回的数据不符合所选接口协议。"
         case .incomplete: return "回答未完整结束，可能达到输出上限或连接中断。可重试或继续追问。"
+        case .streamDisconnected: return "模型响应在完成前中断，已保留收到的内容。"
         case .empty: return "服务没有返回可显示的文字。请检查模型及接口类型。"
         case .contextLimit: return "文件与对话超过客户端单次输入上限（\(AIInputBudget.maximumBytes) 字节或 \(AIInputBudget.maximumMessages) 条消息），未截断内容。请换用较小的文件或开始新问题。"
         case .outputLimit: return "回答超过客户端显示上限，请围绕当前问题分步追问。"

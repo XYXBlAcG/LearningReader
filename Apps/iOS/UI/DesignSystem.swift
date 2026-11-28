@@ -9,6 +9,16 @@ enum AppTheme {
     static let localFile = Color(red: 0.74, green: 0.42, blue: 0.40)
     static let classroom = Color(red: 0.37, green: 0.51, blue: 0.69)
     static let neutral = Color(red: 0.45, green: 0.50, blue: 0.48)
+    static let homeBackground = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 0.052, green: 0.078, blue: 0.072, alpha: 1)
+            : UIColor(red: 0.980, green: 0.978, blue: 0.953, alpha: 1)
+    })
+    static let homeInk = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 0.88, green: 0.97, blue: 0.93, alpha: 1)
+            : UIColor(red: 0.09, green: 0.23, blue: 0.20, alpha: 1)
+    })
     static let pageBackground = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
         ? UIColor(red: 0.055, green: 0.075, blue: 0.068, alpha: 1)

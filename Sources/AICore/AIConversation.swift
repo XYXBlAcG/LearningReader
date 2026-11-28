@@ -1,6 +1,21 @@
 import Foundation
 import Combine
 
+public struct AIChatTurn: Equatable, Sendable {
+    public let id: String
+    public let role: AIMessage.Role
+    public let text: String
+
+    public static func thread(question: String, input: [AIMessage], answer: String) -> [Self] {
+        let initial = Self(id: "initial", role: .user, text: question)
+        let history = input.enumerated().map { index, message in
+            Self(id: "turn-" + String(index), role: message.role, text: message.displayMarkdown())
+        }
+        let current = Self(id: "turn-" + String(input.count), role: .assistant, text: answer)
+        return [initial] + history + (answer.isEmpty ? [] : [current])
+    }
+}
+
 @MainActor
 public final class AIConversation:ObservableObject,Identifiable {
     @Published public private(set) var thinking=false
@@ -13,12 +28,15 @@ public final class AIConversation:ObservableObject,Identifiable {
     public var messages:[AIMessage] { [record.initial]+(current?.input ?? []) }
     public var answer:String { current?.answer ?? "" }
     public var running:Bool { current?.status == .generating }
+    public private(set) var interruption: Error?
     public var issue:String? { current?.issue }
     public var transcript:String {current?.transcript ?? ""}
+    public var chatTurns: [AIChatTurn] { AIChatTurn.thread(question: record.initial.displayMarkdown(fallback: record.question), input: current?.input ?? [], answer: answer) }
     public let socratic:Bool
     public let citationSources:[AICitationSource]
     public var canContinueHint:Bool {!running && !answer.isEmpty && current?.stage == .hint}
     public var citations:[AICitationSource] {current?.citations ?? []}
+    public var currentVersion: StudyVersion? { current }
     private var selectedVersionID:UUID?
     private var currentIndex:Int? {if let selectedVersionID {return record.versions.firstIndex{$0.id==selectedVersionID}};return record.versions.indices.last}
     private var current:StudyVersion? {currentIndex.map{record.versions[$0]}}
@@ -52,7 +70,15 @@ public final class AIConversation:ObservableObject,Identifiable {
             publish()
         }
     }
+    @discardableResult
+    public func resumeInterrupted() -> Bool {
+        guard let index = currentIndex, record.versions[index].status == .interrupted else { return false }
+        let version = record.versions[index]
+        generate(input: version.input, stage: version.stage, resuming: index)
+        return true
+    }
     public func retry() {
+        if resumeInterrupted() { return }
         generate(input:current?.input ?? [], stage:current?.stage ?? (socratic ? .hint:nil))
     }
     public func continueExplanation() {
@@ -64,11 +90,18 @@ public final class AIConversation:ObservableObject,Identifiable {
             if let index=currentIndex {record.versions[index].issue=error.localizedDescription;publish()}
         }
     }
-    private func generate(input:[AIMessage],stage:StudyStage?=nil) {
+    private func generate(input:[AIMessage],stage:StudyStage?=nil,resuming:Int?=nil) {
         stop()
         thinking=false;thoughtCompleted=false
-        selectedVersionID=nil
-        record.versions.append(.init(input:input,model:profile.modelID,service:profile.name,stage:stage))
+        interruption = nil
+        let index = resuming ?? record.versions.count
+        if resuming != nil {
+            record.versions[index].status = .generating
+            record.versions[index].issue = nil
+        } else {
+            selectedVersionID = nil
+            record.versions.append(.init(input:input,model:profile.modelID,service:profile.name,stage:stage))
+        }
         publish()
         let token=generation
         let request=AIRequest(profile:profile,key:key,system:record.system,messages:[record.initial]+input,sessionID:id.uuidString)
@@ -85,25 +118,28 @@ public final class AIConversation:ObservableObject,Identifiable {
                     await MainActor.run {
                         guard target.generation==token else { return }
                         if !text.isEmpty && target.thinking {target.thinking=false;target.thoughtCompleted=true}
-                        target.record.versions[target.record.versions.count-1].answer=text;target.publish()
+                        target.record.versions[index].answer=text;target.publish()
                     }
                 }
                 guard let self,self.generation==token else { return }
-                self.record.versions[self.record.versions.count-1].usage=usage
-                let cited=AICitationBuilder.cited(in:self.record.versions[self.record.versions.count-1].answer,self.citationSources)
-                if !cited.isEmpty {self.record.versions[self.record.versions.count-1].citations=cited}
-                self.record.versions[self.record.versions.count-1].status = .complete
-                if let usage { self.onUsage?(usage,self.record.versions[self.record.versions.count-1]) }
+                self.record.versions[index].usage=usage
+                let cited=AICitationBuilder.cited(in:self.record.versions[index].answer,self.citationSources)
+                if !cited.isEmpty {self.record.versions[index].citations=cited}
+                self.record.versions[index].status = .complete
+                if let usage { self.onUsage?(usage,self.record.versions[index]) }
                 self.task=nil;self.publish()
             } catch {
                 guard let self,self.generation==token else { return }
-                self.record.versions[self.record.versions.count-1].status = .interrupted
-                if !Task.isCancelled { self.record.versions[self.record.versions.count-1].issue=error.localizedDescription }
+                self.record.versions[index].status = .interrupted
+                if !Task.isCancelled {
+                    self.interruption = error
+                    self.record.versions[index].issue = error.localizedDescription
+                }
                 self.task=nil;self.publish()
             }
         }
     }
-    public func generateStudyItems() async throws -> String {
+    public func studyItemsRequest() throws -> AIRequest {
         guard !running else { throw AIError.generation("请等待当前回答完成。") }
         let currentAnswer=current?.answer ?? ""
         guard !currentAnswer.isEmpty else { throw AIError.generation("当前还没有可整理的讲解。") }
@@ -112,29 +148,21 @@ public final class AIConversation:ObservableObject,Identifiable {
         messages.append(.init(role:.assistant,text:currentAnswer))
         messages.append(.init(role:.user,text:instruction))
         try AIInputBudget.validate(messages)
-        let request=AIRequest(profile:profile,key:key,system:record.system+"\n\n"+AIPrompts.studyItems,messages:messages,sessionID:id.uuidString)
-        let buffer=StudyItemBuffer()
-        _ = try await client.generate(request) { text in await buffer.update(text) }
-        let output=await buffer.value()
-        guard !output.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw AIError.empty }
-        return output
+        return AIRequest(profile:profile,key:key,system:record.system+"\n\n"+AIPrompts.studyItems,messages:messages,sessionID:id.uuidString)
     }
     public func followUp(_ text:String) {
-        let value=text.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !running,!value.isEmpty,!answer.isEmpty else { return }
-        let input=(current?.input ?? [])+[.init(role:.assistant,text:answer),.init(role:.user,text:value)]
-        do { try AIInputBudget.validate([record.initial]+input);generate(input:input,stage:current?.stage) }
-        catch {
-            if let index=currentIndex { record.versions[index].issue=error.localizedDescription;publish() }
-        }
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        do { try followUp(.init(role: .user, text: value)) }
+        catch { if let index = currentIndex { record.versions[index].issue = error.localizedDescription; publish() } }
+    }
+
+    public func followUp(_ message: AIMessage) throws {
+        guard !running, !message.text.isEmpty, !answer.isEmpty, message.role == .user else { return }
+        guard message.image == nil || profile.supportsImages else { throw AIError.imageUnsupported }
+        let input = (current?.input ?? []) + [.init(role: .assistant, text: answer), message]
+        try AIInputBudget.validate([record.initial] + input)
+        generate(input: input, stage: current?.stage)
     }
     private func publish() { record.updatedAt=Date();onUpdate?(record) }
     deinit { task?.cancel() }
-}
-
-
-private actor StudyItemBuffer {
-    private var text = ""
-    func update(_ value: String) { text = value }
-    func value() -> String { text }
 }

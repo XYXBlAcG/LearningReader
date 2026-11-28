@@ -55,7 +55,7 @@ public struct StudyVersion:Codable,Equatable,Identifiable,Sendable {
     public var usage:AIUsage?
     public init(input:[AIMessage],model:String,service:String,stage:StudyStage?=nil) {self.input=input;self.model=model;self.service=service;self.stage=stage}
     public var transcript:String {
-        (input.map{$0.role == .user ? "\n\n---\n\n**追问**\n\n"+$0.text : $0.text}+[answer]).joined(separator:"\n\n")
+        (input.map{$0.role == .user ? "\n\n---\n\n**追问**\n\n"+$0.displayMarkdown() : $0.text}+[answer]).joined(separator:"\n\n")
     }
 }
 

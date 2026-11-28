@@ -28,10 +28,31 @@ struct AIPhotoFlow: View {
     let onImage: (AIImage) -> Void
 
     enum Purpose {
-        case explain, transcribe
-        var title: String { self == .explain ? "图片讲题" : "公式拍照" }
-        var action: String { self == .explain ? "讲一讲" : "识别公式" }
-        var guidance: String { self == .explain ? "可拖动框选需要讲解的题目。" : "框选答案最后一行，再裁剪并识别。" }
+        case explain, transcribe, english, attachment
+        var title: String {
+            switch self {
+            case .explain: "图片讲题"
+            case .transcribe: "公式拍照"
+            case .english: "英语答卷"
+            case .attachment: "添加图片"
+            }
+        }
+        var action: String {
+            switch self {
+            case .explain: "讲一讲"
+            case .transcribe: "识别公式"
+            case .english: "添加此页"
+            case .attachment: "添加图片"
+            }
+        }
+        var guidance: String {
+            switch self {
+            case .explain: "可拖动框选需要讲解的题目。"
+            case .transcribe: "框选答案最后一行，再裁剪并识别。"
+            case .english: "确保整页文字清晰，也可裁掉多余区域。"
+            case .attachment: "可以裁剪后再添加。"
+            }
+        }
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -96,7 +117,9 @@ struct AIPhotoFlow: View {
             .task(id: selected) {
                 guard let selected else { return }
                 loading = true
-                defer { loading = false }
+                defer {
+                    if self.selected == selected { loading = false; self.selected = nil }
+                }
                 do {
                     guard let data = try await selected.loadTransferable(type: Data.self) else { throw AIError.generation("无法读取此图片，请选择其他图片。") }
                     try Task.checkCancellation()

@@ -2,147 +2,111 @@ import SwiftUI
 import LearningCore
 import PracticeCore
 
-struct HomeStatusPill: View {
-    let title: String
-    let symbol: String
-    let tint: Color
-
-    var body: some View {
-        Label(title, systemImage: symbol)
-            .font(.caption.weight(.medium))
-            .foregroundStyle(tint)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(tint.opacity(0.11), in: Capsule())
+enum HomeAssistantSummary {
+    static func activity(in items: [AssistantBackgroundTasks.Activity]) -> AssistantBackgroundTasks.Activity? {
+        let visible = items.filter { $0.destination.kind != .weeklyPaper && $0.state != .cancelled }
+        return visible.first { $0.state == .approval }
+            ?? visible.first { $0.state == .running }
+            ?? visible.first { !$0.seen }
     }
 }
 
-struct HomeAssistantCard: View {
+struct HomeActionPanel: View {
     @ObservedObject private var tasks = AssistantBackgroundTasks.shared
-    let onAsk: () -> Void
-    let onAgent: () -> Void
-    var onTask: (AssistantTaskDestination) -> Void = { _ in }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                CatalogIcon(symbol: "sparkles", tint: AppTheme.assistant, size: 36)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("助手").font(.headline)
-                    Text("问 AI 解释概念，或让 Agent 处理任务").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-            }
-            HStack(spacing: 10) {
-                assistanceButton("问 AI", symbol: "bubble.left.and.text.bubble.right", tint: AppTheme.assistant, filled: true, action: onAsk)
-                assistanceButton("Agent", symbol: "wand.and.stars", tint: .secondary, filled: false, action: onAgent)
-            }
-            ForEach(tasks.activities.filter { $0.destination.kind != .weeklyPaper }) { activity in
-                Button { onTask(activity.destination) } label: {
-                    HStack(spacing: 8) {
-                        Label(activity.label, systemImage: icon(activity.state))
-                            .lineLimit(2)
-                            .foregroundStyle(color(activity.state))
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                    }
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 44)
-                    .background(color(activity.state).opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(18)
-        .catalogCard()
-    }
-
-    private func icon(_ state: AssistantBackgroundTasks.Activity.State) -> String {
-        switch state {
-        case .running: "clock"
-        case .approval: "hand.raised"
-        case .complete: "checkmark.circle"
-        case .interrupted: "exclamationmark.circle"
-        }
-    }
-
-    private func color(_ state: AssistantBackgroundTasks.Activity.State) -> Color {
-        switch state {
-        case .running: AppTheme.assistant
-        case .approval, .interrupted: .orange
-        case .complete: AppTheme.accent
-        }
-    }
-
-    private func assistanceButton(_ title: String, symbol: String, tint: Color, filled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(filled ? tint : Color.primary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 11)
-                .background(filled ? tint.opacity(0.14) : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(CatalogPressStyle())
-    }
-}
-
-struct HomeCollapsibleGroup<Content: View>: View {
-    let title: String
-    let symbol: String
-    let tint: Color
-    let summary: String
-    @Binding var expanded: Bool
-    let content: Content
-
-    init(title: String, symbol: String, tint: Color, summary: String, expanded: Binding<Bool>, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.symbol = symbol
-        self.tint = tint
-        self.summary = summary
-        _expanded = expanded
-        self.content = content()
-    }
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @AppStorage("homeShortcuts") private var storedShortcuts: String?
+    @State private var editing = false
+    private var shortcuts: [HomeDestination] { HomeDestination.shortcuts(storedShortcuts) }
+    let onOpen: (HomeDestination) -> Void
+    let onTask: (AssistantTaskDestination) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button {
-                withAnimation(.snappy(duration: 0.22)) { expanded.toggle() }
-            } label: {
-                HStack(spacing: 10) {
-                    CatalogIcon(symbol: symbol, tint: tint, size: 30)
-                    Text(title).font(.subheadline.weight(.semibold))
-                    if !summary.isEmpty {
-                        Text(summary).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.down")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.tertiary)
-                        .rotationEffect(.degrees(expanded ? 180 : 0))
-                }
-                .contentShape(Rectangle())
+            HStack {
+                Text("快捷操作").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("编辑快捷操作", systemImage: "slider.horizontal.3") { editing = true }
+                    .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
             }
-            .buttonStyle(.plain)
-            if expanded { content }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading),
+                                      count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), spacing: 8) {
+                ForEach(shortcuts) { destination in
+                    Button { onOpen(destination) } label: {
+                        HStack(spacing: 8) {
+                            CatalogIcon(symbol: destination.symbol, tint: destination.tint, size: 36)
+                            Text(destination.title)
+                                .font(.subheadline.weight(.semibold))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .foregroundStyle(.primary)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+                        .background {
+                            let shape = RoundedRectangle(cornerRadius: 19)
+                            shape.fill(.thinMaterial)
+                            shape.fill(destination.tint.opacity(0.07))
+                        }
+                        .contentShape(RoundedRectangle(cornerRadius: 19))
+                    }
+                    .buttonStyle(CatalogPressStyle())
+                    .accessibilityLabel(destination.title)
+                }
+            }
+            if let activity = HomeAssistantSummary.activity(in: tasks.activities) {
+                Button { onTask(activity.destination) } label: {
+                    Label(activity.label, systemImage: activity.state.homeSymbol)
+                        .font(.caption.weight(.medium))
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(activity.state == .approval ? Color.orange : AppTheme.accent)
+            }
         }
-        .padding(16)
-        .catalogCard(radius: 22)
+        .sheet(isPresented: $editing) {
+            NavigationStack {
+                List {
+                    Section("显示") {
+                        ForEach(shortcuts) { destination in Label(destination.title, systemImage: destination.symbol) }
+                            .onDelete { offsets in
+                                var updated = shortcuts
+                                updated.remove(atOffsets: offsets)
+                                storedShortcuts = updated.map(\.rawValue).joined(separator: ",")
+                            }
+                            .onMove { offsets, index in
+                                var updated = shortcuts
+                                updated.move(fromOffsets: offsets, toOffset: index)
+                                storedShortcuts = updated.map(\.rawValue).joined(separator: ",")
+                            }
+                    }
+                    Section("添加") {
+                        ForEach(HomeDestination.allCases.filter { !shortcuts.contains($0) }) { destination in
+                            Button(destination.title, systemImage: "plus.circle") {
+                                storedShortcuts = (shortcuts + [destination]).map(\.rawValue).joined(separator: ",")
+                            }
+                        }
+                    }
+                }
+                .environment(\.editMode, .constant(.active))
+                .navigationTitle("快捷操作")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("恢复默认") { storedShortcuts = nil } }
+                    ToolbarItem(placement: .confirmationAction) { Button("完成") { editing = false } }
+                }
+            }
+        }
     }
 }
 
-struct HomeEmptyLine: View {
-    let text: String
-    let symbol: String
-
-    var body: some View {
-        Label(text, systemImage: symbol)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 2)
+private extension AssistantBackgroundTasks.Activity.State {
+    var homeSymbol: String {
+        switch self {
+        case .running: "clock"
+        case .approval: "hand.raised"
+        case .complete: "checkmark.circle"
+        case .waitingForNetwork: "wifi.slash"
+        case .interrupted, .failed: "exclamationmark.circle"
+        case .cancelled: "stop.circle"
+        }
     }
 }

@@ -87,6 +87,16 @@ final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
         return try JSONDecoder().decode(ExercisePaper.self, from: JSONSerialization.data(withJSONObject: result))
     }
 
+    func compose(title: String, sections: [PrintBlock], answers: [PrintBlock] = []) async throws -> ExercisePaper {
+        try await loadPage()
+        let payload = try JSONSerialization.jsonObject(with: JSONEncoder().encode(sections))
+        let solutions = try JSONSerialization.jsonObject(with: JSONEncoder().encode(answers))
+        let result = try await web.readerJavaScript("return ReaderPaper.composeSections(title,blocks,solutions)",
+            arguments: ["title": title, "blocks": payload, "solutions": solutions], world: .page)
+        guard let result else { throw ReaderError.invalidIndex }
+        return try JSONDecoder().decode(ExercisePaper.self, from: JSONSerialization.data(withJSONObject: result))
+    }
+
     private func loadPage() async throws {
         try await withCheckedThrowingContinuation { continuation in
             loading = continuation

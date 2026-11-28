@@ -67,6 +67,11 @@ struct AgentTaskReport:Codable,Identifiable {
             guard let object=(try? JSONSerialization.jsonObject(with:Data(step.outcome.output.utf8))) as? [String:Any],let value=object["id"] as? String,let id=UUID(uuidString:value) else{continue}
             let kind:String,title:String
             switch step.tool {
+            case AgentContentRequest.tool:
+                if object["savedLocally"] as? Bool == true { kind = "course_exercise" }
+                else if step.status == .ok { kind = object["kind"] as? String ?? step.arguments["kind"] ?? "staged" }
+                else { kind = "staged" }
+                title = object["title"] as? String ?? step.arguments["title"] ?? "暂存产物"
             case "create_note":kind="note";title=object["title"] as? String ?? step.arguments["title"] ?? "AI 笔记"
             case "create_exercise":kind="exercise";title=step.arguments["title"] ?? "习题草稿"
             case "create_flashcard":kind="flashcard";title=step.arguments["title"] ?? "闪卡草稿"

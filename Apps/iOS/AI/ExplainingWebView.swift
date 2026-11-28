@@ -12,12 +12,18 @@ struct AISelectionCommand {
 final class ExplainingWebView: WKWebView {
     var onMark:((@escaping @MainActor () async throws -> AIMaterial,Bool)->Void)?
     var onAction: ((AISelectionCommand) -> Void)?
+    var onChatQuote: ((String) -> Void)?
     var actions: [AISelectionAction] = [.explain]
     var courseSelection = false
     private var bootstrapIssue: String?
 
-    override init(frame: CGRect, configuration: WKWebViewConfiguration) {
+    override convenience init(frame: CGRect, configuration: WKWebViewConfiguration) {
+        self.init(frame: frame, configuration: configuration, installsReaderBridge: true)
+    }
+
+    init(frame: CGRect, configuration: WKWebViewConfiguration, installsReaderBridge: Bool) {
         super.init(frame:frame,configuration:configuration)
+        guard installsReaderBridge else { return }
         do {
             let source=try String(contentsOf:ReaderAssets.reader.appendingPathComponent("explanation.js"),encoding:.utf8)
             configuration.userContentController.addUserScript(WKUserScript(source:source+"\nwindow.ReaderPageSelection=ReaderExplanation.bindWebpage(document);",injectionTime:.atDocumentEnd,forMainFrameOnly:true,in:.defaultClient))
@@ -27,6 +33,18 @@ final class ExplainingWebView: WKWebView {
 
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with:builder)
+        if builder.system == .context, onChatQuote != nil {
+            let quote = UIAction(title: "引用追问", image: UIImage(systemName: "quote.bubble")) { [weak self] _ in
+                guard let self else { return }
+                callAsyncJavaScript("return window.AIAnswer?.selectedText() ?? null", arguments: [:], in: nil, in: .page) { [weak self] result in
+                    if case .success(let raw) = result, let text = raw as? String, !text.isEmpty {
+                        self?.onChatQuote?(text)
+                    }
+                }
+            }
+            builder.insertChild(UIMenu(options: .displayInline, children: [quote]), atStartOfMenu: .root)
+            return
+        }
         guard builder.system == .context, onAction != nil else { return }
         if courseSelection {
             callAsyncJavaScript("window.MathReaderBridge?.prepareSelection()",arguments:[:],in:nil,in:.page,completionHandler:nil)

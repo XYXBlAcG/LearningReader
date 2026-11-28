@@ -29,3 +29,35 @@ final class StudyRecordTests:XCTestCase {
         XCTAssertFalse(record.hasAnswer)
     }
 }
+extension StudyRecordTests {
+    func testStructuredQuotePreservesFullMathInChatAndKeepsFileTextInTheRequest() throws {
+        let quote = String(repeating: "推导", count: 120) + #" $\frac{1}{2}$"#
+        let presentation = AIMessage.Presentation(quote: quote, attachments: ["course.md"])
+        let chapter = AIMessage.Chapter(source: .init(courseID: "course", kind: "note", path: "chapter.md"), title: "本章")
+        let material = AIMaterial(title: "跟进", text: "这一项怎么变形？", document: "附件原始正文",
+                                  presentation: presentation, chapter: chapter)
+        let message = try material.message()
+        let decoded = try JSONDecoder().decode(AIMessage.self, from: JSONEncoder().encode(message))
+        let visible = decoded.displayMarkdown()
+        XCTAssertTrue(visible.contains(quote))
+        XCTAssertTrue(visible.contains("course.md"))
+        XCTAssertFalse(visible.contains("附件原始正文"))
+        XCTAssertTrue(decoded.text.contains("附件原始正文"))
+        XCTAssertEqual(decoded.requestDocument, "附件原始正文")
+        XCTAssertEqual(decoded.chapter, chapter)
+        XCTAssertNil(try material.message(includeDocument: false).chapter)
+        let plain = AIMessage(role: .user, text: #"示例 {"讲解重点":"foo"}"#)
+        XCTAssertEqual(plain.displayMarkdown(), plain.text)
+    }
+
+    func testChatKeepsStableTurnIdentitiesAndDisplaysOnlyTheVisibleUserText() {
+        let first = AIChatTurn.thread(question: "最初的问题", input: [], answer: "回答一")
+        let second = AIChatTurn.thread(question: "最初的问题", input: [
+            .init(role: .assistant, text: "回答一"),
+            .init(role: .user, text: "{file payload}", visibleText: "我的追问")
+        ], answer: "回答二")
+        XCTAssertEqual(Array(second.prefix(2)), first)
+        XCTAssertEqual(second.map(\.role), [.user, .assistant, .user, .assistant])
+        XCTAssertEqual(second[2].text, "我的追问")
+    }
+}

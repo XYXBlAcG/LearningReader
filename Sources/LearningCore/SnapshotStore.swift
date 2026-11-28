@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import ZIPFoundation
 
 public struct CourseSnapshot: Identifiable, Sendable {
@@ -35,6 +36,8 @@ public struct CourseSnapshot: Identifiable, Sendable {
 
 public final class SnapshotStore: @unchecked Sendable {
     private static let installationLock = NSLock()
+    private static let cacheFile = "IndexCache.plist"
+    private static let localCacheFile = "IndexCache-local.plist"
     public let directory: URL
     public init(directory: URL) { self.directory = directory }
 
@@ -44,9 +47,19 @@ public final class SnapshotStore: @unchecked Sendable {
         let record = try JSONDecoder().decode(SnapshotRecord.self, from: Data(contentsOf: pointer))
         guard Self.validRevision(record.revision) else { throw ReaderError.invalidSnapshot }
         let root = directory.appendingPathComponent("versions/" + record.revision)
-        let course = try CourseIndexer.build(root: root.appendingPathComponent("Repository"), configuration: record.configuration)
+        let repository = root.appendingPathComponent("Repository")
         let derived = root.appendingPathComponent("Derived")
-        try Self.writeDerived(course: course, to: derived)
+        let cacheURL = root.appendingPathComponent(Self.cacheFile)
+        let course: IndexedCourse
+        var rebuilt = false
+        if let cache = try? Self.readCache(cacheURL), cache.revision == record.revision, cache.configuration == record.configuration {
+            course = Self.rebase(cache.course, root: repository)
+        } else {
+            course = try CourseIndexer.build(root: repository, configuration: record.configuration)
+            rebuilt = true
+            try Self.writeCache(CourseIndexCache(revision: record.revision, configuration: record.configuration, fingerprint: nil, course: course), to: cacheURL)
+        }
+        try Self.ensureDerived(course: course, to: derived, force: rebuilt)
         return CourseSnapshot(revision: record.revision, root: root, course: course, derived: derived)
     }
 
@@ -86,6 +99,7 @@ public final class SnapshotStore: @unchecked Sendable {
         }
         let record = SnapshotRecord(revision: revision, configuration: configuration)
         try Task.checkCancellation()
+        try Self.writeCache(CourseIndexCache(revision: revision, configuration: configuration, fingerprint: nil, course: course), to: destination.appendingPathComponent(Self.cacheFile))
         try JSONEncoder().encode(record).write(to: directory.appendingPathComponent("current.json"), options: .atomic)
         let keep = Set([revision, previous].compactMap { $0 })
         for cached in try FileManager.default.contentsOfDirectory(at: versions, includingPropertiesForKeys: nil) where Self.validRevision(cached.lastPathComponent) && !keep.contains(cached.lastPathComponent) {
@@ -99,11 +113,74 @@ public final class SnapshotStore: @unchecked Sendable {
         Self.installationLock.lock()
         defer { Self.installationLock.unlock() }
         try Task.checkCancellation()
-        let course = try CourseIndexer.build(root: root, configuration: configuration)
+        let fingerprint = try Self.sourceFingerprint(root: root, configuration: configuration)
+        let cacheURL = directory.appendingPathComponent(Self.localCacheFile)
+        let course: IndexedCourse
+        var rebuilt = false
+        if let cache = try? Self.readCache(cacheURL), cache.fingerprint == fingerprint {
+            course = Self.rebase(cache.course, root: root)
+        } else {
+            course = try CourseIndexer.build(root: root, configuration: configuration)
+            rebuilt = true
+            try Self.writeCache(CourseIndexCache(revision: "", configuration: configuration, fingerprint: fingerprint, course: course), to: cacheURL)
+        }
         try Task.checkCancellation()
         let derived = directory.appendingPathComponent("local-derived")
-        try Self.writeDerived(course: course, to: derived)
+        try Self.ensureDerived(course: course, to: derived, force: rebuilt)
         return .init(revision: UUID().uuidString, root: root, course: course, derived: derived)
+    }
+
+    private struct CourseIndexCache: Codable {
+        let revision: String
+        let configuration: ImportConfiguration
+        let fingerprint: String?
+        let course: IndexedCourse
+    }
+
+    private static func readCache(_ url: URL) throws -> CourseIndexCache {
+        let data = try Data(contentsOf: url)
+        return try PropertyListDecoder().decode(CourseIndexCache.self, from: data)
+    }
+
+    private static func writeCache(_ cache: CourseIndexCache, to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        try encoder.encode(cache).write(to: url, options: .atomic)
+    }
+
+    private static func sourceFingerprint(root: URL, configuration: ImportConfiguration) throws -> String {
+        let canonical = root.standardizedFileURL.resolvingSymlinksInPath()
+        let prefix = canonical.path + "/"
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
+        guard let enumerator = FileManager.default.enumerator(at: canonical, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles]) else { throw ReaderError.missingContent }
+        var hasher = SHA256()
+        hasher.update(data: Data(configuration.root.utf8))
+        for case let url as URL in enumerator {
+            let values = try url.resourceValues(forKeys: keys)
+            let path = url.standardizedFileURL.path
+            guard path.hasPrefix(prefix) else { continue }
+            let relative = String(path.dropFirst(prefix.count))
+            if values.isSymbolicLink == true || CourseIndexer.ignoredDirectories.contains(url.lastPathComponent) || configuration.excluding.contains(where: { relative == $0 || relative.hasPrefix($0 + "/") }) {
+                if values.isDirectory == true { enumerator.skipDescendants() }
+                continue
+            }
+            guard values.isRegularFile == true else { continue }
+            let size = values.fileSize ?? 0
+            let modified = values.contentModificationDate?.timeIntervalSince1970 ?? 0
+            hasher.update(data: Data((relative + "\u{0}" + String(size) + "\u{0}" + String(modified) + "\n").utf8))
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func rebase(_ course: IndexedCourse, root: URL) -> IndexedCourse {
+        IndexedCourse(manifest: course.manifest, root: root, documents: course.documents, indices: course.indices, unresolved: course.unresolved, media: course.media, redirects: course.redirects)
+    }
+
+    private static func ensureDerived(course: IndexedCourse, to directory: URL, force: Bool) throws {
+        let required = ["index.json", "graph.json", "search-index.json", "checkpoints.json", "glossary.json", "document-paths.json", "config.js"]
+        if !force && required.allSatisfy({ FileManager.default.fileExists(atPath: directory.appendingPathComponent($0).path) }) { return }
+        try writeDerived(course: course, to: directory)
     }
 
     private static func validRevision(_ value: String) -> Bool { value.range(of: "^[0-9a-f]{40}$", options: .regularExpression) != nil }

@@ -69,6 +69,24 @@ final class KeyboardLayoutTests: XCTestCase {
         XCTAssertEqual(store.load().shortcuts, [.template(.fraction), .template(.sum)])
     }
 
+    func testKeyClicksDefaultToEnabledWhenMissingFromStoredLayout() throws {
+        let legacy = """
+        {"shortcuts":["text:x"],"categories":["letters","math"],"defaultCategory":"math",
+         "hapticsEnabled":false,"showsSymbolRow":true,"showsNavigationRow":true}
+        """
+        let layout = try JSONDecoder().decode(KeyboardLayout.self, from: Data(legacy.utf8))
+        XCTAssertTrue(layout.keyClicksEnabled)
+        XCTAssertFalse(layout.hapticsEnabled)
+    }
+
+    func testKeyClicksRoundTripsThroughStore() {
+        let store = KeyboardLayoutStore(defaults: defaults)
+        var layout = KeyboardLayout.default
+        layout.keyClicksEnabled = false
+        store.save(layout)
+        XCTAssertFalse(store.load().keyClicksEnabled)
+    }
+
     func testShortcutCodingUsesStableStrings() throws {
         let shortcut = MathKeyboardShortcut.template(.squareRoot)
         let data = try JSONEncoder().encode([shortcut])

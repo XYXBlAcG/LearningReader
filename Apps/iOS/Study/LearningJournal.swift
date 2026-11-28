@@ -1,7 +1,7 @@
 import Foundation
 import Combine
 
-struct LearningLocation:Codable,Equatable,Identifiable {
+struct LearningLocation:Codable,Equatable,Identifiable,Sendable {
     var id:String {key}
     let courseKey:String
     let courseID:String
@@ -12,21 +12,21 @@ struct LearningLocation:Codable,Equatable,Identifiable {
     init(courseKey:String,courseID:String,kind:String,path:String,title:String){self.courseKey=courseKey;self.courseID=courseID;self.kind=kind;self.path=path;self.title=title}
 
 }
-struct ChapterReview:Codable,Identifiable {
+struct ChapterReview:Codable,Identifiable,Sendable {
     var id=UUID()
     let source:LearningLocation
     var due:Date
     var updatedAt=Date()
 }
-struct LearningEvent:Codable,Identifiable {
-    enum Kind:String,Codable {case opened,chapterReviewed}
+struct LearningEvent:Codable,Identifiable,Sendable {
+    enum Kind:String,Codable,Sendable {case opened,chapterReviewed}
     var id=UUID()
     let deviceID:UUID
     let kind:Kind
     let source:LearningLocation
     let date:Date
 }
-struct LearningArchive:Codable {
+struct LearningArchive:Codable,Sendable {
     var version=1
     var deviceID=UUID()
     var events:[LearningEvent]=[]

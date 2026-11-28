@@ -9,7 +9,7 @@ final class AgentActionTests:XCTestCase {
     }
 
     func testValidEnvelopeKeepsPerToolValidationSeparate() throws {
-        let action = try AgentAction.decode(#"{"calls":[{"tool":"list_courses"},{"tool":"create_exercise","arguments":{"title":"题目"}}]}"#)
+        let action = try AgentAction.decode(#"{"calls":[{"tool":"list_courses"},{"tool":"create_content","arguments":{"kind":"exercise","destination":"personal","title":"题目"}}]}"#)
         XCTAssertNoThrow(try AgentToolDefinition.validate(name: action.calls[0].tool, arguments: action.calls[0].arguments))
         XCTAssertThrowsError(try AgentToolDefinition.validate(name: action.calls[1].tool, arguments: action.calls[1].arguments)) { error in
             XCTAssertTrue(error.localizedDescription.contains("question"))

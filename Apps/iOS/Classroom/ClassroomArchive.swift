@@ -11,10 +11,10 @@ enum ClassroomArchive {
         var note = "# " + lesson.title + "\n\n"
         note += "- 日期：" + lesson.date.formatted(date: .abbreviated, time: .shortened) + "\n"
         if let source = lesson.source { note += "- 章节：" + source.title + "（" + source.path + "）\n" }
-        if !lesson.keywords.isEmpty { note += "- 关键词：" + lesson.keywords + "\n" }
+        if !draft.keywords.isEmpty { note += "- 关键词：" + draft.keywords + "\n" }
         note += "\n" + draft.text + "\n"
         try Data(note.utf8).write(to: folder.appendingPathComponent("notes.md"))
-        var manifest: [String: Any] = ["title": lesson.title, "date": ISO8601DateFormatter().string(from: lesson.date), "keywords": lesson.keywords, "model": draft.model, "confirmed": draft.confirmed, "sources": []]
+        var manifest: [String: Any] = ["title": lesson.title, "date": ISO8601DateFormatter().string(from: lesson.date), "keywords": draft.keywords, "model": draft.model, "confirmed": draft.confirmed, "sources": []]
         var entries: [[String: Any]] = []
         for (index, item) in draft.sources.enumerated() {
             let source = try file(item)

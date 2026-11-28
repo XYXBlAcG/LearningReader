@@ -33,3 +33,18 @@ public struct ReviewSession: Codable, Equatable, Sendable {
     public var completed: Bool { current == nil }
     public init(ids: [UUID]) { self.ids = ids }
 }
+
+extension ReviewSession {
+    func restricted(to include: (UUID) -> Bool) -> ReviewSession? {
+        let visible = ids.filter(include)
+        guard !visible.isEmpty else { return nil }
+        var result = ReviewSession(ids: visible)
+        result.position = ids.prefix(position).filter(include).count
+        result.lastGraded = lastGraded.flatMap { include($0) ? $0 : nil }
+        if current == result.current {
+            result.revealed = revealed
+            result.evidence = evidence
+        }
+        return result
+    }
+}

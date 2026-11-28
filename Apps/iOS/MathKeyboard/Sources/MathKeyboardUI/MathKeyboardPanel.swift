@@ -9,9 +9,7 @@ public enum MathKeyAction {
 public final class MathKeyboardPanel: UIView {
     public var onAction: ((MathKeyAction) -> Void)?
     public var onSwitchKeyboard: ((UIView, UIEvent) -> Void)?
-    public var onDismiss: (() -> Void)? {
-        didSet { dismissButton.isHidden = onDismiss == nil }
-    }
+    public var onToggleDraft: (() -> Void)?
     public var symbolOutput: SymbolOutput = .latex {
         didSet {
             guard oldValue != symbolOutput else { return }
@@ -26,11 +24,7 @@ public final class MathKeyboardPanel: UIView {
         }
     }
     public var needsGlobe = false { didSet { globe.isHidden = !needsGlobe } }
-    public var usesBlurBackground = true {
-        didSet { backgroundEffect.isHidden = !usesBlurBackground }
-    }
 
-    private let backgroundEffect = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
     private let root = UIStackView()
     private let categoryBar = KeyboardCategoryBar()
     private let favoritesRow = UIStackView()
@@ -38,41 +32,28 @@ public final class MathKeyboardPanel: UIView {
     private let symbolRow = UIStackView()
     private let navigationRow = UIStackView()
     private let bottomRow = UIStackView()
-    private let previousSlotButton = MathKeyButton(systemImage: "arrow.left.to.line", accessibility: "上一槽", style: .key)
-    private let nextSlotButton = MathKeyButton(systemImage: "arrow.right.to.line", accessibility: "下一槽", style: .key)
+    private let previousSlotButton = MathKeyButton(systemImage: "chevron.left.2", accessibility: "上一槽", style: .key)
+    private let nextSlotButton = MathKeyButton(systemImage: "chevron.right.2", accessibility: "下一槽", style: .key)
     private let undoButton = MathKeyButton(systemImage: "arrow.uturn.backward", accessibility: "撤销", style: .key)
     private let redoButton = MathKeyButton(systemImage: "arrow.uturn.forward", accessibility: "重做", style: .key)
     private let globe = MathKeyButton(systemImage: "globe", accessibility: "切换输入法", style: .icon)
-    private let spaceKey = MathKeyButton(title: "空格", accessibility: "空格", style: .space)
-    private let dismissButton = MathKeyButton(systemImage: "keyboard.chevron.compact.down", accessibility: "收起键盘", style: .icon)
-    private let returnButton = MathKeyButton(title: "换行", accessibility: "换行", style: .key)
-    private let deleteButton = MathKeyButton(title: "⌫", accessibility: "删除", style: .key)
+    private let draftButton = MathKeyButton(systemImage: "square.and.pencil", accessibility: "草稿模式", style: .icon)
+    private let spaceKey = MathKeyButton(title: "", accessibility: "空格", style: .space)
+    private let returnButton = MathKeyButton(title: "换行", accessibility: "换行", style: .key, fontSize: 18)
+    private let deleteButton = MathKeyButton(systemImage: "delete.left", accessibility: "删除", style: .key, pointSize: 19)
     private lazy var deleteRepeatGesture = UILongPressGestureRecognizer(target: self, action: #selector(repeatDelete(_:)))
     private var deleteRepeatTimer: Timer?
+    private var deleteRepetitions = 0
     private let trackpad = KeyboardTrackpad()
     private lazy var alternatePicker = KeyboardAlternatePicker(panel: self)
-    private let trackpadOverlay = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
-    private let trackpadLabel = UILabel()
     private let trackpadDot = UIView()
-    private enum Metrics {
-        static let spacing: CGFloat = 5
-        static let category: CGFloat = 30
-        static let favorites: CGFloat = 34
-        static let bodyNormal: CGFloat = 170
-        static let bodyCompact: CGFloat = 130
-        static let symbols: CGFloat = 28
-        static let navigation: CGFloat = 36
-        static let bottom: CGFloat = 42
-        static let globe: CGFloat = 44
-        static let dismiss: CGFloat = 44
-        static let returnKey: CGFloat = 64
-        static let delete: CGFloat = 52
-    }
     private var bodyHeight: NSLayoutConstraint!
     private var layout = KeyboardLayout.default
     private var selectedCategory: KeyboardCategory = .letters
     private var bodyCache: [KeyboardCategory: [UIStackView]] = [:]
-    private var uppercase = false
+    private var compact = false
+    private var caseController = KeyboardCaseController()
+    private var shiftButton: MathKeyButton?
     private var rows = 2
     private var columns = 2
     private var environment = MatrixEnvironment.bmatrix
@@ -80,17 +61,8 @@ public final class MathKeyboardPanel: UIView {
 
     public override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundEffect.isUserInteractionEnabled = false
-        backgroundEffect.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(backgroundEffect)
-        NSLayoutConstraint.activate([
-            backgroundEffect.leadingAnchor.constraint(equalTo: leadingAnchor),
-            backgroundEffect.trailingAnchor.constraint(equalTo: trailingAnchor),
-            backgroundEffect.topAnchor.constraint(equalTo: topAnchor),
-            backgroundEffect.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
         root.axis = .vertical
-        root.spacing = Metrics.spacing
+        root.spacing = KeyboardMetrics.spacing
         root.translatesAutoresizingMaskIntoConstraints = false
         addSubview(root)
         NSLayoutConstraint.activate([
@@ -105,24 +77,24 @@ public final class MathKeyboardPanel: UIView {
             KeyboardFeedback.shared.modeChange()
             self.reloadCurrentBody()
         }
-        addLine(categoryBar, height: Metrics.category)
-        favoritesRow.spacing = 5
+        addLine(categoryBar, height: KeyboardMetrics.categoryHeight)
+        favoritesRow.spacing = KeyboardMetrics.keySpacing
         favoritesRow.distribution = .fillEqually
-        addLine(favoritesRow, height: Metrics.favorites)
+        addLine(favoritesRow, height: KeyboardMetrics.favoritesHeight)
         body.axis = .vertical
-        body.spacing = 5
+        body.spacing = KeyboardMetrics.rowSpacing
         body.distribution = .fillEqually
         root.addArrangedSubview(body)
-        bodyHeight = body.heightAnchor.constraint(equalToConstant: Metrics.bodyNormal)
+        bodyHeight = body.heightAnchor.constraint(equalToConstant: KeyboardMetrics.bodyNormalHeight)
         bodyHeight.priority = .defaultHigh
         bodyHeight.isActive = true
-        symbolRow.spacing = 4
+        symbolRow.spacing = KeyboardMetrics.keySpacing
         symbolRow.distribution = .fillEqually
         for value in ["{", "}", "(", ")", "^", "_", "\\", "$"] {
-            symbolRow.addArrangedSubview(key(value) { [weak self] in self?.emit(.text(value)) })
+            symbolRow.addArrangedSubview(key(value) { [weak self] in self?.insertText(value) })
         }
-        addLine(symbolRow, height: Metrics.symbols)
-        navigationRow.spacing = 5
+        addLine(symbolRow, height: KeyboardMetrics.symbolsHeight)
+        navigationRow.spacing = KeyboardMetrics.keySpacing
         navigationRow.distribution = .fillEqually
         previousSlotButton.onTap = { [weak self] in self?.emit(.previousSlot) }
         nextSlotButton.onTap = { [weak self] in self?.emit(.nextSlot) }
@@ -131,58 +103,34 @@ public final class MathKeyboardPanel: UIView {
         for button in [previousSlotButton, undoButton, redoButton, nextSlotButton] {
             navigationRow.addArrangedSubview(button)
         }
-        addLine(navigationRow, height: Metrics.navigation)
-        bottomRow.spacing = 5
+        addLine(navigationRow, height: KeyboardMetrics.navigationHeight)
+        bottomRow.spacing = KeyboardMetrics.spacing
         bottomRow.distribution = .fill
         globe.isHidden = true
         globe.onTouchEvent = { [weak self] event in
             guard let self, let event else { return }
             self.onSwitchKeyboard?(self.globe, event)
         }
+        draftButton.onTap = { [weak self] in self?.onToggleDraft?() }
         spaceKey.onTap = { [weak self] in self?.emit(.text(" ")) }
-        dismissButton.onTap = { [weak self] in self?.onDismiss?() }
-        dismissButton.isHidden = true
         returnButton.onTap = { [weak self] in self?.emit(.text("\n")) }
         deleteButton.onTap = { [weak self] in self?.emit(.deleteBackward) }
         deleteRepeatGesture.minimumPressDuration = 0.35
         deleteRepeatGesture.allowableMovement = .greatestFiniteMagnitude
         deleteRepeatGesture.cancelsTouchesInView = true
         deleteButton.addGestureRecognizer(deleteRepeatGesture)
-        for view in [globe, spaceKey, dismissButton, returnButton, deleteButton] {
+        for view in [globe, draftButton, spaceKey, returnButton, deleteButton] {
             bottomRow.addArrangedSubview(view)
         }
-        let switchWidth = globe.widthAnchor.constraint(equalToConstant: Metrics.globe)
-        let dismissWidth = dismissButton.widthAnchor.constraint(equalToConstant: Metrics.dismiss)
-        for width in [switchWidth, dismissWidth] {
-            width.priority = UILayoutPriority(999)
-            width.isActive = true
+        let widths: [(UIView, CGFloat)] = [(globe, 44), (draftButton, 44), (returnButton, 64), (deleteButton, 52)]
+        for (view, width) in widths {
+            let constraint = view.widthAnchor.constraint(equalToConstant: width)
+            constraint.priority = UILayoutPriority(999)
+            constraint.isActive = true
         }
-        returnButton.widthAnchor.constraint(equalToConstant: Metrics.returnKey).isActive = true
-        deleteButton.widthAnchor.constraint(equalToConstant: Metrics.delete).isActive = true
         spaceKey.setContentHuggingPriority(.defaultLow, for: .horizontal)
         spaceKey.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        addLine(bottomRow, height: Metrics.bottom)
-        trackpadOverlay.alpha = 0
-        trackpadOverlay.isHidden = true
-        trackpadOverlay.isUserInteractionEnabled = false
-        trackpadOverlay.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(trackpadOverlay)
-        NSLayoutConstraint.activate([
-            trackpadOverlay.leadingAnchor.constraint(equalTo: leadingAnchor),
-            trackpadOverlay.trailingAnchor.constraint(equalTo: trailingAnchor),
-            trackpadOverlay.topAnchor.constraint(equalTo: topAnchor),
-            trackpadOverlay.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
-        trackpadLabel.text = "滑动移动光标"
-        trackpadLabel.font = .systemFont(ofSize: 12, weight: .semibold)
-        trackpadLabel.textColor = .secondaryLabel
-        trackpadLabel.textAlignment = .center
-        trackpadLabel.translatesAutoresizingMaskIntoConstraints = false
-        trackpadOverlay.contentView.addSubview(trackpadLabel)
-        NSLayoutConstraint.activate([
-            trackpadLabel.centerXAnchor.constraint(equalTo: trackpadOverlay.contentView.centerXAnchor),
-            trackpadLabel.topAnchor.constraint(equalTo: trackpadOverlay.contentView.topAnchor, constant: 8)
-        ])
+        addLine(bottomRow, height: KeyboardMetrics.bottomHeight)
         trackpadDot.backgroundColor = .label
         trackpadDot.layer.cornerRadius = 1.5
         trackpadDot.layer.shadowColor = UIColor.black.cgColor
@@ -221,8 +169,16 @@ public final class MathKeyboardPanel: UIView {
         redoButton.isEnabled = redo
     }
 
+    public func setDrafting(_ active: Bool) {
+        draftButton.isOn = active
+        draftButton.accessibilityLabel = active ? "返回直接输入" : "草稿模式"
+    }
+
     public func setCompact(_ compact: Bool) {
-        bodyHeight.constant = compact ? Metrics.bodyCompact : Metrics.bodyNormal
+        guard self.compact != compact else { return }
+        self.compact = compact
+        bodyCache.removeAll()
+        applyLayout()
     }
 
     public func configure(_ newLayout: KeyboardLayout) {
@@ -237,6 +193,8 @@ public final class MathKeyboardPanel: UIView {
     public func cancelTracking() {
         deleteRepeatTimer?.invalidate()
         deleteRepeatTimer = nil
+        deleteRepetitions = 0
+        deleteButton.setPressed(false)
         trackpad.cancel()
         alternatePicker.cancel()
     }
@@ -244,21 +202,29 @@ public final class MathKeyboardPanel: UIView {
     public func prepareFeedback() { KeyboardFeedback.shared.prepare() }
 
     public func preferredHeight(compact: Bool) -> CGFloat {
-        var height = Metrics.category + (compact ? Metrics.bodyCompact : Metrics.bodyNormal) + Metrics.bottom
-        var count = 3
-        if !layout.shortcuts.isEmpty { height += Metrics.favorites; count += 1 }
-        if layout.showsSymbolRow { height += Metrics.symbols; count += 1 }
-        if layout.showsNavigationRow { height += Metrics.navigation; count += 1 }
-        return height + CGFloat(count - 1) * Metrics.spacing
+        KeyboardMetrics.panelHeight(
+            compact: compact,
+            showsFavorites: showsFavorites(compact),
+            showsSymbols: showsSymbols(compact),
+            showsNavigation: showsNavigation(compact)
+        )
     }
+
+    private func showsFavorites(_ compact: Bool) -> Bool { !compact && !layout.shortcuts.isEmpty }
+    private func showsSymbols(_ compact: Bool) -> Bool { !compact && layout.showsSymbolRow }
+    private func showsNavigation(_ compact: Bool) -> Bool { !compact && layout.showsNavigationRow }
 
     private func applyLayout() {
         if !layout.categories.contains(selectedCategory) { selectedCategory = layout.defaultCategory }
         categoryBar.configure(layout.categories, selected: selectedCategory)
         rebuildFavorites()
-        symbolRow.isHidden = !layout.showsSymbolRow
-        navigationRow.isHidden = !layout.showsNavigationRow
-        KeyboardFeedback.shared.isEnabled = layout.hapticsEnabled
+        favoritesRow.isHidden = !showsFavorites(compact)
+        symbolRow.isHidden = !showsSymbols(compact)
+        navigationRow.isHidden = !showsNavigation(compact)
+        body.spacing = KeyboardMetrics.rowSpacing(compact: compact)
+        bodyHeight.constant = KeyboardMetrics.bodyHeight(compact: compact)
+        KeyboardFeedback.shared.isHapticsEnabled = layout.hapticsEnabled
+        KeyboardFeedback.shared.isSoundEnabled = layout.keyClicksEnabled
         KeyboardFeedback.shared.prepare()
         reloadCurrentBody()
         setNeedsLayout()
@@ -269,13 +235,12 @@ public final class MathKeyboardPanel: UIView {
             favoritesRow.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
-        favoritesRow.isHidden = layout.shortcuts.isEmpty
         for shortcut in layout.shortcuts {
             switch shortcut {
             case .text(let value):
-                favoritesRow.addArrangedSubview(key(value, alternates: KeyboardAlternate.options(for: value)) { [weak self] in
+                favoritesRow.addArrangedSubview(key(value, alternates: KeyboardAlternate.options(for: value), style: .template) { [weak self] in
                     guard let self else { return }
-                    self.emit(.text(value == "×" ? MathSymbol.multiplication.output(self.symbolOutput) : value))
+                    self.insertText(value == "×" ? MathSymbol.multiplication.output(self.symbolOutput) : value)
                 })
             case .template(let template):
                 favoritesRow.addArrangedSubview(templateKey(template))
@@ -288,16 +253,15 @@ public final class MathKeyboardPanel: UIView {
             body.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
+        shiftButton = nil
         let rows: [UIStackView]
         if selectedCategory == .matrix {
             rows = buildMatrixRows()
+        } else if let cached = bodyCache[selectedCategory] {
+            rows = cached
         } else {
-            if let cached = bodyCache[selectedCategory] {
-                rows = cached
-            } else {
-                rows = buildRows(for: selectedCategory)
-                bodyCache[selectedCategory] = rows
-            }
+            rows = buildRows(for: selectedCategory)
+            bodyCache[selectedCategory] = rows
         }
         for row in rows { body.addArrangedSubview(row) }
     }
@@ -305,30 +269,17 @@ public final class MathKeyboardPanel: UIView {
     private func buildRows(for category: KeyboardCategory) -> [UIStackView] {
         switch category {
         case .letters:
-            var rows = [textRow(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]),
-                        textRow(["+", "-", "×", "/", "="])]
-            for letters in ["qwertyuiop", "asdfghjkl", "zxcvbnm"] {
-                let row = textRow(letters.map { uppercase ? String($0).uppercased() : String($0) })
-                if letters == "zxcvbnm" {
-                    row.insertArrangedSubview(key(uppercase ? "⇧●" : "⇧", accessibility: "切换大小写") { [weak self] in
-                        guard let self else { return }
-                        self.uppercase.toggle()
-                        self.bodyCache[.letters] = nil
-                        self.reloadCurrentBody()
-                    }, at: 0)
-                }
-                rows.append(row)
-            }
-            return rows
+            return buildLetterRows()
         case .math:
             let symbols = MathSymbol.allCases
-            let width = (symbols.count + 2) / 3
-            return stride(from: 0, to: symbols.count, by: width).map { start in
+            return stride(from: 0, to: symbols.count, by: 9).map { start in
                 let row = line()
-                for symbol in symbols[start..<min(start + width, symbols.count)] {
-                    row.addArrangedSubview(key(symbol.label, accessibility: symbol.label, alternates: KeyboardAlternate.options(for: symbol.label)) { [weak self] in
+                for symbol in symbols[start..<min(start + 9, symbols.count)] {
+                    row.addArrangedSubview(key(symbol.label, accessibility: symbol.label,
+                                               alternates: KeyboardAlternate.options(for: symbol.label),
+                                               style: .template) { [weak self] in
                         guard let self else { return }
-                        self.emit(.text(symbol.output(self.symbolOutput)))
+                        self.insertText(symbol.output(self.symbolOutput))
                     })
                 }
                 return row
@@ -336,12 +287,13 @@ public final class MathKeyboardPanel: UIView {
         case .numbers:
             return [textRow(["1", "2", "3", "+", "-"]),
                     textRow(["4", "5", "6", "×", "/"]),
-                    textRow(["7", "8", "9", "0", ".", "="])]
+                    textRow(["7", "8", "9", "0", "."]),
+                    textRow(["=", "(", ")", ",", "%"])]
         case .templates:
             let templates = FormulaTemplate.allCases.filter { $0 != .cubeRoot && $0 != .fourthRoot }
-            return stride(from: 0, to: templates.count, by: 6).map { start in
+            return stride(from: 0, to: templates.count, by: 4).map { start in
                 let row = line()
-                for template in templates[start..<min(start + 6, templates.count)] {
+                for template in templates[start..<min(start + 4, templates.count)] {
                     row.addArrangedSubview(templateKey(template))
                 }
                 return row
@@ -349,6 +301,35 @@ public final class MathKeyboardPanel: UIView {
         case .matrix:
             return buildMatrixRows()
         }
+    }
+
+    private func buildLetterRows() -> [UIStackView] {
+        var rows: [UIStackView] = []
+        if !compact {
+            rows.append(textRow(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]))
+            rows.append(textRow(["+", "-", "×", "/", "="]))
+        } else {
+            rows.append(textRow(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]))
+        }
+        for letters in ["qwertyuiop", "asdfghjkl", "zxcvbnm"] {
+            let row = line()
+            if letters == "zxcvbnm" {
+                let shift = MathKeyButton(systemImage: caseController.isUppercased ? "shift.fill" : "shift",
+                                          accessibility: "切换大小写", style: .key, pointSize: 16)
+                shift.onTap = { [weak self] in self?.toggleShift() }
+                shiftButton = shift
+                row.addArrangedSubview(shift)
+            }
+            for letter in letters {
+                let value = caseController.isUppercased ? String(letter).uppercased() : String(letter)
+                row.addArrangedSubview(key(value, accessibility: value,
+                                           alternates: KeyboardAlternate.options(for: String(letter))) { [weak self] in
+                    self?.insertText(value)
+                })
+            }
+            rows.append(row)
+        }
+        return rows
     }
 
     private func buildMatrixRows() -> [UIStackView] {
@@ -363,7 +344,7 @@ public final class MathKeyboardPanel: UIView {
             let label = UILabel()
             label.text = isRow ? "\(rows) 行" : "\(columns) 列"
             label.textAlignment = .center
-            label.font = .systemFont(ofSize: 13, weight: .medium)
+            label.font = .systemFont(ofSize: 14, weight: .medium)
             label.textColor = .secondaryLabel
             label.adjustsFontSizeToFitWidth = true
             dimensions.addArrangedSubview(label)
@@ -410,7 +391,7 @@ public final class MathKeyboardPanel: UIView {
 
     private func line() -> UIStackView {
         let row = UIStackView()
-        row.spacing = 4
+        row.spacing = KeyboardMetrics.keySpacing
         row.distribution = .fillEqually
         return row
     }
@@ -418,24 +399,53 @@ public final class MathKeyboardPanel: UIView {
     private func textRow(_ values: [String]) -> UIStackView {
         let row = line()
         for value in values {
-            row.addArrangedSubview(key(value, alternates: KeyboardAlternate.options(for: value)) { [weak self] in
+            row.addArrangedSubview(key(value, alternates: KeyboardAlternate.options(for: value), style: .template) { [weak self] in
                 guard let self else { return }
-                self.emit(.text(value == "×" ? MathSymbol.multiplication.output(self.symbolOutput) : value))
+                self.insertText(value == "×" ? MathSymbol.multiplication.output(self.symbolOutput) : value)
             })
         }
         return row
     }
 
     private func templateKey(_ template: FormulaTemplate) -> MathKeyButton {
-        key(template.label, accessibility: template.name, alternates: template == .squareRoot ? KeyboardAlternate.roots : []) { [weak self] in self?.emit(.template(template)) }
+        key(template.label, accessibility: template.name,
+            alternates: template == .squareRoot ? KeyboardAlternate.roots : [], style: .template) { [weak self] in
+            self?.emit(.template(template))
+        }
     }
 
-    private func key(_ title: String, accessibility: String? = nil, alternates: [KeyboardAlternate] = [], action: @escaping () -> Void) -> MathKeyButton {
-        let button = MathKeyButton(title: title, accessibility: accessibility)
+    private func key(_ title: String, accessibility: String? = nil, alternates: [KeyboardAlternate] = [],
+                     style: MathKeyButton.Style = .key, action: @escaping () -> Void) -> MathKeyButton {
+        let fontSize = style == .template ? KeyboardMetrics.templateFontSize : KeyboardMetrics.keyFontSize
+        let button = MathKeyButton(title: title, accessibility: accessibility, style: style, fontSize: fontSize)
         button.onTap = action
-        button.allowsTrackpad = true
         alternatePicker.bind(button, options: alternates)
         return button
+    }
+
+    private func toggleShift() {
+        caseController.toggleShift(at: Date.timeIntervalSinceReferenceDate)
+        KeyboardFeedback.shared.selectionChanged()
+        bodyCache[.letters] = nil
+        reloadCurrentBody()
+        updateShiftButton()
+    }
+
+    private func updateShiftButton() {
+        shiftButton?.setImage(UIImage(systemName: caseController.isUppercased ? "shift.fill" : "shift",
+                                      withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .regular)))
+        shiftButton?.isOn = caseController.isCapsLocked
+    }
+
+    private func insertText(_ value: String) {
+        emit(.text(value))
+        guard caseController.isUppercased else { return }
+        let previous = caseController.state
+        caseController.didInsertText(value)
+        guard caseController.state != previous else { return }
+        bodyCache[.letters] = nil
+        if selectedCategory == .letters { reloadCurrentBody() }
+        updateShiftButton()
     }
 
     private func emit(_ command: FormulaEdit) { onAction?(.edit(command)) }
@@ -443,34 +453,41 @@ public final class MathKeyboardPanel: UIView {
     @objc private func repeatDelete(_ gesture: UILongPressGestureRecognizer) {
         switch gesture.state {
         case .began:
+            deleteRepetitions = 0
+            deleteButton.setPressed(true)
             KeyboardFeedback.shared.selectionChanged()
             emit(.deleteBackward)
-            deleteRepeatTimer?.invalidate()
-            let timer = Timer(timeInterval: 0.075, repeats: true) { [weak self] _ in
-                self?.emit(.deleteBackward)
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            deleteRepeatTimer = timer
+            scheduleDelete(after: DeleteRepeatSchedule.initialDelay)
         case .ended, .cancelled, .failed:
             deleteRepeatTimer?.invalidate()
             deleteRepeatTimer = nil
+            deleteButton.setPressed(false)
         default:
             break
         }
     }
 
+    private func scheduleDelete(after delay: TimeInterval) {
+        deleteRepeatTimer?.invalidate()
+        let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.emit(.deleteBackward)
+            self.deleteRepetitions += 1
+            self.scheduleDelete(after: DeleteRepeatSchedule.interval(after: self.deleteRepetitions))
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        deleteRepeatTimer = timer
+    }
+
     private func beginTrackpad() {
         trackpadGeneration += 1
-        trackpadOverlay.isHidden = false
         trackpadDot.isHidden = false
-        trackpadOverlay.alpha = 0
         trackpadDot.alpha = 0
-        let size = CGSize(width: 3, height: 28)
+        let size = CGSize(width: 3, height: 24)
         trackpadDot.bounds = CGRect(origin: .zero, size: size)
         trackpadDot.center = CGPoint(x: bounds.midX, y: bounds.midY)
-        UIView.animate(withDuration: 0.16, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
-            self.trackpadOverlay.alpha = 1
-            self.root.alpha = 0.28
+        UIView.animate(withDuration: 0.14, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+            self.root.alpha = 0.55
             self.trackpadDot.alpha = 1
         }
         KeyboardFeedback.shared.modeChange()
@@ -479,13 +496,11 @@ public final class MathKeyboardPanel: UIView {
     private func endTrackpad() {
         trackpadGeneration += 1
         let generation = trackpadGeneration
-        UIView.animate(withDuration: 0.16, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
-            self.trackpadOverlay.alpha = 0
+        UIView.animate(withDuration: 0.14, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
             self.root.alpha = 1
             self.trackpadDot.alpha = 0
         } completion: { _ in
             guard self.trackpadGeneration == generation else { return }
-            self.trackpadOverlay.isHidden = true
             self.trackpadDot.isHidden = true
         }
         KeyboardFeedback.shared.modeChange()

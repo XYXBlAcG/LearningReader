@@ -18,6 +18,18 @@ struct PracticeSettingsView:View {
                     DatePicker("提醒时间",selection:Binding(get:{Calendar.current.date(bySettingHour:practice.settings.hour,minute:practice.settings.minute,second:0,of:Date()) ?? Date()},set:{value in var settings=practice.settings;settings.hour=Calendar.current.component(.hour,from:value);settings.minute=Calendar.current.component(.minute,from:value);practice.configure(settings)}),displayedComponents:.hourAndMinute)
                     Toggle("通知预览题干",isOn:Binding(get:{practice.settings.preview},set:{value in var settings=practice.settings;settings.preview=value;practice.configure(settings)}))
                 }
+                Section("英语词卡") {
+                    Stepper("每轮建议复习 \(practice.englishSettings.dueLimit) 张", value: Binding(get: { practice.englishSettings.dueLimit }, set: {
+                        var settings = practice.englishSettings
+                        settings.dueLimit = $0
+                        practice.configureEnglish(settings)
+                    }), in: 1...100)
+                    Stepper("每日最多学 \(practice.englishSettings.newLimit) 个新词", value: Binding(get: { practice.englishSettings.newLimit }, set: {
+                        var settings = practice.englishSettings
+                        settings.newLimit = $0
+                        practice.configureEnglish(settings)
+                    }), in: 0...100)
+                }
         }.navigationTitle("复习与提醒")
         .alert("复习设置",isPresented:Binding(get:{practice.issue != nil},set:{if !$0 {practice.issue=nil}})){Button("知道了"){practice.issue=nil}}message:{Text(practice.issue ?? "")}
     }

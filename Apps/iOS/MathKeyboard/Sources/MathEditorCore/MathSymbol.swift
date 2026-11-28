@@ -6,7 +6,7 @@ public enum MathSymbol: String, CaseIterable, Sendable {
     case alpha, beta, gamma, delta, epsilon, theta, pi, lambda, mu, sigma, phi, omega, infinity
     case lessEqual, greaterEqual, notEqual, approximate, arrow, plusMinus, multiplication
     case element, union, intersection, forall, exists, negation, implies, equivalent, real, integer
-    case partial, nabla
+    case partial, nabla, angle, perpendicular, parallel
     public var label: String {
         switch self {
         case .alpha: return "α"
@@ -41,6 +41,9 @@ public enum MathSymbol: String, CaseIterable, Sendable {
         case .integer: return "ℤ"
         case .partial: return "∂"
         case .nabla: return "∇"
+        case .angle: return "∠"
+        case .perpendicular: return "⊥"
+        case .parallel: return "∥"
         }
     }
     public func output(_ mode: SymbolOutput) -> String {
@@ -65,6 +68,9 @@ public enum MathSymbol: String, CaseIterable, Sendable {
         case .equivalent: return "\\Leftrightarrow"
         case .real: return "\\mathbb{R}"
         case .integer: return "\\mathbb{Z}"
+        case .angle: return "\\angle"
+        case .perpendicular: return "\\perp"
+        case .parallel: return "\\parallel"
         default: return "\\" + rawValue
         }
     }

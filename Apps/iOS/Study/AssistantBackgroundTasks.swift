@@ -1,21 +1,35 @@
 import BackgroundTasks
+import AICore
+import Network
 import SwiftUI
 import UIKit
 import UserNotifications
 
-struct AssistantTaskDestination: Codable, Equatable, Hashable, Sendable {
+struct AssistantTaskDestination: Codable, Equatable, Hashable, Sendable, Identifiable {
     enum Kind: String, Codable, Sendable {
-        case ask, agent, weeklyPaper
+        case ask, agent, weeklyPaper, integralOCR, integralReview, englishReview, englishOCR, englishGeneration, explanation, classroom, classroomChat, studyItems, report
         var title: String {
             switch self {
             case .ask: "问 AI"
             case .agent: "Agent"
-            case .weeklyPaper: "周日自习卷"
+            case .weeklyPaper: "定时生成"
+            case .integralOCR: "公式识别"
+            case .integralReview: "积分 AI 复核"
+            case .englishReview: "英语批改"
+            case .englishOCR: "英语照片转写"
+            case .englishGeneration: "生成英语试卷"
+            case .explanation: "讲一讲"
+            case .classroom: "课堂整理"
+            case .classroomChat: "课堂问答"
+            case .studyItems: "生成复习材料"
+            case .report: "学习报告"
             }
         }
     }
     let kind: Kind
     let id: UUID
+    var selection: Int? = nil
+    var resultID: UUID? = nil
 }
 
 @MainActor
@@ -24,60 +38,109 @@ final class AssistantBackgroundTasks: ObservableObject {
     nonisolated static let notificationKey = "assistantTask"
     nonisolated static let notificationPreference = "assistantTaskNotifications"
 
-    struct Activity: Identifiable, Equatable {
-        enum State: String { case running = "运行中", approval = "等待批准", complete = "已完成", interrupted = "已中断" }
+    struct Activity: Identifiable, Equatable, Codable {
+        enum State: String, Codable {
+            case running = "运行中", approval = "等待批准", complete = "已完成"
+            case waitingForNetwork = "等待网络", interrupted = "已中断", failed = "失败", cancelled = "已取消"
+
+            var isActive: Bool { self == .running || self == .approval }
+        }
         let id: UUID
         let destination: AssistantTaskDestination
         var state: State
+        let detail: String?
+        let startedAt: Date
+        var seen = false
+        var issue: String?
+        var recoverable: Bool?
         var label: String { destination.kind.title + " · " + state.rawValue }
     }
 
     private struct Lease {
+        let attempt: UUID
         let identifier: String
         let expire: @MainActor () -> Void
+        let cancel: (@MainActor () -> Void)?
         var fallback: UIBackgroundTaskIdentifier = .invalid
         var task: BGTask?
         var expired = false
     }
 
-    @Published private(set) var activities: [Activity] = []
+    @Published private(set) var activities: [Activity] = [] {
+        didSet { save() }
+    }
+    @Published private(set) var storageIssue: String?
     @Published var notificationDestination: AssistantTaskDestination?
     var visibleAgentID: UUID?
+    var visibleAskID: UUID?
     var visibleKind: AssistantTaskDestination.Kind?
     private var leases: [UUID: Lease] = [:]
+    private let directory: URL
+    private var file: URL { directory.appendingPathComponent("activities.json") }
+    private var canSave = true
+    private var resumeHandler: (@MainActor (Activity, AssistantResumeInput?) async throws -> Bool)?
+    private var monitor: NWPathMonitor?
+    private var online: Bool?
+    private var retryBudgets: Set<UUID> = []
+    private var reconnectTask: Task<Void, Never>?
+    @Published private var resuming: Set<UUID> = []
+    private var resultHosts: [UUID] = []
+    var hasResultHost: Bool { !resultHosts.isEmpty }
     private var prefix: String { (Bundle.main.bundleIdentifier ?? "chatgpt.nice114514.MathLearning") + ".assistant." }
 
-    func begin(_ id: UUID, destination: AssistantTaskDestination, expire: @escaping @MainActor () -> Void) {
-        guard leases[id] == nil else { return }
-        activities.removeAll { $0.destination == destination }
-        activities.insert(.init(id: id, destination: destination, state: .running), at: 0)
-        let identifier = prefix + id.uuidString
-        leases[id] = Lease(identifier: identifier, expire: expire)
+    init(directory: URL = URL.applicationSupportDirectory.appendingPathComponent("LearningReader/AssistantTasks")) {
+        self.directory = directory
+        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        do {
+            activities = try JSONDecoder().decode([Activity].self, from: Data(contentsOf: file)).map {
+                var value = $0
+                if value.state.isActive { value.state = .interrupted; value.seen = false }
+                return value
+            }
+            save()
+        } catch {
+            canSave = false
+            storageIssue = "无法读取任务记录：" + error.localizedDescription
+        }
+    }
+
+    @discardableResult
+    func begin(_ id: UUID, destination: AssistantTaskDestination, detail: String? = nil, recoverable: Bool = false,
+               cancel: (@MainActor () -> Void)? = nil, expire: @escaping @MainActor () -> Void) -> UUID? {
+        guard leases[id] == nil else { return nil }
+        let previous = activities.first { $0.id == id }
+        activities = [.init(id: id, destination: destination, state: .running, detail: detail ?? previous?.detail,
+                            startedAt: previous?.startedAt ?? .now, recoverable: recoverable)]
+            + activities.filter { $0.id != id }
+        let attempt = UUID()
+        let identifier = prefix + attempt.uuidString
+        leases[id] = Lease(attempt: attempt, identifier: identifier, expire: expire, cancel: cancel)
         if #available(iOS 26.0, *), UIApplication.shared.applicationState != .background {
             let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
-                Task { @MainActor in self.attach(task, to: id) }
+                Task { @MainActor in self.attach(task, to: id, attempt: attempt) }
             }
             if registered {
                 let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: "知序 · " + destination.kind.title, subtitle: "正在处理")
                 request.strategy = .fail
-                do { try BGTaskScheduler.shared.submit(request); return }
+                do { try BGTaskScheduler.shared.submit(request); return attempt }
                 catch { }
             }
         }
         leases[id]?.fallback = UIApplication.shared.beginBackgroundTask(withName: destination.kind.title) {
-            Task { @MainActor in self.expire(id) }
+            Task { @MainActor in self.expire(id, attempt: attempt) }
         }
+        return attempt
     }
 
     @available(iOS 26.0, *)
-    private func attach(_ task: BGTask, to id: UUID) {
-        guard let task = task as? BGContinuedProcessingTask, leases[id] != nil else {
+    private func attach(_ task: BGTask, to id: UUID, attempt: UUID) {
+        guard let task = task as? BGContinuedProcessingTask, let lease = leases[id], lease.attempt == attempt, !lease.expired else {
             task.setTaskCompleted(success: false)
             return
         }
         leases[id]?.task = task
         task.progress.totalUnitCount = 100
-        task.expirationHandler = { Task { @MainActor in self.expire(id) } }
+        task.expirationHandler = { Task { @MainActor in self.expire(id, attempt: attempt) } }
     }
 
     func progress(_ id: UUID, units: Int) {
@@ -95,8 +158,193 @@ final class AssistantBackgroundTasks: ObservableObject {
         else { clearApprovalNotification(id) }
     }
 
-    func finish(_ id: UUID, success: Bool, cancelled: Bool = false) {
-        guard let lease = leases.removeValue(forKey: id) else { return }
+    func finish(_ id: UUID, attempt: UUID? = nil, success: Bool, cancelled: Bool = false,
+                issue: String? = nil, error: Error? = nil) {
+        guard let current = leases[id], attempt == nil || attempt == current.attempt,
+              let lease = leases.removeValue(forKey: id) else { return }
+        if !lease.expired { release(lease, success: success) }
+        guard let index = activities.firstIndex(where: { $0.id == id }) else { return }
+        var activity = activities[index]
+        if activity.state == .approval { clearApprovalNotification(id) }
+        if lease.expired { activity.state = .interrupted }
+        else if success { activity.state = .complete }
+        else if cancelled { activity.state = .cancelled }
+        else if activity.recoverable == true, let error, AIConnectivity.permitsResume(error) {
+            activity.state = .waitingForNetwork
+        } else { activity.state = .failed }
+        activity.issue = issue ?? error?.localizedDescription
+        if lease.expired && activity.issue == nil { activity.issue = "iOS 已暂停后台执行，可以继续任务。" }
+        activities[index] = activity
+        if activity.state != .waitingForNetwork && activity.state != .cancelled { notify(activity) }
+        scheduleReconnectRetry()
+    }
+
+    @discardableResult
+    func completeSavedResult(_ id: UUID) -> Bool {
+        guard leases[id] == nil,
+              let index = activities.firstIndex(where: { $0.id == id }),
+              [.waitingForNetwork, .interrupted, .failed].contains(activities[index].state) else { return false }
+        var activity = activities[index]
+        activity.state = .complete
+        activity.seen = false
+        activity.issue = nil
+        activities[index] = activity
+        retryBudgets.remove(id)
+        notify(activity)
+        return true
+    }
+
+    func acknowledge(_ destination: AssistantTaskDestination) {
+        let matching = activities.indices.filter { activities[$0].destination == destination && !activities[$0].state.isActive && !activities[$0].seen }
+        guard !matching.isEmpty else { return }
+        var updated = activities
+        for index in matching { updated[index].seen = true }
+        activities = updated
+    }
+
+    func configureRecovery(_ handler: @escaping @MainActor (Activity, AssistantResumeInput?) async throws -> Bool) {
+        resumeHandler = handler
+        guard monitor == nil else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let connected = path.status == .satisfied
+            Task { @MainActor in self?.networkChanged(connected) }
+        }
+        monitor.start(queue: DispatchQueue(label: "LearningReader.AssistantNetwork"))
+        self.monitor = monitor
+    }
+
+    func canResume(_ destination: AssistantTaskDestination) -> Bool {
+        guard let activity = activities.first(where: { $0.destination == destination }), activity.recoverable == true else { return false }
+        return [.waitingForNetwork, .interrupted, .failed].contains(activity.state) && !resuming.contains(activity.id)
+    }
+
+    func resume(_ destination: AssistantTaskDestination, automatic: Bool = false) {
+        guard let activity = activities.first(where: { $0.destination == destination }),
+              canResume(destination), let resumeHandler, resuming.insert(activity.id).inserted else { return }
+        Task {
+            defer { resuming.remove(activity.id) }
+            do {
+                let input = try await Task.detached { [directory] in
+                    try AssistantResumeStore(directory: directory).load(activity.id)
+                }.value
+                guard activities.first(where: { $0.id == activity.id })?.state == activity.state else { return }
+                if automatic { retryBudgets.insert(activity.id) }
+                let started = try await resumeHandler(activity, input)
+                if !started && automatic { retryBudgets.remove(activity.id) }
+            } catch {
+                if let index = activities.firstIndex(where: { $0.id == activity.id && !$0.state.isActive }),
+                   activities[index].state != .cancelled {
+                    activities[index].issue = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    func resumeAfterForeground() {
+        guard online != false else { return }
+        scheduleReconnectRetry()
+    }
+
+    private func networkChanged(_ connected: Bool) {
+        guard online != connected else { return }
+        online = connected
+        if connected {
+            retryBudgets.removeAll()
+            scheduleReconnectRetry()
+        } else {
+            reconnectTask?.cancel()
+            reconnectTask = nil
+        }
+    }
+
+    private func scheduleReconnectRetry() {
+        guard monitor != nil, online != false, reconnectTask == nil,
+              activities.contains(where: { $0.state == .waitingForNetwork && !retryBudgets.contains($0.id) }) else { return }
+        reconnectTask = Task {
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            reconnectTask = nil
+            guard online != false else { return }
+            for activity in activities.reversed() where activity.state == .waitingForNetwork {
+                guard canResume(activity.destination), !retryBudgets.contains(activity.id) else { continue }
+                resume(activity.destination, automatic: true)
+            }
+        }
+    }
+
+    func canCancel(_ id: UUID) -> Bool { leases[id]?.cancel != nil || activities.contains { $0.id == id && $0.state == .waitingForNetwork } }
+    func registerResultHost(_ id: UUID) {
+        resultHosts.removeAll { $0 == id }
+        resultHosts.append(id)
+    }
+    func unregisterResultHost(_ id: UUID) { resultHosts.removeAll { $0 == id } }
+    func isResultHost(_ id: UUID) -> Bool { resultHosts.last == id }
+
+    func cancel(_ id: UUID) {
+        if let lease = leases[id] { lease.cancel?(); return }
+        if let index = activities.firstIndex(where: { $0.id == id && $0.state == .waitingForNetwork }) {
+            activities[index].state = .cancelled
+        }
+    }
+
+    @discardableResult
+    func start(_ destination: AssistantTaskDestination, detail: String, input: AssistantResumeInput? = nil,
+               onEnd: (@MainActor (Error?) -> Void)? = nil,
+               operation: @escaping @MainActor () async throws -> Void) -> Bool {
+        let id = destination.resultID ?? destination.id
+        guard leases[id] == nil else { return false }
+        var work: Task<Void, Never>?
+        guard let attempt = begin(id, destination: destination, detail: detail, recoverable: input != nil,
+                                  cancel: { work?.cancel() }, expire: { work?.cancel() }) else { return false }
+        work = Task {
+            var success = false
+            var failure: Error?
+            defer {
+                onEnd?(failure)
+                finish(id, attempt: attempt, success: success, cancelled: Task.isCancelled, error: failure)
+            }
+            do {
+                if let input {
+                    try await Task.detached { [directory] in
+                        try AssistantResumeStore(directory: directory).save(input, id: id)
+                    }.value
+                }
+                try Task.checkCancellation()
+                try await operation()
+                try Task.checkCancellation()
+                success = true
+            } catch where Task.isCancelled { }
+            catch { failure = error }
+        }
+        return true
+    }
+
+    func remove(_ id: UUID) {
+        guard activities.contains(where: { $0.id == id && !$0.state.isActive }) else { return }
+        activities.removeAll { $0.id == id }
+        retryBudgets.remove(id)
+        let directory = self.directory
+        Task.detached { try? AssistantResumeStore(directory: directory).remove(id) }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["assistant-\(id)-result"])
+    }
+
+    private func save() {
+        guard canSave else { return }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try JSONEncoder().encode(activities).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            storageIssue = nil
+        } catch { storageIssue = "无法保存任务记录：" + error.localizedDescription }
+    }
+
+    private func expire(_ id: UUID, attempt: UUID) {
+        guard let lease = leases[id], lease.attempt == attempt, !lease.expired else { return }
+        leases[id]?.expired = true
+        release(lease, success: false)
+        lease.expire()
+    }
+
+    private func release(_ lease: Lease, success: Bool) {
         if lease.fallback != .invalid { UIApplication.shared.endBackgroundTask(lease.fallback) }
         if let task = lease.task {
             if #available(iOS 26.0, *), let task = task as? BGContinuedProcessingTask, success {
@@ -105,24 +353,6 @@ final class AssistantBackgroundTasks: ObservableObject {
             task.setTaskCompleted(success: success)
         }
         else if #available(iOS 26.0, *) { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: lease.identifier) }
-        guard let index = activities.firstIndex(where: { $0.id == id }) else { return }
-        clearApprovalNotification(id)
-        if cancelled && !lease.expired { activities.remove(at: index); return }
-        activities[index].state = success ? .complete : .interrupted
-        let activity = activities[index]
-        activities.removeAll { $0.id != id && $0.destination.kind == activity.destination.kind && ($0.state == .complete || $0.state == .interrupted) }
-        notify(activity)
-    }
-
-    func acknowledge(_ destination: AssistantTaskDestination) {
-        activities.removeAll { $0.destination == destination && ($0.state == .complete || $0.state == .interrupted) }
-    }
-
-    private func expire(_ id: UUID) {
-        guard let lease = leases[id] else { return }
-        leases[id]?.expired = true
-        lease.expire()
-        finish(id, success: false)
     }
 
     private func clearApprovalNotification(_ id: UUID) {
@@ -132,9 +362,12 @@ final class AssistantBackgroundTasks: ObservableObject {
     }
 
     private func notify(_ activity: Activity) {
+        let destination = activity.destination
+        let showingAgent = destination.kind == .agent && visibleAgentID == destination.id
+        let showingAsk = destination.kind == .ask && visibleKind == .ask && visibleAskID == destination.id
         guard UserDefaults.standard.bool(forKey: Self.notificationPreference),
-              UIApplication.shared.applicationState != .active || visibleKind != activity.destination.kind,
-              let data = try? JSONEncoder().encode(activity.destination) else { return }
+              UIApplication.shared.applicationState != .active || !(showingAgent || showingAsk),
+              let data = try? JSONEncoder().encode(destination) else { return }
         let content = UNMutableNotificationContent()
         content.title = activity.label
         content.body = activity.state == .approval ? "打开知序查看请求" : "打开知序查看任务结果"

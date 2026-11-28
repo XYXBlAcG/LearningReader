@@ -7,76 +7,81 @@ struct LearningHomeView: View {
     @ObservedObject var model: ReaderModel
     @ObservedObject var reader: ReaderController
     @ObservedObject var journal: LearningJournal
+    @ObservedObject var weeklyPapers: WeeklyPracticeWorkspace
     @EnvironmentObject private var practice: PracticeWorkspace
-    @EnvironmentObject private var ai: AIWorkspace
+    @AppStorage(WeeklyPracticeWorkspace.homeVisibilityKey) private var showWeeklyPaper = true
     let onContinue: () -> Void
     let onReview: (UUID) -> Void
     let onOpen: (LearningLocation) -> Void
     let onSettings: () -> Void
     let onCourses: () -> Void
-    let onClassroom: () -> Void
     let onSearch: () -> Void
-    let onPractice: (Int) -> Void
-    let onPDF: () -> Void
-    var onAgent: () -> Void = {}
-    var onGlossary: () -> Void = {}
-    var hasGlossary = false
-    let onAskAI: (HomeAIContext?) -> Void
+    let onDestination: (HomeDestination, HomeAIContext?) -> Void
     var onAssistantTask: (AssistantTaskDestination) -> Void = { _ in }
     var onOpenWeeklyPaper: (WeeklyPracticeRun) -> Void = { _ in }
-    var onRetryWeeklyPaper: () -> Void = {}
+    var onRetryWeeklyPaper: (WeeklyPracticeRun) -> Void = { _ in }
     @State private var now = Date()
+    @State private var reviewSummary = HomeReviewSummary.empty
+    @State private var readingSummary = HomeReadingSummary.empty
+    @State private var reviewWork: Task<Void, Never>?
+    @State private var readingWork: Task<Void, Never>?
     @State private var chapter: ChapterReview?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 12) {
-                WeeklyPracticeCard(workspace:ai.weeklyPapers,onOpen:onOpenWeeklyPaper,onRetry:onRetryWeeklyPaper)
-                HomeCockpitLayout(dashboard: dashboard, actions: actions, now: now, issue: journal.issue, onAssistantTask: onAssistantTask)
-            }
+            let weekly = showWeeklyPaper && (!weeklyPapers.homeRuns.isEmpty || weeklyPapers.nextScheduled != nil)
+                ? WeeklyPracticeRows(workspace: weeklyPapers, onOpen: onOpenWeeklyPaper, onRetry: onRetryWeeklyPaper)
+                : nil
+            HomeCockpitLayout(dashboard: dashboard, actions: actions, issue: journal.issue,
+                              onAssistantTask: onAssistantTask, weekly: weekly, date: now)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 110)
-                .frame(maxWidth: 720)
+                .frame(maxWidth: 920)
                 .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
-        .background(AppTheme.pageBackground)
+        .background(AppTheme.homeBackground.ignoresSafeArea())
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbar { ToolbarItem(placement: .primaryAction) { Button("设置", systemImage: "gearshape", action: onSettings) } }
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button("搜索", systemImage: "magnifyingglass", action: onSearch)
+                Button("设置", systemImage: "gearshape", action: onSettings)
+            }
+        }
         .onChange(of: scenePhase) { _, phase in if phase == .active { now = Date() } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in now = Date() }
+        .onReceive(practice.$items) { updateReviews($0) }
+        .onReceive(journal.$archive) { updateReading($0) }
+        .onChange(of: model.selected?.id) { _, _ in updateReading(journal.archive) }
+        .onChange(of: now) { _, _ in
+            updateReviews(practice.items)
+            updateReading(journal.archive)
+        }
+        .onDisappear { reviewWork?.cancel(); readingWork?.cancel() }
         .sheet(item: $chapter) { item in ChapterReviewEditor(source: item.source, existing: item, journal: journal, onRead: { onOpen(item.source) }) }
     }
 
     @MainActor private var dashboard: HomeDashboard {
-        HomeDashboard(practice: practice, journal: journal, model: model, reader: reader, now: now)
+        HomeDashboard(review: reviewSummary, reading: readingSummary, sessionCurrent: practice.session?.current, model: model, reader: reader)
     }
 
     @MainActor private var actions: HomeActions {
         HomeActions(
             onContinue: continueLearning,
             onReview: onReview,
-            onOpen: onOpen,
             onCourses: onCourses,
-            onClassroom: onClassroom,
-            onSearch: onSearch,
-            onPractice: onPractice,
-            onPDF: onPDF,
-            onAskAI: { openAI() },
-            onAgent: onAgent,
-            onGlossary: onGlossary,
-            onChapter: { chapter = $0 },
-            hasGlossary: hasGlossary
+            onDestination: { onDestination($0, $0 == .assistant ? dashboard.context(model: model, reader: reader) : nil) },
+            onChapter: { chapter = $0 }
         )
     }
 
     @MainActor private func continueLearning() {
-        if reader.state?.hasDocument == true {
+        if reader.state?.hasDocument == true, reader.loadedSourceID == model.selected?.id {
             onContinue()
         } else if let recent = dashboard.recentLocation {
             onOpen(recent)
@@ -85,12 +90,25 @@ struct LearningHomeView: View {
         }
     }
 
-    private func openAI() {
-        onAskAI(currentContext)
+    private func updateReviews(_ items: [PracticeItem]) {
+        reviewWork?.cancel()
+        let date = now
+        reviewWork = Task {
+            guard let value = try? await BackgroundWork.run({ HomeReviewSummary(items: items, now: date) }),
+                  !Task.isCancelled else { return }
+            reviewSummary = value
+        }
     }
 
-    @MainActor private var currentContext: HomeAIContext? {
-        HomeDashboard(practice: practice, journal: journal, model: model, reader: reader, now: now).context(model: model, reader: reader)
+    private func updateReading(_ archive: LearningArchive) {
+        readingWork?.cancel()
+        let date = now
+        let course = model.selected?.id
+        readingWork = Task {
+            guard let value = try? await BackgroundWork.run({ HomeReadingSummary(archive: archive, courseID: course, now: date) }),
+                  !Task.isCancelled else { return }
+            readingSummary = value
+        }
     }
 }
 

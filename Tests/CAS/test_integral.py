@@ -33,6 +33,16 @@ class AntiderivativeTests(unittest.TestCase):
         self.assertEqual(self.check("1", "x+0/(x-1)")["status"], "domainMismatch")
         self.assertEqual(self.check("1", "x+0/(x-1)", "(1,3)")["status"], "correct")
 
+    def test_quadratic_radical_logarithm_respects_both_branches(self):
+        integrand = r"\frac{1}{x\sqrt{x^2+x+1}}"
+        ratio = r"\frac{x+\sqrt{x^2+x+1}-1}{x+\sqrt{x^2+x+1}+1}"
+        result = self.check(integrand, r"\ln(" + ratio + ")")
+        self.assertEqual(result["status"], "domainMismatch")
+        self.assertEqual(result["verified"], r"\left(0, \infty\right)")
+        self.assertEqual(result["missing"], r"\left(-\infty, 0\right)")
+        self.assertEqual(self.check(integrand, r"\ln(" + ratio + ")", r"(0,\infty)")["status"], "correct")
+        self.assertEqual(self.check(integrand, r"\ln\left|" + ratio + r"\right|")["status"], "correct")
+
     def test_derivative_mismatch_has_counterexample_and_does_not_ignore_Cx(self):
         result = self.check("1/x", r"2\ln|x|")
         self.assertEqual(result["status"], "derivativeMismatch")

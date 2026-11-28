@@ -78,6 +78,38 @@ struct SyncFileRecord: Codable {
 struct SyncManifest: Codable {
     var schema = 1
     var files: [String: SyncFileRecord] = [:]
+    var automaticTimeZoneID: String?
+    var lastAutomaticDay: String?
+    var lastBatchID: UUID?
+}
+
+extension SyncPayload {
+    func comparisonData() throws -> Data {
+        var value = self
+        value.updatedAt = Date(timeIntervalSinceReferenceDate: 0)
+        value.courseKey = ""
+        value.deletedKeys = deletedKeys ?? [:]
+        value.journal.deviceID = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+        value.annotations.sort { $0.id.uuidString < $1.id.uuidString }
+        value.studies.sort { $0.id.uuidString < $1.id.uuidString }
+        for i in value.studies.indices { value.studies[i].versions.sort { $0.id.uuidString < $1.id.uuidString } }
+        value.lessons.sort { $0.id.uuidString < $1.id.uuidString }
+        for i in value.lessons.indices {
+            value.lessons[i].drafts.sort { $0.id.uuidString < $1.id.uuidString }
+            value.lessons[i].attachments.sort { $0.id.uuidString < $1.id.uuidString }
+        }
+        value.journal.events.sort { $0.id.uuidString < $1.id.uuidString }
+        value.journal.chapters.sort { $0.id.uuidString < $1.id.uuidString }
+        return try PersonalSyncEncoding.data(value)
+    }
+}
+
+enum PersonalSyncEncoding {
+    static func data<T: Encodable>(_ value: T) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(value)
+    }
 }
 
 enum SyncOwnershipError: LocalizedError {

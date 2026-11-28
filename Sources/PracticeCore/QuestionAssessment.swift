@@ -37,6 +37,7 @@ public struct QuestionAssessmentReference: Codable, Equatable, Identifiable, Sen
 }
 
 public struct QuestionAssessment: Codable, Equatable, Identifiable, Sendable {
+    public static let reflectionByteLimit = 32_000
     public enum Mastery: String, Codable, CaseIterable, Sendable {
         case independent, developing, unable
         public var title: String {
@@ -94,6 +95,7 @@ public struct QuestionAssessment: Codable, Equatable, Identifiable, Sendable {
     public var duration: Duration?
     public var evidence: ReviewEvidence
     public var verification: QuestionVerification?
+    public var reflection: String?
 
     public init(reference: QuestionAssessmentReference, mastery: Mastery, firstStep: FirstStep? = nil,
                 obstacle: Obstacle? = nil, date: Date = Date()) {
@@ -139,6 +141,9 @@ public struct QuestionAssessmentArchive: Codable, Equatable, Sendable {
             }
             try record.evidence.validate()
             try record.verification?.validate()
+            guard (record.reflection?.utf8.count ?? 0) <= QuestionAssessment.reflectionByteLimit else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
         }
         return self
     }
@@ -162,6 +167,10 @@ public struct QuestionAssessmentArchive: Codable, Equatable, Sendable {
         .init(records: matching(courseKey: key), deleted: deleted.filter { $0.value.courseKey == key })
     }
 
+    public func attempts(for reference: QuestionAssessmentReference) -> [QuestionAssessment] {
+        records.filter { $0.reference.questionKey == reference.questionKey }
+    }
+
     public func matching(courseKey: String? = nil, query: String = "", since: Date? = nil,
                          before: Date? = nil, mastery: QuestionAssessment.Mastery? = nil) -> [QuestionAssessment] {
         records.filter { record in
@@ -170,7 +179,7 @@ public struct QuestionAssessmentArchive: Codable, Equatable, Sendable {
                 && (mastery == nil || record.mastery == mastery)
                 && (since.map { record.date >= $0 } ?? true)
                 && (before.map { record.date < $0 } ?? true)
-                && (query.isEmpty || [ref.title, ref.source.path].contains { $0.localizedCaseInsensitiveContains(query) })
+                && (query.isEmpty || [ref.title, ref.source.path, record.reflection ?? ""].contains { $0.localizedCaseInsensitiveContains(query) })
         }
     }
 }
@@ -187,7 +196,7 @@ public final class QuestionAssessmentStore {
     }
 
     public func attempts(for reference: QuestionAssessmentReference) -> [QuestionAssessment] {
-        archive.records.filter { $0.reference.questionKey == reference.questionKey }
+        archive.attempts(for: reference)
     }
 
     public func save(_ record: QuestionAssessment) throws {

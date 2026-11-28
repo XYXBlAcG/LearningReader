@@ -100,7 +100,7 @@ enum PersonalReportBuilder {
                 for lesson in items {
                     let unresolved = lesson.drafts.last?.confirmed != true
                     lines += ["### " + lesson.title, "", "- 课程：\(courseName(lesson.source?.courseID))", "- 日期：\(iso.string(from: lesson.date))", "- 状态：\(unresolved ? "有未确认整理稿" : "已确认笔记")"]
-                    if !lesson.keywords.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { lines += ["- 关键词：\(lesson.keywords)"] }
+                    if !lesson.combinedKeywords.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { lines += ["- 关键词：\(lesson.combinedKeywords)"] }
                     if let draft = lesson.drafts.last { lines += ["", String(draft.text.prefix(options.longReport ? 1600 : 800)), ""] }
                 }
             }
@@ -135,7 +135,7 @@ enum PersonalReportBuilder {
         }
         if options.includeClassroom {
             root["classrooms"] = lessons.filter { matches($0.source?.courseID) }.map { lesson in
-                ["title": lesson.title, "date": iso.string(from: lesson.date), "keywords": lesson.keywords, "draft": String(lesson.drafts.last?.text.prefix(options.longReport ? 1600 : 800) ?? ""), "confirmed": lesson.drafts.last?.confirmed ?? false]
+                ["title": lesson.title, "date": iso.string(from: lesson.date), "keywords": lesson.combinedKeywords, "draft": String(lesson.drafts.last?.text.prefix(options.longReport ? 1600 : 800) ?? ""), "confirmed": lesson.drafts.last?.confirmed ?? false]
             }
         }
         if options.includeNotes {

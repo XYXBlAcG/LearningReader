@@ -14,7 +14,10 @@ final class AITransportTests: XCTestCase {
         do {
             try await client().generate(request("incomplete")) { await capture.set($0) }
             XCTFail("Expected incomplete stream")
-        } catch { XCTAssertEqual(error as? AIError, .incomplete) }
+        } catch {
+            XCTAssertEqual(error as? AIError, .streamDisconnected)
+            XCTAssertTrue(AIConnectivity.permitsResume(error))
+        }
         let output = await capture.text
         XCTAssertEqual(output, "数学公式")
     }
@@ -78,6 +81,12 @@ final class AITransportTests: XCTestCase {
         XCTAssertEqual(states, [.generating, .interrupted])
         XCTAssertFalse(session.running)
         XCTAssertEqual(session.issue, "系统暂停了后台任务")
+        let version = try XCTUnwrap(session.currentVersion?.id)
+        XCTAssertTrue(session.resumeInterrupted())
+        for _ in 0..<500 where session.running { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(session.record.versions.count, 1)
+        XCTAssertEqual(session.currentVersion?.id, version)
+        XCTAssertEqual(session.currentVersion?.status, .complete)
     }
 
     @MainActor

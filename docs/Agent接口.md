@@ -96,11 +96,11 @@ Application Support/LearningReader/Approvals/log.jsonl
 
 工具注册与执行入口：[AgentToolbox](../Apps/iOS/Study/AgentToolbox.swift)；资料工具实现：[AgentToolWorkspace](../Apps/iOS/Study/AgentToolWorkspace.swift)；参数定义在 [AgentContext](../Sources/AICore/AgentContext.swift)。Agent 可列出课程、分页列出/搜索文件、分页读取原文及个人课堂、批注、讲解、复习记录；返回 total 和 nextOffset，未缓存或读取失败明确报错。读取其他课程不切换当前页面，密钥与图片二进制不作为工具文本发送。
 
-`create_exercise`／`create_flashcard` 保存本地待核验草稿，`sourcePath` 可选且必须是已有来源；在 Agent 的“习题草稿”中查看并人工确认加入复习。创建内容由现有批准模式控制。单轮可提交多个工具：只读批量执行，写入按顺序执行并分别审批；单轮数量与单次运行上限以 [AgentLimits](../Sources/AICore/AgentContext.swift) 为准，从断点继续会重新计数。创建笔记／习题/闪卡使用任务与调用 ID 作为幂等键，并有内容级去重；追加笔记按任务与调用 ID 去重。恢复后按原调用重放不会重复；若模型改变调用顺序，追加仍可能重复。分页结果不代表整库总量。
+`create_content` 创建笔记、练习、闪卡与[英语试卷](英语试卷出卷要求.md)。请求与旧调用恢复见 [AgentContentRequest](../Sources/AICore/AgentContentRequest.swift)，本地保存与批准见 [AgentToolWorkspace](../Apps/iOS/Study/AgentToolWorkspace.swift)。个人练习、闪卡从「习题草稿」确认加入复习。批次和恢复规则由 [AgentLimits 与 AgentContext](../Sources/AICore/AgentContext.swift) 定义。
 
 Agent 笔记读取失败禁止覆盖；写盘成功后才发布新状态，失败通过错误提示保留用户输入。原生回归入口：[AgentReliabilityTests](../Apps/iOS/Tests/AgentReliabilityTests.swift)。
 
-「作答自评」通过 `list_user_data` 的 `question_assessments` 类型查询，通过 `read_user_data` 复核细节。条件与结果见 [工具注册表](../Sources/AICore/AgentContext.swift) 和 [资料工作区](../Apps/iOS/Study/AgentToolWorkspace.swift)。
+「作答自评」通过 `list_user_data` 的 `question_assessments` 类型查询，可按复盘正文搜索，并通过 `read_user_data` 复核用户自述和结构化评分。条件与结果见 [资料工作区](../Apps/iOS/Study/AgentToolWorkspace.swift)。
 
 ## 多步任务
 
@@ -108,7 +108,7 @@ Agent 笔记读取失败禁止覆盖；写盘成功后才发布新状态，失�
 
 上下文按模型容量、输出预留与保守字节预算组织，旧结果转为包含调用 ID、来源、分页及创建记录 ID 的检查点；检查点不是课程原文。用户目标不截断，超预算时明确停止。
 
-同一任务及断点恢复保持 OpenCode 会话 ID，复用网络客户端。临时网络失败最多自动重试一次模型请求，不重放已完成的工具；授权和额度错误不自动重试。失败后使用“从断点继续”；应用重开可恢复最近任务，使用原服务配置。
+同一任务及断点恢复保持 OpenCode 会话 ID，并沿用原服务配置和已完成的工具记录。联网续做及任务中心入口见[后台任务](AI学习助手.md#后台任务)。
 
 任务原始结果保存在 Application Support/LearningReader/AgentRuns。完成、失败或取消的任务报告保存在 AgentRuns/Reports（[报告模型](../Apps/iOS/Study/AgentTaskReport.swift)、[历史界面](../Apps/iOS/Study/AgentHistoryView.swift)），Agent 页“历史”可查看步骤、来源、产物、停止原因与 token 用量。连接诊断可在错误卡片导出，仅含步骤、模型、输入字节数、token 用量、HTTP 状态、请求 ID 和耗时，不含 Key 或课程正文。Agent 的 token 用量进入任务诊断与摘要，不计入 AI 使用账本。测试入口：[AgentRuntimeTests](../Apps/iOS/Tests/AgentRuntimeTests.swift)、[AgentContextTests](../Tests/AICoreTests/AgentContextTests.swift)。界面及真实服务的端到端验收由用户操作。
 
@@ -122,7 +122,7 @@ HTTP 200 只表示接口响应成功，不代表 Agent 动作有效。连接诊�
 
 课程文件入口：[本地工作区集成](../Apps/iOS/Study/ReaderCourseWorkspace.swift)、[持久化与课程合并](../Sources/LearningCore/CourseWorkspace.swift)、[路径约束](../Sources/LearningCore/CourseFileWriter.swift)。工具协议以 [AgentToolDefinition](../Sources/AICore/AgentContext.swift) 为准；`courseID` 与 `targetPath` 指定既有课程练习分组中的新路径。iOS 工具只保存本地文件，不调用 GitHub；成功以 `savedLocally` 表示，远端提交只由用户从[本地文件界面](../Apps/iOS/Study/CourseLocalFilesView.swift)发起。
 
-暂存入口：[AgentStagingStore](../Sources/AICore/AgentStagingStore.swift)。`stage_output` 支持直接暂存或从本任务旧调用恢复正文；课程创建失败保留 `artifactID`，可用 `publish_staged_exercise` 重试本地保存，无需模型重写。暂存内容可从“本地文件与提交”保存到课程，或通过个人资料工具的 `staged_outputs` 类型读取。
+暂存入口：[AgentStagingStore](../Sources/AICore/AgentStagingStore.swift)。`stage_output` 支持直接暂存或从本任务旧调用恢复正文。创建失败后用 `create_content` 提交暂存 `artifactID` 和修正后的目标。暂存内容也可从「本地文件与提交」查看。
 
 批准窗口复用 Markdown 与公式阅读组件，正文在屏幕安全区域内滚动，决定按钮保持可见；取消等待会关闭对应窗口。Agent 禁止下滑手势关闭，使用顶部“完成”退出；输入栏的键盘按钮收起键盘，发送时自动结束输入。
 

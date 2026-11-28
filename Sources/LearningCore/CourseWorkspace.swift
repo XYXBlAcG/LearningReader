@@ -6,8 +6,9 @@ public struct CourseLocalFile:Codable,Identifiable,Sendable {
     public var path:String
     public let data:Data
     public var submitted:Bool
-    public init(id:UUID=UUID(),path:String,data:Data,submitted:Bool=false) {
-        self.id=id;self.path=path;self.data=data;self.submitted=submitted
+    public var replaces: Data?
+    public init(id:UUID=UUID(),path:String,data:Data,submitted:Bool=false,replaces:Data?=nil) {
+        self.id=id;self.path=path;self.data=data;self.submitted=submitted;self.replaces=replaces
     }
 }
 
@@ -43,6 +44,38 @@ public final class CourseWorkspace:@unchecked Sendable {
         try save(records)
         return false
     }
+    public func update(_ file: CourseLocalFile, data: Data) throws {
+        Self.lock.lock(); defer { Self.lock.unlock() }
+        guard !data.isEmpty, data.count <= 8 * 1024 * 1024 else { throw ReaderError.invalidPath }
+        var records = try files()
+        guard let index = records.firstIndex(where: { $0.id == file.id && $0.path == file.path && $0.data == file.data }) else {
+            throw ReaderError.course("本地草稿发生变化，请重新打开。")
+        }
+        if data == file.data { return }
+        guard !records[index].submitted else { throw ReaderError.course("试卷已提交，请创建新版本。") }
+        records[index] = .init(id: file.id, path: file.path, data: data, replaces: records[index].replaces)
+        try save(records)
+    }
+
+    public func stageRevision(data: Data, path: String, expected: Data, base: CourseSnapshot) throws {
+        Self.lock.lock(); defer { Self.lock.unlock() }
+        guard CoursePath.valid(path), !data.isEmpty, data.count <= 8 * 1024 * 1024 else { throw ReaderError.invalidPath }
+        var records = try files()
+        if let index = records.firstIndex(where: { $0.path == path }) {
+            let current = records[index]
+            guard current.data == expected else { throw ReaderError.course("本地草稿已变动，请重新预览。") }
+            if current.data != data {
+                records[index] = .init(id: current.id, path: path, data: data, replaces: current.submitted ? current.data : current.replaces)
+            }
+        } else {
+            let original = try Data(contentsOf: CoursePath.file(path, in: base.course.root))
+            guard original == expected else { throw ReaderError.course("课程文件已变动，请重新预览。") }
+            guard original != data else { return }
+            records.append(.init(path: path, data: data, replaces: original))
+        }
+        try save(records)
+    }
+
     public func move(id:UUID,to path:String,base:CourseSnapshot)throws {
         Self.lock.lock();defer{Self.lock.unlock()}
         guard CoursePath.valid(path) else{throw ReaderError.invalidPath}
@@ -53,7 +86,10 @@ public final class CourseWorkspace:@unchecked Sendable {
         _=try CoursePath.destination(path,in:base.course.root)
         let folded=path.lowercased()
         guard !records.contains(where:{$0.id != id && (folded.hasPrefix($0.path.lowercased()+"/") || $0.path.lowercased().hasPrefix(folded+"/"))}) else{throw ReaderError.invalidPath}
-        records[index].path=path;records[index].submitted=false
+        guard records[index].replaces == nil || records[index].submitted else {
+            throw ReaderError.course("此文件是现有课程内容的修订，请先完成提交或删除本地修订。")
+        }
+        records[index].path=path;records[index].submitted=false;records[index].replaces=nil
         try save(records)
     }
     public func delete(id:UUID)throws {

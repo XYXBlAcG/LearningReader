@@ -112,3 +112,24 @@ test('weekly paper renders independent stems and puts answers in their own secti
   assert.equal(dom.window.ReaderPaper.mount(noAnswers,'answers'),null);
  }finally{dom.window.close();}
 });
+
+test('keeps an English reading heading with the passage and an essay prompt with its first writing line',()=>{
+ const dom=paper();try{
+  const reader=dom.window.ReaderPaper;
+  const blocks=[
+   {heading:'Careful Reading',markdown:'',lines:0},
+   {heading:'',markdown:'### Passage\n\nRead this first paragraph.\n\nThen this paragraph.',lines:0},
+   {heading:'11.',markdown:'Write an essay.\n\nWord limit: 120-180.',lines:10,isQuestion:true}
+  ];
+  const item=reader.composeSections('Practice',blocks,[]);
+  const article=reader.mount(item,'questions');
+  assert.equal(item.questionCount,1);
+  const reading=article.querySelector('.paper-tail');
+  assert.match(reading.textContent,/Careful Reading.*Passage.*Read this first paragraph/s);
+  assert.doesNotMatch(reading.textContent,/Then this paragraph/);
+  const essay=article.querySelectorAll('.paper-tail')[1];
+  assert.match(essay.textContent,/Write an essay.*Word limit/s);
+  assert.equal(essay.querySelectorAll('.paper-writing-line').length,1);
+  assert.equal(article.querySelectorAll('.paper-writing-line').length,10);
+ }finally{dom.window.close();}
+});

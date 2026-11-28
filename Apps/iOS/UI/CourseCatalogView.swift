@@ -1,22 +1,13 @@
 import SwiftUI
-import UniformTypeIdentifiers
 import LearningCore
 
 struct CourseCatalogView: View {
     let snapshot: CourseSnapshot
     let courseID: String
     @ObservedObject var reader: ReaderController
+    @EnvironmentObject private var pins: CoursePinnedStore
     @ObservedObject var visibility: CatalogVisibilityStore
-    @ObservedObject var html: WebWorkspaceModel
-    @ObservedObject var pdf: LocalPDFLibrary
     @ObservedObject var notes: HandwrittenNoteStore
-    let onOpenPDF: (LocalPDF) -> Void
-    let onCourses: () -> Void
-    var onStudies: (() -> Void)?
-    var onAgent: (() -> Void)?
-    var onGlossary:(()->Void)?
-    var onLocalFiles:(()->Void)?
-    var onToolbox:(()->Void)?
     let onOpen: (ReaderDocumentTarget) -> Void
     var showsNotes = false
     var selectedNoteID: UUID?
@@ -47,8 +38,6 @@ struct CourseCatalogView: View {
                     CatalogNotesSection(store: notes, selectedNoteID: selectedNoteID, onCreate: onCreateNote, onOpen: onOpenNote, onDelete: onDeleteNote)
                 }
                 contentSections
-                CatalogLocalFilesSection(html: html, pdf: pdf, onOpenPDF: onOpenPDF)
-                toolsSection
             } else {
                 searchSection
             }
@@ -96,7 +85,9 @@ struct CourseCatalogView: View {
     @ViewBuilder private var contentSections: some View {
         if let index {
             let hidden = visibility.visibility(for: courseID)
-            let pinned = index.items.filter { (reader.state?.pinnedKeys ?? []).contains($0.id) && !hidden.hides(path: $0.target.path, kind: $0.target.kind.rawValue) }
+            let byID = Dictionary(index.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let pinned = pins.keys(for: courseID).compactMap { byID[$0] }
+                .filter { !hidden.hides(path: $0.target.path, kind: $0.target.kind.rawValue) }
             if !pinned.isEmpty {
                 Section("置顶") {
                     ForEach(pinned) { item in
@@ -155,23 +146,6 @@ struct CourseCatalogView: View {
         }
     }
 
-    @ViewBuilder private var toolsSection: some View {
-        Section("工具") {
-            if let onAgent {
-                Button("知序 Agent", systemImage: "sparkles", action: onAgent)
-            }
-            if let onGlossary {
-                Button("课程术语库", systemImage: "text.book.closed", action: onGlossary)
-            }
-            if let onToolbox{Button("解题工具箱",systemImage:"rectangle.stack",action:onToolbox)}
-            if let onLocalFiles{Button("本地文件与提交",systemImage:"folder.badge.gearshape",action:onLocalFiles)}
-            Button("课程仓库", systemImage: "books.vertical", action: onCourses)
-            if let onStudies {
-                Button("本地讲解", systemImage: "tray.full", action: onStudies)
-            }
-        }
-    }
-
     @ViewBuilder private var searchSection: some View {
         Section("搜索结果") {
             if let issue {
@@ -209,14 +183,8 @@ struct CourseCatalogView: View {
 }
 
 struct CourseCatalogEmptyView: View {
-    @ObservedObject var html: WebWorkspaceModel
-    @ObservedObject var pdf: LocalPDFLibrary
     @ObservedObject var notes: HandwrittenNoteStore
-    let onOpenPDF: (LocalPDF) -> Void
     let onCourses: () -> Void
-    let onStudies: () -> Void
-    var onAgent: (() -> Void)?
-    var onLocalFiles:(()->Void)?
     var showsNotes = false
     var selectedNoteID: UUID?
     var onCreateNote: () -> Void = {}
@@ -239,14 +207,6 @@ struct CourseCatalogEmptyView: View {
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
             }
-            CatalogLocalFilesSection(html: html, pdf: pdf, onOpenPDF: onOpenPDF)
-            Section("工具") {
-                if let onAgent {
-                    Button("知序 Agent", systemImage: "sparkles", action: onAgent)
-                }
-                Button("课程仓库", systemImage: "books.vertical", action: onCourses)
-                Button("本地讲解", systemImage: "tray.full", action: onStudies)
-            }
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
@@ -254,45 +214,6 @@ struct CourseCatalogEmptyView: View {
         .navigationTitle("课程目录")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-    }
-}
-
-struct CatalogLocalFilesSection: View {
-    @ObservedObject var html: WebWorkspaceModel
-    @ObservedObject var pdf: LocalPDFLibrary
-    let onOpenPDF: (LocalPDF) -> Void
-    @State private var importingPDF = false
-    @State private var issue: String?
-    @State private var searchReady = false
-
-    var body: some View {
-        Section("本地文件") {
-            Button("导入 HTML", systemImage: "doc.text") { html.picker = .file }
-            Button("导入 PDF", systemImage: "doc.richtext") { importingPDF = true }
-            ForEach(html.documents) { document in
-                Button { html.open(document) } label: {
-                    Label(document.name, systemImage: "safari").lineLimit(2)
-                }
-                .contextMenu { Button("移除导入副本", role: .destructive) { html.remove(document) } }
-            }
-            ForEach(pdf.files) { file in
-                Button { onOpenPDF(file) } label: {
-                    Label(file.name, systemImage: "doc.richtext").lineLimit(2)
-                }
-                .contextMenu { Button("移除 PDF", role: .destructive) { try? pdf.remove(file) } }
-            }
-        }
-        .fileImporter(isPresented: $importingPDF, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
-            guard case .success(let urls) = result else { return }
-            for url in urls {
-                do { try pdf.importFile(url) } catch { issue = error.localizedDescription }
-            }
-        }
-        .alert("导入 PDF", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
-            Button("知道了") { issue = nil }
-        } message: {
-            Text(issue ?? "")
-        }
     }
 }
 
@@ -369,6 +290,8 @@ struct CourseDirectoryEntry: View {
 struct CatalogDocumentRow: View {
     let item: CourseNavigationItem
     @ObservedObject var reader: ReaderController
+    @EnvironmentObject private var pins: CoursePinnedStore
+    @EnvironmentObject private var toast: ToastCenter
     @ObservedObject var visibility: CatalogVisibilityStore
     let courseID: String
     let onOpen: (ReaderDocumentTarget) -> Void
@@ -391,8 +314,9 @@ struct CatalogDocumentRow: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button((reader.state?.pinnedKeys ?? []).contains(item.id) ? "取消置顶" : "置顶", systemImage: "pin") {
-                reader.send("pinDocument", payload: ["kind": item.target.kind.rawValue, "path": item.target.path])
+            Button(pins.keys(for: courseID).contains(item.id) ? "取消置顶" : "置顶", systemImage: "pin") {
+                do { try pins.toggle(item.id, courseID: courseID) }
+                catch { toast.show("置顶保存失败：" + error.localizedDescription) }
             }
             Button("不显示此内容", systemImage: "eye.slash") {
                 visibility.setDocument(kind: item.target.kind.rawValue, path: item.target.path, hidden: true, courseID: courseID)

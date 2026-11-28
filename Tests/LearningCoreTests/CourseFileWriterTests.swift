@@ -28,6 +28,17 @@ final class CourseFileWriterTests:XCTestCase {
 }
 
 extension CourseFileWriterTests {
+    func testGitHubReadUsesTheImmutableBlobForLargeFiles() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [CreationFixture.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let file = try await GitHubSyncClient(session: session).read(repository: Repository("course/math"),
+            path: ".zhixu/english/attempts.json", branch: "pinned-commit", token: "fixture")
+        XCTAssertEqual(file?.sha, "blob-sha")
+        XCTAssertEqual(file?.data, Data("[{}]".utf8))
+    }
+
     func testGitHubCreationNeverSendsOverwriteSHAAndDeduplicates()async throws {
         let configuration=URLSessionConfiguration.ephemeral
         configuration.protocolClasses=[CreationFixture.self]
@@ -51,9 +62,10 @@ private final class CreationFixture:URLProtocol {
     override func startLoading(){
         do{
             XCTAssertNil(request.url?.fragment)
-            if request.httpMethod=="GET" {
+            if request.httpMethod=="GET", request.url?.path.contains("/contents/") == true {
                 let components=try XCTUnwrap(URLComponents(url:request.url!,resolvingAgainstBaseURL:false))
-                XCTAssertEqual(components.queryItems,[URLQueryItem(name:"ref",value:"master")])
+                let ref = components.path.hasSuffix("attempts.json") ? "pinned-commit" : "master"
+                XCTAssertEqual(components.queryItems,[URLQueryItem(name:"ref",value:ref)])
             }
             let status:Int,data:Data
             if request.httpMethod=="PUT" {
@@ -62,6 +74,14 @@ private final class CreationFixture:URLProtocol {
                 let object=try XCTUnwrap(JSONSerialization.jsonObject(with:body) as? [String:Any])
                 XCTAssertNil(object["sha"]);XCTAssertEqual(object["branch"] as? String,"master")
                 Self.writes+=1;Self.exists=true;status=201;data=Data(#"{"commit":{"sha":"created-commit"}}"#.utf8)
+            }else if request.url?.path.hasSuffix("attempts.json") == true {
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/vnd.github.object+json")
+                status = 200
+                data = Data(#"{"sha":"blob-sha","encoding":"none","content":""}"#.utf8)
+            }else if request.url?.path.hasSuffix("/git/blobs/blob-sha") == true {
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/vnd.github.raw+json")
+                status = 200
+                data = Data("[{}]".utf8)
             }else if Self.exists {
                 status=200;data=try JSONSerialization.data(withJSONObject:["sha":"file-sha","encoding":"base64","content":Data("# 新题目".utf8).base64EncodedString()])
             }else{status=404;data=Data()}

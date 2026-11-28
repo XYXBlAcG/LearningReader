@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "知序英语课文复习包",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "title", "entries", "quizzes"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": { "$ref": "#/$defs/id" },
+    "title": { "$ref": "#/$defs/text" },
+    "source": { "$ref": "#/$defs/text" },
+    "entries": {
+      "type": "array", "minItems": 1, "maxItems": 120,
+      "items": { "$ref": "#/$defs/entry" }
+    },
+    "quizzes": {
+      "type": "array", "minItems": 1, "maxItems": 8,
+      "items": { "$ref": "#/$defs/quiz" }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,79}$" },
+    "text": { "type": "string", "minLength": 1 },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "term", "meaning", "paraphrase", "example", "origin"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "kind": { "enum": ["word", "phrase"] },
+        "term": { "$ref": "#/$defs/text" },
+        "meaning": { "$ref": "#/$defs/text" },
+        "paraphrase": { "$ref": "#/$defs/text" },
+        "example": { "$ref": "#/$defs/text" },
+        "origin": { "enum": ["teacher", "passage", "practice"] },
+        "source": { "$ref": "#/$defs/text" },
+        "forms": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+        "cloze": { "type": "string", "pattern": "\\{\\{answer\\}\\}" },
+        "accepted": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/text" } }
+      }
+    },
+    "quiz": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["paper", "targets"],
+      "properties": {
+        "paper": {
+          "allOf": [
+            { "$ref": "paper.schema.json" },
+            { "required": ["mode"], "properties": { "mode": { "const": "practice" } } }
+          ]
+        },
+        "targets": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["entryID", "skill"],
+            "properties": {
+              "entryID": { "$ref": "#/$defs/id" },
+              "skill": { "enum": ["meaning", "phrase", "form"] }
+            }
+          }
+        }
+      }
+    }
+  }
+}

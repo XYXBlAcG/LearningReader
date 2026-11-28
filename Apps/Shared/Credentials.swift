@@ -12,7 +12,12 @@ enum Credentials {
     }
 
     static func save(_ credential: GitHubCredential?) throws {
-        try KeychainStore.save(try credential.map { try JSONEncoder().encode($0) }, service: service, account: account)
+        let data = try credential.map { try JSONEncoder().encode($0) }
+        #if os(iOS)
+        try KeychainStore.save(data, service: service, account: account, accessibility: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+        #else
+        try KeychainStore.save(data, service: service, account: account)
+        #endif
     }
 }
 
@@ -27,14 +32,15 @@ enum KeychainStore {
         return data
     }
 
-    static func save(_ data: Data?, service: String, account: String) throws {
+    static func save(_ data: Data?, service: String, account: String,
+                     accessibility: CFString = kSecAttrAccessibleWhenUnlockedThisDeviceOnly) throws {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
         guard let data else {
             let status = SecItemDelete(query as CFDictionary)
             guard status == errSecSuccess || status == errSecItemNotFound else { throw CredentialError(status: status) }
             return
         }
-        let attributes: [String: Any] = [kSecValueData as String: data, kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+        let attributes: [String: Any] = [kSecValueData as String: data, kSecAttrAccessible as String: accessibility]
         let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
         if status == errSecItemNotFound {
             let result = SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)

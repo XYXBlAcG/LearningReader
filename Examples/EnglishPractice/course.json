@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "title": "英语练习",
+  "entry": "README.md",
+  "sections": [{"kind": "exercise", "title": "英语试卷", "path": "exercises"}],
+  "assets": []
+}

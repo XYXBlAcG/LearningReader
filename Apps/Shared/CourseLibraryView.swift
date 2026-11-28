@@ -9,12 +9,14 @@ struct CourseLibraryView: View {
     #if os(iOS)
     @State private var localFilesSource:CourseSource?
     @State private var removingSource:CourseSource?
-    @StateObject private var webWorkspace = WebWorkspaceModel()
+    var onUpdate: (() -> Void)?
     #endif
     var body: some View {
         NavigationStack {
             List {
+                #if os(macOS)
                 Section("外观") { AppearancePicker() }
+                #endif
                 ForEach(model.library.sources) { source in
                     HStack {
                         Button {
@@ -39,7 +41,13 @@ struct CourseLibraryView: View {
                 }
                 Button("添加课程", systemImage: "plus") { adding = true }
                 #if os(iOS)
-                LocalHTMLSection(model: webWorkspace)
+                if let onUpdate, let source = model.selected {
+                    Button(source.repository == nil ? "刷新当前课程" : "更新当前课程", systemImage: "arrow.clockwise") {
+                        onUpdate()
+                        dismiss()
+                    }
+                    .disabled(model.syncing)
+                }
                 #endif
             }
             .navigationTitle("课程仓库")
@@ -48,7 +56,6 @@ struct CourseLibraryView: View {
             .alert("课程仓库", isPresented: Binding(get: { model.issue != nil }, set: { if !$0 { model.issue = nil } })) { Button("知道了") { model.issue = nil } } message: { Text(model.issue ?? "") }
         }
         #if os(iOS)
-        .modifier(WebWorkspaceHost(model: webWorkspace))
         .sheet(item:$localFilesSource){source in CourseLocalFilesView(model:model,source:source)}
         .confirmationDialog("移除课程及本机文件？",isPresented:Binding(get:{removingSource != nil},set:{if !$0{removingSource=nil}}),titleVisibility:.visible){
             Button("移除",role:.destructive){if let source=removingSource{Task{await model.remove(source)}};removingSource=nil}
@@ -60,6 +67,8 @@ struct CourseLibraryView: View {
 
 struct AddCourseView: View {
     @ObservedObject var model: ReaderModel
+    var suggestedRepository = ""
+    var onImport: ((CourseSource) -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var repository = ""
     @State private var branch = ""
@@ -90,7 +99,13 @@ struct AddCourseView: View {
                             ForEach(Array(draft.snapshot.course.unresolved.prefix(10).enumerated()), id: \.offset) { _, issue in Text(issue).font(.caption) }
                         }
                     }
-                    Button("加入课程并阅读") { Task { await model.acceptDraft(); if model.issue == nil { dismiss() } } }.buttonStyle(.borderedProminent)
+                    Button(onImport == nil ? "加入课程并阅读" : "导入到试卷库") {
+                        Task {
+                            guard let source = await model.acceptDraft(selectAfterImport: onImport == nil), model.issue == nil else { return }
+                            onImport?(source)
+                            dismiss()
+                        }
+                    }.buttonStyle(.borderedProminent)
                     Button("返回修改") { model.discardDraft() }
                 } else {
                     Section("GitHub 仓库") {
@@ -130,6 +145,7 @@ struct AddCourseView: View {
             .alert("添加课程", isPresented: Binding(get: { model.issue != nil }, set: { if !$0 { model.issue = nil } })) { Button("知道了") { model.issue = nil } } message: { Text(model.issue ?? "") }
         }
         .frame(minWidth: 320, minHeight: 460)
+        .onAppear { if repository.isEmpty { repository = suggestedRepository } }
         .onDisappear { previewTask?.cancel(); model.discardDraft() }
     }
 }
