@@ -62,6 +62,7 @@ public struct WeeklyPracticeRun: Codable, Equatable, Identifiable, Sendable {
     public var questions: [WeeklyPracticeQuestion]
     public var plan: WeeklyPracticePlan?
     public var schedule: StudySchedule?
+    public var completedAt: Date?
     var scheduledDay: String?
 
     public var kind: StudySchedule.Kind { schedule?.kind ?? .mathPaper }
@@ -159,13 +160,14 @@ public final class WeeklyPracticeStore {
         return true
     }
 
-    public func finishEnglish(_ id: UUID) throws {
+    public func finishEnglish(_ id: UUID, at date: Date = .now) throws {
         guard let index = archive.runs.firstIndex(where: { $0.id == id && $0.state == .preparing && $0.kind.isEnglish }) else {
             throw CocoaError(.fileWriteUnknown)
         }
         var updated = archive
         updated.runs[index].state = .ready
         updated.runs[index].issue = nil
+        updated.runs[index].completedAt = date
         try save(updated)
     }
 
@@ -207,7 +209,7 @@ public final class WeeklyPracticeStore {
         try save(updated)
     }
 
-    public func finish(_ id: UUID) throws {
+    public func finish(_ id: UUID, at date: Date = .now) throws {
         guard let index = archive.runs.firstIndex(where: { $0.id == id && $0.state == .preparing }),
               let plan = archive.runs[index].plan, plan.remaining(after: archive.runs[index].questions).isEmpty else {
             throw WeeklyPracticePlanError.incomplete
@@ -216,6 +218,7 @@ public final class WeeklyPracticeStore {
         updated.runs[index].state = .ready
         updated.runs[index].mode = .variants
         updated.runs[index].issue = nil
+        updated.runs[index].completedAt = date
         try save(updated)
     }
 

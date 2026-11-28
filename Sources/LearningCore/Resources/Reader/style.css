@@ -564,6 +564,8 @@ body.native-panels #sidebar, body.native-panels #mask, body.native-panels #outli
 }
 .prose th { background: #fafafa; font-weight: 600; }
 .prose tr:nth-child(even) td { background: #fafafa; }
+.native-reader .prose th { background: var(--table-head); }
+.native-reader .prose tbody tr:nth-child(even) td { background: var(--table-stripe); }
 
 .prose ul { padding-left: 1.55em; margin: .65em 0; }
 .prose ol { padding-left: 2.4em; margin: .65em 0; }
@@ -1046,3 +1048,9 @@ body.native-reader #article { padding-bottom: calc(140px + env(safe-area-inset-b
 .native-reader .question-actions .question-action:focus-visible {outline:2px solid currentColor;outline-offset:2px;}
 
 .native-reader .question-action-symbol {display:block;width:18px;height:18px;background:currentColor;mask-size:contain;mask-position:center;mask-repeat:no-repeat;}
+
+
+body.reader-appearance-preview #sidebar,
+body.reader-appearance-preview #topbar,
+body.reader-appearance-preview #outline { display: none; }
+body.reader-appearance-preview #article { padding-bottom: 32px; }

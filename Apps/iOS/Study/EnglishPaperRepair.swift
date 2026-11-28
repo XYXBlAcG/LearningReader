@@ -110,21 +110,40 @@ enum EnglishPaperRepair {
             let detail = differences.map { "\($0) 要求 \(counts[$0, default: 0]) 题，实际 \(actual[$0, default: 0]) 题" }.joined(separator: "；")
             throw ReaderError.course("题量不一致：" + detail)
         }
+        if let material = (paper.materials ?? []).first(where: { material in
+            materialKey(material).map(excluded.contains) == true
+        }) {
+            throw ReaderError.course("材料 \(material.id) 与已有阅读材料重复，请替换这一题组的文章并核对其答案")
+        }
         var seen = excluded
-        if let repeated = paper.questions.first(where: { !seen.insert(signature($0, in: paper)).inserted }) {
-            throw ReaderError.course("题目 \(repeated.id) 与已有题干重复，请改写考查情境")
+        if let repeated = paper.questions.first(where: { !seen.insert(questionKey($0, in: paper)).inserted }) {
+            throw ReaderError.course("题目 \(repeated.id) 与已有题干重复，请更换考查情境")
         }
         return paper
     }
 
-    nonisolated static func signature(_ question: EnglishPaper.Question, in paper: EnglishPaper) -> String {
-        let options = question.choices.map { $0.text ?? $0.label }.sorted()
-        let blanks = Dictionary(uniqueKeysWithValues: question.section.items.map { item in
-            (item.id, item.id == question.id ? " targetblank " : " otherblank ")
-        })
-        let material = paper.material(for: question.section, blanks: blanks) ?? ""
-        return ([question.item.prompt, material] + options).map { text in
-            String(text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
-        }.joined(separator: "|")
+    nonisolated static func fingerprints(_ papers: [EnglishPaper]) -> Set<String> {
+        var result = Set<String>()
+        for paper in papers {
+            result.formUnion((paper.materials ?? []).compactMap(materialKey))
+            result.formUnion(paper.questions.map { questionKey($0, in: paper) })
+        }
+        return result
+    }
+
+    private nonisolated static func questionKey(_ question: EnglishPaper.Question, in paper: EnglishPaper) -> String {
+        let material = paper.materials?.first { $0.id == question.section.materialID }.flatMap(materialKey)
+        return "question:" + normalized(question.item.prompt) + "|" + (material ?? "")
+    }
+
+    private nonisolated static func materialKey(_ material: EnglishPaper.Material) -> String? {
+        guard let markdown = material.markdown else { return nil }
+        let body = markdown.replacingOccurrences(of: #"(?m)^[ \t]{0,3}#{1,6}[ \t]+.*$"#, with: "", options: .regularExpression)
+        let text = normalized(body.replacingOccurrences(of: #"\{\{[^{}]+\}\}"#, with: "", options: .regularExpression))
+        return text.isEmpty ? nil : "material:" + text
+    }
+
+    private nonisolated static func normalized(_ value: String) -> String {
+        String(value.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
     }
 }

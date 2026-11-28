@@ -11,7 +11,7 @@ final class AIWorkspace: ObservableObject {
     let annotations=AnnotationWorkspace()
     let practice=PracticeWorkspace()
     let assessments = QuestionAssessmentWorkspace()
-    let weeklyPapers = WeeklyPracticeWorkspace()
+    let weeklyPapers = WeeklyPracticeWorkspace.shared
     let integralVerification = IntegralVerificationWorkspace()
     @Published private(set) var homeConversation: AIConversation?
     @Published private(set) var homeHistory: [HomeChatStore.Entry] = []
@@ -229,13 +229,13 @@ final class AIWorkspace: ObservableObject {
     }
 
     func conversation(for material: AIMaterial, action:AISelectionAction = .explain, includeDocument:Bool = true, autoSave:Bool = true,
-                      temporary: Bool = false) throws -> AIConversation {
+                      temporary: Bool = false, comment: String = "") throws -> AIConversation {
         guard let profile = settings.profile(forImage: material.image != nil) else {
             throw material.image == nil ? AIError.configuration : AIError.imageUnsupported
         }
         let citations = includeDocument ? AICitationBuilder.sources(for: material) : []
         let system=AIPrompts.system(settings:settings,image:material.image != nil,action:action,socratic:settings.socraticExplanations)+(citations.isEmpty ? "":"\n\n"+AICitationBuilder.instruction(citations))
-        let session=AIConversation(title:material.title,profile:profile,key:try key(for:profile),system:system,initial:try material.message(includeDocument:includeDocument),actionTitle:action.title,material:material,action:action,socratic:settings.socraticExplanations,citationSources:citations)
+        let session=AIConversation(title:material.title,profile:profile,key:try key(for:profile),system:system,initial:try material.message(includeDocument:includeDocument, comment: comment),actionTitle:action.title,material:material,action:action,socratic:settings.socraticExplanations,citationSources:citations)
         if !temporary { track(session,autoSave:autoSave) }
         return session
     }
@@ -309,7 +309,7 @@ final class AIInteraction: ObservableObject {
     }
     func begin(_ command:AISelectionCommand,workspace:AIWorkspace) {
         if invocation?.conversation == nil { invocation?.cancel() }
-        let run=AIInvocation(action:command.action,askForContext:workspace.settings.askForContext,includeDocument:workspace.settings.includeDocumentByDefault)
+        let run=AIInvocation(action:command.action,askForContext:workspace.settings.askForContext,includeDocument:workspace.settings.includeDocumentByDefault, requestsComment: command.requestsComment)
         invocation=run
         run.prepare(load:command.load)
     }

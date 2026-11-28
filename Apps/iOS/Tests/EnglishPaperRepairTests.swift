@@ -8,6 +8,51 @@ final class EnglishPaperRepairTests: XCTestCase {
     private let id = UUID()
     private let counts = ["singleChoice": 1]
 
+    func testThemeReservationSurvivesResumeAndRotatesOnlyAfterAllCandidates() throws {
+        let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let history = EnglishThemeHistory(url: directory.appendingPathComponent("themes.json"))
+        let values = Array(EnglishGenerationTopic.catalog.prefix(3))
+        let initial = Date(timeIntervalSince1970: 100)
+        let first = try history.reserve(id: id, course: "english", candidates: values, usedInCourse: [])
+        XCTAssertEqual(try history.reserve(id: id, course: "english", candidates: values, usedInCourse: []), first)
+        try history.finish(id, date: initial)
+        let two = UUID(), three = UUID()
+        let second = try history.reserve(id: two, course: "english", candidates: values, usedInCourse: [])
+        let third = try history.reserve(id: three, course: "english", candidates: values, usedInCourse: [])
+        XCTAssertEqual(Set([first, second, third]), Set(values))
+        XCTAssertThrowsError(try history.reserve(id: UUID(), course: "english", candidates: [first, second, third], usedInCourse: []))
+        try history.discardReservation(two)
+        let retry = UUID()
+        XCTAssertEqual(try history.reserve(id: retry, course: "english", candidates: values, usedInCourse: []), second)
+        try history.finish(retry, date: initial.addingTimeInterval(1))
+        try history.finish(three, date: initial.addingTimeInterval(2))
+        XCTAssertEqual(try history.reserve(id: UUID(), course: "english", candidates: values, usedInCourse: []), first)
+    }
+
+    func testChangedChoicesStillReuseStandaloneStem() throws {
+        let original = EnglishPaperRepair.markdown(from: reply(), id: id, mode: .practice)
+        let paper = try EnglishPaperRepair.validate(original, mode: .practice, counts: counts)
+        let changed = EnglishPaperRepair.markdown(from: reply().replacingOccurrences(of: "I walk.", with: "We play."), id: UUID(), mode: .practice)
+        XCTAssertThrowsError(try EnglishPaperRepair.validate(changed, mode: .practice, counts: counts,
+                                                            excluded: EnglishPaperRepair.fingerprints([paper])))
+    }
+
+    func testChangedTitleAndQuestionsCannotReuseReadingMaterial() throws {
+        let source = #"{"schemaVersion":1,"id":"first","revision":1,"title":"Materials","topicID":"campus-library","mode":"practice","materials":[{"id":"p1","markdown":"The community library now opens early on Mondays."}],"sections":[{"id":"read","title":"Read","materialID":"p1","items":[{"id":"q1","kind":"singleChoice","prompt":"When does the library open early?","points":1,"skills":["reading.detail"],"choices":[{"id":"a","label":"A","text":"Monday"},{"id":"b","label":"B","text":"Tuesday"}],"correctChoiceID":"a","explanation":"It opens early on Mondays."}]}]}"#
+        let original = EnglishPaperRepair.markdown(from: source, id: id, mode: .practice)
+        let paper = try EnglishPaperRepair.validate(original, mode: .practice, counts: counts)
+        XCTAssertEqual(paper.topicID, "campus-library")
+        let changed = source.replacingOccurrences(of: "Materials", with: "Different Title")
+            .replacingOccurrences(of: "When does the library open early?", with: "Which day is mentioned?")
+            .replacingOccurrences(of: "The community library", with: #"# Changed heading\n\nThe community library"#)
+        let next = EnglishPaperRepair.markdown(from: changed, id: UUID(), mode: .practice)
+        XCTAssertThrowsError(try EnglishPaperRepair.validate(next, mode: .practice, counts: counts,
+                                                            excluded: EnglishPaperRepair.fingerprints([paper]))) {
+            XCTAssertTrue($0.localizedDescription.contains("阅读材料重复"))
+        }
+    }
+
     func testUnusedEmptySectionChoicesAndExplicitSingleChoiceAliasAreNormalized() throws {
         let result = EnglishPaperRepair.markdown(from: reply(kind: "multiple-choice"), id: id, mode: .practice)
         let paper = try EnglishPaperRepair.validate(result, mode: .practice, counts: counts)
@@ -45,7 +90,7 @@ final class EnglishPaperRepairTests: XCTestCase {
         XCTAssertNotNil(try store.response(EnglishPaperRepair.Checkpoint.self, id: id))
         try store.removeResponse(id)
         XCTAssertNil(try store.response(EnglishPaperRepair.Checkpoint.self, id: id))
-        guard case .englishGeneration(let courseID, _, _, _, _, _) = try store.load(id) else {
+        guard case .englishGeneration(let courseID, _, _, _, _, _, _) = try store.load(id) else {
             return XCTFail("Expected the generation input to remain")
         }
         XCTAssertEqual(courseID, "english")

@@ -17,7 +17,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private var buffer = FormulaBuffer()
     private var output = FormulaOutput.plain
     private var symbols = SymbolOutput.latex
-    private var layout = KeyboardLayout.default
+    private var layout = KeyboardLayout.restrictedDefault
     private var keyboardHeight: NSLayoutConstraint?
     private var lastKeyboardHeight: CGFloat = 0
     private var lastLayout: KeyboardLayout?
@@ -66,17 +66,15 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         root.addArrangedSubview(panel)
         NotificationCenter.default.addObserver(self, selector: #selector(stop),
                                                name: .NSExtensionHostWillResignActive, object: nil)
-        refresh()
+        NotificationCenter.default.addObserver(self, selector: #selector(reloadLayout),
+                                               name: .NSExtensionHostDidBecomeActive, object: nil)
+        reloadLayout()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         panel.needsGlobe = needsInputModeSwitchKey
-        let layout = KeyboardLayoutStore.shared.load(readOnly: true)
-        if lastLayout != layout {
-            lastLayout = layout
-            apply(layout)
-        }
+        reloadLayout()
         panel.prepareFeedback()
         view.setNeedsLayout()
     }
@@ -107,6 +105,15 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     }
 
     @objc private func stop() { panel.cancelTracking() }
+
+    @objc private func reloadLayout() {
+        let layout = KeyboardLayoutStore.isSharedAvailable
+            ? KeyboardLayoutStore.shared.load(readOnly: true) : .restrictedDefault
+        guard lastLayout != layout else { return }
+        lastLayout = layout
+        apply(layout)
+        view.setNeedsLayout()
+    }
 
     private func apply(_ layout: KeyboardLayout) {
         self.layout = layout

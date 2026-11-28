@@ -1,5 +1,13 @@
 import AppIntents
 import Foundation
+import PracticeCore
+
+@MainActor
+enum ZhixuStudyServices {
+    static let model = ReaderModel()
+    static let ai = AIWorkspace()
+    static let journal = LearningJournal()
+}
 
 enum ZhixuIntentBridge {
     static let commandKey = "zhixu.pendingAgentCommand"
@@ -90,6 +98,78 @@ struct RunAgentIntent: AppIntent {
     }
 }
 
+struct ScheduledStudyEntity: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "知序定时任务"
+    static let defaultQuery = ScheduledStudyQuery()
+
+    let id: UUID
+    let title: String
+    let detail: String
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(title)", subtitle: "\(detail)")
+    }
+}
+
+struct ScheduledStudyQuery: EntityQuery {
+    @MainActor
+    func entities(for identifiers: [UUID]) async throws -> [ScheduledStudyEntity] {
+        let values = try await suggestedEntities()
+        return identifiers.compactMap { id in values.first { $0.id == id } }
+    }
+
+    @MainActor
+    func suggestedEntities() async throws -> [ScheduledStudyEntity] {
+        let courses = try ZhixuStudyServices.model.installedCourses()
+        let titles = Dictionary(courses.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "zh_CN")
+        let weekdayNames = calendar.shortWeekdaySymbols
+        return WeeklyPracticeWorkspace.shared.schedules.filter(\.enabled).map { schedule in
+            let weekdays = schedule.weekdays.count == 7 ? "每天" : weekdayNames.enumerated().compactMap {
+                schedule.weekdays.contains($0.offset + 1) ? $0.element : nil
+            }.joined(separator: "、")
+            let time = String(format: "%02d:%02d", schedule.hour, schedule.minute)
+            let topic = schedule.randomEnglishTheme == true ? "随机不重复" : schedule.scope
+            let title = [schedule.kind.title, titles[schedule.courseID] ?? "", topic].filter { !$0.isEmpty }.joined(separator: " · ")
+            return .init(id: schedule.id, title: title, detail: "\(weekdays) \(time) · \(schedule.timeZoneID)")
+        }
+    }
+}
+
+struct RunScheduledStudyIntent: AppIntent {
+    static let title: LocalizedStringResource = "运行指定的定时任务"
+    static let description = IntentDescription("运行所选知序定时任务。同一期已有结果时沿用结果，生成中断时继续已有进度。")
+
+    @Parameter(title: "定时任务")
+    var schedule: ScheduledStudyEntity
+
+    static var parameterSummary: some ParameterSummary { Summary("运行 \(\.$schedule)") }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let message = try await WeeklyPracticeWorkspace.shared.runShortcut(schedule.id, model: ZhixuStudyServices.model,
+                                                                            ai: ZhixuStudyServices.ai, journal: ZhixuStudyServices.journal)
+        return .result(dialog: "\(message)")
+    }
+}
+
+struct OpenLatestGeneratedStudyIntent: AppIntent {
+    static let title: LocalizedStringResource = "打开最新生成的练习"
+    static let description = IntentDescription("在知序中打开最近生成完成的数学或英语练习、试卷。")
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let tasks = AssistantBackgroundTasks.shared
+        guard let result = GeneratedStudyResult.latest(runs: WeeklyPracticeWorkspace.shared.runs, activities: tasks.activities) else {
+            return .result(dialog: "还没有已完成的练习或试卷。")
+        }
+        tasks.notificationDestination = result.destination
+        return .result(dialog: "已打开最新生成的练习。")
+    }
+}
+
 struct ZhixuShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -109,6 +189,18 @@ struct ZhixuShortcuts: AppShortcutsProvider {
             phrases: ["让\(.applicationName)整理笔记", "运行\(.applicationName) Agent"],
             shortTitle: "运行 Agent",
             systemImageName: "sparkles"
+        )
+        AppShortcut(
+            intent: RunScheduledStudyIntent(),
+            phrases: ["用\(.applicationName)运行定时任务"],
+            shortTitle: "运行指定的定时任务",
+            systemImageName: "clock.arrow.circlepath"
+        )
+        AppShortcut(
+            intent: OpenLatestGeneratedStudyIntent(),
+            phrases: ["打开\(.applicationName)最新生成的练习"],
+            shortTitle: "打开最新生成的练习",
+            systemImageName: "doc.text"
         )
     }
 }

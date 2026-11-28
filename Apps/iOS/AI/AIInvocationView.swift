@@ -35,7 +35,14 @@ struct AIInvocationView: View {
                         } else if let material=invocation.material {
                             Text(material.title).font(.headline).lineLimit(2)
                             Text(material.text).font(.callout).lineLimit(5).foregroundStyle(.secondary)
-                            Toggle("使用整篇文章作为上下文",isOn:$invocation.includeDocument)
+                            if invocation.needsContextChoice {
+                                Toggle("使用整篇文章作为上下文",isOn:$invocation.includeDocument)
+                            }
+                            if invocation.action.id == AISelectionAction.explainID {
+                                TextField("你想具体问什么（可留空）", text: $invocation.comment, axis: .vertical)
+                                    .lineLimit(1...4)
+                                    .textFieldStyle(.roundedBorder)
+                            }
                             Button("开始"+invocation.action.title) { start() }.buttonStyle(.borderedProminent)
                         }
                     }
@@ -53,9 +60,9 @@ struct AIInvocationView: View {
         .sheet(isPresented:$settings) { AISettingsView() }
     }
     private func automaticallyStart() {
-        if !invocation.preparing && !invocation.needsContextChoice && invocation.issue == nil && invocation.conversation == nil { start() }
+        if !invocation.preparing && !invocation.shouldReviewBeforeSending && invocation.issue == nil && invocation.conversation == nil { start() }
     }
     private func start() {
-        invocation.start { material,action,include in try workspace.conversation(for:material,action:action,includeDocument:include,autoSave:invocation.autoSave) }
+        invocation.start { material,action,include in try workspace.conversation(for:material,action:action,includeDocument:include,autoSave:invocation.autoSave, comment: invocation.comment) }
     }
 }

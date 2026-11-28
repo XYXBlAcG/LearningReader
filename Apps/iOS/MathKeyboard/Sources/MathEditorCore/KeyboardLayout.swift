@@ -110,6 +110,12 @@ public struct KeyboardLayout: Codable, Equatable, Sendable {
         showsSymbolRow: true,
         showsNavigationRow: true
     )
+    public static var restrictedDefault: Self {
+        var layout = Self.default
+        layout.shortcuts = []
+        return layout
+    }
+
     public func normalized() -> KeyboardLayout {
         var seenCategories = Set<KeyboardCategory>()
         var categories = categories.filter { seenCategories.insert($0).inserted }

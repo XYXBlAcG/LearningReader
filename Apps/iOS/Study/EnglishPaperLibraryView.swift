@@ -19,6 +19,7 @@ struct EnglishPaperPresentation: Identifiable {
     let id = UUID()
     var paper: EnglishPaper?
     var courseID: String?
+    var courseKey: String?
     var attemptID: UUID?
     var questionID: String?
     var incomingQuiz: EnglishQuizIncoming?
@@ -109,6 +110,8 @@ struct EnglishPaperLibraryView: View {
         }
         .task {
             guard !loaded else { return }
+            await model.start()
+            guard !Task.isCancelled, !loaded else { return }
             loaded = true
             selection = presentation.courseID.flatMap { id in sources.contains(where: { $0.id == id }) ? id : nil }
                 ?? (sources.contains(where: { $0.id == remembered }) ? remembered : "")
@@ -122,9 +125,10 @@ struct EnglishPaperLibraryView: View {
             else if let location = presentation.quizReviewPath, !selection.isEmpty {
                 path = [.lesson(courseID: selection, path: location)]
             }
-            else if let paper = presentation.paper,
-                    let origin = model.library.sources.first(where: { $0.id == presentation.courseID }) {
-                open(paper, course: origin.learningKey)
+            else if let paper = presentation.paper {
+                let courseKey = presentation.courseKey ?? model.library.sources.first { $0.id == presentation.courseID }?.learningKey
+                if let courseKey { open(paper, course: courseKey) }
+                else { issue = "找不到这份试卷所属的课程。" }
             }
         }
         .task(id: selection) {
@@ -136,6 +140,7 @@ struct EnglishPaperLibraryView: View {
         .onChange(of: selection) { _, selected in
             if (pendingQuiz != nil || presentation.openReviews), !selected.isEmpty, path.isEmpty { path = [.reviews(courseID: selected)] }
         }
+        .modifier(AssistantResultHost())
     }
 
     private var library: some View {

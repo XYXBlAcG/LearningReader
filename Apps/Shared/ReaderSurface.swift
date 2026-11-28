@@ -12,6 +12,22 @@ typealias PlatformReaderView = UIViewRepresentable
 import LearningCore
 
 #if os(iOS)
+@MainActor
+struct ReaderTypography: Equatable {
+    let scale: Double
+    let lineHeight: Double
+    let width: Double
+
+    func apply(to web: WKWebView) {
+        web.callAsyncJavaScript("""
+          let style = document.getElementById('reader-appearance');
+          if (!style) { style = document.createElement('style'); style.id = 'reader-appearance'; document.head.appendChild(style); }
+          style.textContent = ':root{--fs:' + size + 'px!important}.prose{max-width:' + width + 'rem!important;line-height:' + spacing + '!important}';
+          """, arguments: ["size": 17 * scale, "width": width, "spacing": lineHeight],
+          in: nil, in: .page, completionHandler: nil)
+    }
+}
+
 enum ReaderQuestionAction: String {
     case comparison, assessment, questionActions
 }
@@ -45,17 +61,12 @@ final class ReaderController: ObservableObject {
         let scale=defaults.object(forKey:"readerFontScale") as? Double ?? 1
         let lineHeight=defaults.object(forKey:"readerLineHeight") as? Double ?? 1.8
         let width=defaults.object(forKey:"readerWidth") as? Double ?? 46
-        let showTools=defaults.bool(forKey:"showQuestionTools") ? "true":"false"
-        let fontSize=17*scale
-        let script="""
-        (() => {
-          window.READER_SHOW_QUESTION_TOOLS=\(showTools);document.querySelectorAll('.question-tools').forEach(button=>button.hidden=!window.READER_SHOW_QUESTION_TOOLS);
-          let style = document.getElementById('reader-appearance');
-          if (!style) { style = document.createElement('style'); style.id = 'reader-appearance'; document.head.appendChild(style); }
-          style.textContent = ':root{--fs:\(fontSize)px!important}.prose{max-width:\(width)rem!important;line-height:\(lineHeight)!important}';
-        })();
-        """
-        webView?.evaluateJavaScript(script)
+        guard let web = webView else { return }
+        ReaderTypography(scale: scale, lineHeight: lineHeight, width: width).apply(to: web)
+        web.callAsyncJavaScript("""
+          window.READER_SHOW_QUESTION_TOOLS = showTools;
+          document.querySelectorAll('.question-tools').forEach(button => button.hidden = !showTools);
+          """, arguments: ["showTools": defaults.bool(forKey: "showQuestionTools")], in: nil, in: .page, completionHandler: nil)
     }
     var onToolbox:((String,Int)->Void)?
     var onLegacyPins: ((String, [String]) -> Void)?

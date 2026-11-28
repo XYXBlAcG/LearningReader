@@ -71,8 +71,20 @@ final class ReaderModel: ObservableObject {
             }
             #endif
             if let source = selected { await select(source) }
-        } catch { issue = error.localizedDescription; status = "准备失败，请重试" }
+        } catch {
+            #if os(iOS)
+            started = false
+            #endif
+            issue = error.localizedDescription
+            status = "准备失败，请重试"
+        }
     }
+
+    #if os(iOS)
+    func installedCourses() throws -> [CourseSource] {
+        try library.sources.isEmpty ? CourseLibrary.read(at: libraryURL).sources : library.sources
+    }
+    #endif
 
     func signIn(clientID: String, onChallenge: @escaping (DeviceChallenge) -> Void) async throws {
         guard !authenticating, !syncing else { return }

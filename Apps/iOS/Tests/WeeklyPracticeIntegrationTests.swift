@@ -1,11 +1,101 @@
 import XCTest
 import PDFKit
 import AICore
+import LearningCore
 import PracticeCore
 @testable import LearningReader
 
 @MainActor
 final class WeeklyPracticeIntegrationTests: XCTestCase {
+    func testShortcutTargetsOnlySelectedTaskAndResumesItsExistingRun() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("weekly.json")
+        let store = try WeeklyPracticeStore(url: url)
+        var selected = StudySchedule(courseID: "math", kind: .mathPaper, timeZoneID: "Asia/Shanghai")
+        selected.weekdays = [1]
+        selected.activationDay = "2026-11-29"
+        var other = selected
+        other.id = UUID()
+        try store.configure(selected)
+        try store.configure(other)
+        let otherRun = try XCTUnwrap(store.begin(schedule: other, day: "2026-11-29", automatic: false))
+        try store.interrupt(otherRun.id, issue: "断网", waitingForNetwork: true)
+        let beforeDue = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-29T02:00:00Z"))
+        XCTAssertEqual(WeeklyPracticeWorkspace(url: url).shortcutAction(for: selected.id, now: beforeDue),
+                       .start(selected, day: "2026-11-29"))
+        let run = try XCTUnwrap(store.begin(schedule: selected, day: "2026-11-29", automatic: false))
+        try store.interrupt(run.id, issue: "断网", waitingForNetwork: true)
+        let afterDue = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-06T14:00:00Z"))
+        XCTAssertEqual(WeeklyPracticeWorkspace(url: url).shortcutAction(for: selected.id, now: afterDue),
+                       .resume(try XCTUnwrap(store.runs.first { $0.id == run.id })))
+        XCTAssertTrue(try store.skip(schedule: selected, day: "2026-11-29"))
+        XCTAssertEqual(WeeklyPracticeWorkspace(url: url).shortcutAction(for: selected.id, now: beforeDue),
+                       .existing(try XCTUnwrap(store.runs.first { $0.id == run.id })))
+        selected.enabled = false
+        try store.configure(selected)
+        XCTAssertEqual(WeeklyPracticeWorkspace(url: url).shortcutAction(for: selected.id, now: afterDue), .unavailable)
+    }
+
+    func testLatestGenerationSkipsUnfinishedDraftsAndUsesActualTopicAndCount() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AssistantResultStore(directory: directory.appendingPathComponent("results"))
+        let schedule = StudySchedule(courseID: "english", kind: .englishPractice, timeZoneID: "Asia/Shanghai")
+        let archive = try WeeklyPracticeStore(url: directory.appendingPathComponent("weekly.json"))
+        try archive.configure(schedule)
+        let run = try XCTUnwrap(archive.begin(schedule: schedule, day: "2026-11-29", automatic: false))
+        let paper = try EnglishPaperGeneration.validated("""
+        ```paper
+        {"schemaVersion":1,"id":"new-topic","revision":1,"title":"英语训练","mode":"practice","sections":[{"id":"a","title":"选词","items":[{"id":"one","kind":"singleChoice","prompt":"Which word means to prepare?","points":1,"skills":["vocabulary"],"choices":[{"id":"a","label":"A","text":"plan"},{"id":"b","label":"B","text":"read"}],"correctChoiceID":"a","explanation":"To plan is to prepare in advance."}]}]}
+        ```
+        """)
+        let saved = Date(timeIntervalSince1970: 1_795_900_000)
+        var draft = GeneratedEnglishPaper(id: run.id, courseID: schedule.courseID, markdown: try EnglishPaperGeneration.document(paper),
+                                          path: "exercise/valid.md", theme: "校园公共服务", completedAt: saved)
+        try store.save(draft, id: run.id)
+        try archive.finishEnglish(run.id, at: saved)
+        let brokenID = UUID()
+        let manualID = UUID()
+        draft.issue = "校验失败"
+        try store.save(draft, id: brokenID)
+        draft.issue = nil
+        draft.completedAt = saved.addingTimeInterval(60)
+        try store.save(draft, id: manualID)
+        let manual = AssistantBackgroundTasks.Activity(id: manualID, destination: .init(kind: .englishGeneration, id: manualID),
+                                                       state: .complete, detail: nil, startedAt: saved.addingTimeInterval(-120))
+        let broken = AssistantBackgroundTasks.Activity(id: brokenID, destination: .init(kind: .englishGeneration, id: brokenID),
+                                                       state: .failed, detail: nil, startedAt: saved.addingTimeInterval(120))
+        let latest = try XCTUnwrap(GeneratedStudyResult.latest(runs: archive.runs, activities: [broken, manual], store: store))
+        XCTAssertEqual(latest.destination.id, manualID)
+        XCTAssertEqual(latest.title, "英语练习已生成")
+        XCTAssertEqual(latest.body, "校园公共服务 · 1 题")
+        let encoded = try JSONEncoder().encode(latest.destination)
+        let decoded = try JSONDecoder().decode(AssistantTaskDestination.self, from: encoded)
+        XCTAssertEqual(decoded.opensGeneratedPaper, true)
+        XCTAssertEqual(decoded.activityDestination, manual.destination)
+        XCTAssertNil(GeneratedStudyResult.latest(runs: [run], activities: [broken], store: store))
+
+        var singleQuestion = StudySchedule(courseID: "math", kind: .mathPractice, timeZoneID: "Asia/Shanghai")
+        singleQuestion.count = 1
+        try archive.configure(singleQuestion)
+        let mathRun = try XCTUnwrap(archive.begin(schedule: singleQuestion, day: "2026-11-29", automatic: false))
+        let basis = WeeklyPracticeQuestion(title: "连续函数", question: "证明 x² 在闭区间一致连续。", answer: "由一致连续定理。",
+                                           reason: "复习一致连续", source: nil)
+        let plan = try WeeklyPracticePlan(count: 1, bases: [basis])
+        try archive.savePlan(mathRun.id, plan: plan)
+        let variant = try plan.accept(.init(slotID: plan.slots[0].id, skill: "复合函数的一致连续性",
+                                            change: "改用绝对值函数", question: "证明 $|x|$ 在整个实轴一致连续。",
+                                            answer: "由反三角不等式可证。", check: "取 $\\delta=\\epsilon$。"), excluding: [])
+        try archive.append(mathRun.id, questions: [variant])
+        try archive.finish(mathRun.id, at: saved.addingTimeInterval(180))
+        let finishedRuns = try WeeklyPracticeStore(url: directory.appendingPathComponent("weekly.json")).runs
+        let mathLatest = try XCTUnwrap(GeneratedStudyResult.latest(runs: finishedRuns, activities: [manual], store: store))
+        XCTAssertEqual(mathLatest.destination.id, mathRun.id)
+        XCTAssertEqual(mathLatest.title, "数学练习已生成")
+        XCTAssertEqual(mathLatest.body, "复合函数的一致连续性 · 1 题")
+    }
+
     func testCourseQuestionsComposeAPrintablePaperWithSeparateAnswers() async throws {
         let renderer = ExercisePDFRenderer()
         let source = #"""

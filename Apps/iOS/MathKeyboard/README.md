@@ -10,7 +10,7 @@
 
 ## 使用
 
-安装后在系统设置的「通用 → 键盘 → 键盘 → 添加新键盘」启用「知序数学」，首次启用时可选择「允许完全访问」——键盘音和主 App 的布局共享依赖完全访问。输入框里用地球键切换。
+安装后在系统设置的「通用 → 键盘 → 键盘 → 添加新键盘」启用「知序数学」，需要按键音时可启用「允许完全访问」。输入框里用地球键切换。
 
 - 键盘只有键区和页面切换，不常驻模式栏或状态行。默认「直接输入」，按键即插入 LaTeX。
 - 底部草稿键进入草稿：在键盘上方条内用同一套键输入长公式，点「插入」写入宿主并返回直接输入；草稿内容可撤销。
@@ -20,7 +20,7 @@
 
 ## 设置与签名
 
-默认签名无需 App Group，键盘使用内置默认布局；要同步主 App 的布局设置，可在本机 `Config/iOS-Local.xcconfig` 中设置 `ZHIXU_KEYBOARD_GROUP_ENTITLEMENTS = MathKeyboard/Signing/MathKeyboard.entitlements`，在主 App ID 和键盘扩展 ID 上启用同一 [App Group](Signing/MathKeyboard.entitlements)，并在设备上允许完全访问。重签侧载 IPA 时需保留并签署嵌入的扩展。配置共享是否可用在知序的数学键盘设置中显示。
+默认签名使用基础键区及分类。键盘读不到共享设置时隐藏常用键行。要同步主 App 的布局设置，可在本机 `Config/iOS-Local.xcconfig` 中设置 `ZHIXU_KEYBOARD_GROUP_ENTITLEMENTS = MathKeyboard/Signing/MathKeyboard.entitlements`，在主 App ID 和键盘扩展 ID 上启用同一 [App Group](Signing/MathKeyboard.entitlements)。重签侧载 IPA 时需保留并签署嵌入的扩展。配置共享是否可用在知序的数学键盘设置中显示。
 
 ## 真机验收
 

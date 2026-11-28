@@ -6,13 +6,16 @@ import PracticeCore
 
 @main
 struct LearningReaderApp: App {
-    @StateObject private var model = ReaderModel()
-    @StateObject private var ai = AIWorkspace()
+    @StateObject private var model = ZhixuStudyServices.model
+    @StateObject private var ai = ZhixuStudyServices.ai
     @StateObject private var toast = ToastCenter()
     @StateObject private var personalSync = PersonalSyncCoordinator()
-    @StateObject private var journal = LearningJournal()
+    @StateObject private var journal = ZhixuStudyServices.journal
     @StateObject private var classroom = ClassroomWorkspace()
     @AppStorage("appearance") private var appearance = AppearancePreference.system
+
+    init() { _ = ZhixuStudyServices.ai }
+
     var body: some Scene {
         WindowGroup {
             LearningView(model: model, journal: journal, classroom: classroom)
@@ -200,7 +203,10 @@ struct LearningView: View {
     private var lifecycleContent: some View {
         mainContent
         .background {
-            WeeklyPracticeClock(workspace: ai.weeklyPapers, active: scenePhase == .active, onDue: checkScheduledPaper)
+            ScheduledActionClock(date: scenePhase == .active ? ai.weeklyPapers.nextScheduled : nil, onDue: checkScheduledPaper)
+            ScheduledActionClock(date: scenePhase == .active ? personalSync.nextScheduled : nil) {
+                await personalSync.sync(model: model, ai: ai, journal: journal, classroom: classroom, automatic: true)
+            }
         }
         .task(id: classroomInboxContext) {
             if let context = classroomInboxContext {
@@ -253,7 +259,8 @@ struct LearningView: View {
         if run.kind.isEnglish {
             do {
                 let draft = try AssistantResultStore.shared.load(GeneratedEnglishPaper.self, id: run.id)
-                englishPresentation = .init(paper: try EnglishPaperGeneration.validated(draft.markdown), courseID: run.courseID)
+                englishPresentation = .init(paper: try EnglishPaperGeneration.validated(draft.markdown),
+                                            courseID: run.courseID, courseKey: draft.courseKey)
             } catch { model.issue = "无法打开这次生成的英语内容：" + error.localizedDescription }
         } else {
             weeklyPaper = run
@@ -437,7 +444,7 @@ struct LearningView: View {
                 Button("核验不定积分", systemImage: QuestionActionIcon.verify.symbol) { integralVerification = IntegralQuestionContext(question) }
             }
             .sheet(item:$assessment){QuestionAssessmentView(reference:$0,workspace:ai.assessments)}
-            .sheet(item:$weeklyPaper){ paper in
+            .fullScreenCover(item:$weeklyPaper){ paper in
                 WeeklyPracticePaperView(run:paper,assessments:ai.assessments,onOpenSource:{source in
                     weeklyPaper=nil
                     guard let course=model.library.sources.first(where:{$0.learningKey==source.courseKey || $0.id==source.courseID}),
@@ -522,6 +529,7 @@ struct LearningView: View {
                     weeklyPaperAfterSettings = paper
                     settings = false
                 }
+                .modifier(AssistantResultHost())
             }
             .sheet(isPresented: $localMaterials) { LocalMaterialsView(library: pdfLibrary, web: webWorkspace) }
             .sheet(isPresented: $homeTools, onDismiss: {

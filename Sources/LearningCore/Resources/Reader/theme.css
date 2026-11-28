@@ -8,6 +8,8 @@
   --accent: #10a37f;
   --accent-soft: rgba(16, 163, 127, .08);
   --accent-underline: rgba(16, 163, 127, .6);
+  --table-head: #f3f5f5;
+  --table-stripe: #f8f9f9;
   --code-bg: #f6f8fa;
   --code-toolbar-bg: #eef1f4;
   --code-toolbar-ink: #4b5563;
@@ -26,6 +28,8 @@
     --accent: #51cba5;
     --accent-soft: rgba(81, 203, 165, .12);
     --accent-underline: rgba(81, 203, 165, .7);
+    --table-head: #2b323b;
+    --table-stripe: #23272d;
     --code-bg: #242a31;
     --code-toolbar-bg: #2b323b;
     --code-toolbar-ink: #c5cdd7;

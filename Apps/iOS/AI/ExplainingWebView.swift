@@ -5,7 +5,14 @@ import LearningCore
 @MainActor
 struct AISelectionCommand {
     let action: AISelectionAction
+    let requestsComment: Bool
     let load: @MainActor () async throws -> AIMaterial
+
+    init(action: AISelectionAction, requestsComment: Bool = false, load: @escaping @MainActor () async throws -> AIMaterial) {
+        self.action = action
+        self.requestsComment = requestsComment
+        self.load = load
+    }
 }
 
 @MainActor
@@ -53,14 +60,17 @@ final class ExplainingWebView: WKWebView {
             callAsyncJavaScript("window.WebAnnotations?.snapshot(); undefined",arguments:[:],in:nil,in:.page,completionHandler:nil)
         }
         let expectedURL=url
-        let items=actions.filter(\.enabled).map { action in
-            UIAction(title:action.title,image:UIImage(systemName:"sparkles")) { [weak self] _ in
-                guard let self else { return }
-                let command=AISelectionCommand(action:action,load:{ [weak self] in
-                    guard let self else { throw AISelectionError.documentChanged }
-                    return try await self.selectedMaterial(expectedURL:expectedURL)
-                })
-                self.onAction?(command)
+        let items = actions.filter(\.enabled).flatMap { action in
+            let variants = action.id == AISelectionAction.explainID ? [false, true] : [false]
+            return variants.map { comment in
+                UIAction(title: comment ? "带附言讲一讲" : action.title,
+                         image: UIImage(systemName: comment ? "text.bubble" : "sparkles")) { [weak self] _ in
+                    guard let self else { return }
+                    self.onAction?(AISelectionCommand(action: action, requestsComment: comment) { [weak self] in
+                        guard let self else { throw AISelectionError.documentChanged }
+                        return try await self.selectedMaterial(expectedURL: expectedURL)
+                    })
+                }
             }
         }
         var menuItems:[UIMenuElement]=[]

@@ -24,6 +24,7 @@
       "type": "string",
       "minLength": 1
     },
+    "topicID": { "$ref": "#/$defs/id" },
     "mode": { "enum": ["practice", "exam"] },
     "instructions": {
       "type": "string",

@@ -30,6 +30,13 @@ struct AssistantTaskDestination: Codable, Equatable, Hashable, Sendable, Identif
     let id: UUID
     var selection: Int? = nil
     var resultID: UUID? = nil
+    var opensGeneratedPaper: Bool? = nil
+
+    var activityDestination: Self {
+        var destination = self
+        destination.opensGeneratedPaper = nil
+        return destination
+    }
 }
 
 @MainActor
@@ -173,6 +180,10 @@ final class AssistantBackgroundTasks: ObservableObject {
             activity.state = .waitingForNetwork
         } else { activity.state = .failed }
         activity.issue = issue ?? error?.localizedDescription
+        if activity.state == .cancelled, activity.destination.kind == .englishGeneration {
+            do { try EnglishThemeHistory.shared.discardReservation(id) }
+            catch { activity.issue = error.localizedDescription }
+        }
         if lease.expired && activity.issue == nil { activity.issue = "iOS 已暂停后台执行，可以继续任务。" }
         activities[index] = activity
         if activity.state != .waitingForNetwork && activity.state != .cancelled { notify(activity) }
@@ -195,7 +206,9 @@ final class AssistantBackgroundTasks: ObservableObject {
     }
 
     func acknowledge(_ destination: AssistantTaskDestination) {
-        let matching = activities.indices.filter { activities[$0].destination == destination && !activities[$0].state.isActive && !activities[$0].seen }
+        let matching = activities.indices.filter {
+            activities[$0].destination == destination.activityDestination && !activities[$0].state.isActive && !activities[$0].seen
+        }
         guard !matching.isEmpty else { return }
         var updated = activities
         for index in matching { updated[index].seen = true }
@@ -284,6 +297,10 @@ final class AssistantBackgroundTasks: ObservableObject {
         if let lease = leases[id] { lease.cancel?(); return }
         if let index = activities.firstIndex(where: { $0.id == id && $0.state == .waitingForNetwork }) {
             activities[index].state = .cancelled
+            if activities[index].destination.kind == .englishGeneration {
+                do { try EnglishThemeHistory.shared.discardReservation(id) }
+                catch { activities[index].issue = error.localizedDescription }
+            }
         }
     }
 
@@ -366,11 +383,14 @@ final class AssistantBackgroundTasks: ObservableObject {
         let showingAgent = destination.kind == .agent && visibleAgentID == destination.id
         let showingAsk = destination.kind == .ask && visibleKind == .ask && visibleAskID == destination.id
         guard UserDefaults.standard.bool(forKey: Self.notificationPreference),
-              UIApplication.shared.applicationState != .active || !(showingAgent || showingAsk),
-              let data = try? JSONEncoder().encode(destination) else { return }
+              UIApplication.shared.applicationState != .active || !(showingAgent || showingAsk) else { return }
+        let generated = activity.state == .complete
+            ? GeneratedStudyResult.resolve(destination, runs: WeeklyPracticeWorkspace.shared.runs, startedAt: activity.startedAt)
+            : nil
+        guard let data = try? JSONEncoder().encode(generated?.destination ?? destination) else { return }
         let content = UNMutableNotificationContent()
-        content.title = activity.label
-        content.body = activity.state == .approval ? "打开知序查看请求" : "打开知序查看任务结果"
+        content.title = generated?.title ?? activity.label
+        content.body = generated?.body ?? (activity.state == .approval ? "打开知序查看请求" : "打开知序查看任务结果")
         content.sound = .default
         content.userInfo[Self.notificationKey] = String(decoding: data, as: UTF8.self)
         let identifier = "assistant-\(activity.id)-\(activity.state == .approval ? "approval" : "result")"

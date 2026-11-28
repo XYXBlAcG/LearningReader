@@ -14,6 +14,8 @@ struct SyncSettingsView: View {
     @State private var branch = "zhixu"
     @State private var timeZoneID = TimeZone.current.identifier
     @State private var automatic = false
+    @State private var useTime = false
+    @State private var earliestTime = PersonalSyncTime(hour: 22, minute: 30)
     @State private var assessments = false
     @State private var englishRecords = false
     @State private var allowPublic = false
@@ -53,6 +55,13 @@ struct SyncSettingsView: View {
                         }
                     }
                     .pickerStyle(.navigationLink)
+                    if automatic {
+                        Toggle("指定每天最早同步时间", isOn: $useTime)
+                        if useTime {
+                            DatePicker("最早同步", selection: timeSelection, displayedComponents: .hourAndMinute)
+                                .environment(\.timeZone, syncZone)
+                        }
+                    }
                     Button("保存设置") { if save() { toast.show("个人同步设置已保存") } }
                         .disabled(repository.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }.disabled(sync.syncing)
@@ -85,6 +94,8 @@ struct SyncSettingsView: View {
                     branch = configuration.branch
                     timeZoneID = configuration.timeZoneID
                     automatic = configuration.automatic
+                    useTime = configuration.earliestTime != nil
+                    if let time = configuration.earliestTime { earliestTime = time }
                     assessments = configuration.assessments
                     englishRecords = configuration.englishRecords == true
                     allowPublic = configuration.allowPublic == true
@@ -103,6 +114,21 @@ struct SyncSettingsView: View {
         }
     }
 
+    private var syncZone: TimeZone {
+        let isExistingTarget = sync.configuration?.repository.fullName.caseInsensitiveCompare(repository) == .orderedSame
+            && sync.configuration?.branch == branch
+        return TimeZone(identifier: (isExistingTarget ? sync.effectiveTimeZoneID : nil) ?? timeZoneID) ?? .current
+    }
+
+    private var timeSelection: Binding<Date> {
+        let calendar = PersonalSyncDay.calendar(syncZone.identifier)
+        return Binding(get: {
+            PersonalSyncDay.earliest(.now, zone: syncZone.identifier, time: earliestTime, tomorrow: false)
+        }, set: { date in
+            earliestTime = .init(hour: calendar.component(.hour, from: date), minute: calendar.component(.minute, from: date))
+        })
+    }
+
     private func loadAccount() {
         account = (try? Credentials.read()?.login) ?? ""
     }
@@ -112,7 +138,8 @@ struct SyncSettingsView: View {
         do {
             let configuration = try PersonalSyncConfiguration(repository: Repository(repository),
                 branch: branch.trimmingCharacters(in: .whitespacesAndNewlines), timeZoneID: timeZoneID,
-                automatic: automatic, assessments: assessments, allowPublic: allowPublic, englishRecords: englishRecords)
+                automatic: automatic, assessments: assessments, allowPublic: allowPublic, englishRecords: englishRecords,
+                earliestTime: useTime ? earliestTime : nil)
             if sync.configuration != configuration { try sync.configure(configuration) }
             issue = nil
             return true

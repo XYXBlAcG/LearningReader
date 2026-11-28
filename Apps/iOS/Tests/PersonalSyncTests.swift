@@ -30,6 +30,16 @@ final class PersonalSyncTests: XCTestCase {
         XCTAssertNil(PersonalSyncScope.englishRecords.report)
     }
 
+    func testConfiguredTimeUsesTargetZoneForTodayAndTomorrow() throws {
+        let formatter = ISO8601DateFormatter()
+        let now = try XCTUnwrap(formatter.date(from: "2026-11-24T12:29:00Z"))
+        let time = PersonalSyncTime(hour: 20, minute: 30)
+        let today = PersonalSyncDay.earliest(now, zone: "Asia/Shanghai", time: time, tomorrow: false)
+        XCTAssertEqual(today, now.addingTimeInterval(60))
+        XCTAssertEqual(PersonalSyncDay.earliest(now, zone: "Asia/Shanghai", time: time, tomorrow: true),
+                       now.addingTimeInterval(86_460))
+    }
+
     func testSameDayOnlyAutomaticUploadsAreCoalescedAcrossDevices() throws {
         let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-24T16:15:00Z"))
         let key = PersonalSyncDay.key(date, zone: "Asia/Shanghai")

@@ -3,6 +3,7 @@ const readerStorage=ReaderCourseContext.storage(window.localStorage,window.READE
 const readerSessionStorage=ReaderCourseContext.storage(window.sessionStorage,window.READER_SOURCE_ID||'standalone');
 
 const $ = (id) => document.getElementById(id);
+const appearancePreview = typeof window.READER_APPEARANCE_PREVIEW === "string";
 const DATA_SOURCE = ReaderDataSource.createReaderDataSource(window.READER_DATA_MODE || "api");
 const SIDEBAR_TREE = ReaderSidebarTree;
 const PINNED_FILES = ReaderPinnedFiles;
@@ -80,7 +81,7 @@ function updateNavigation() {
 let mathTypesetQueue = Promise.resolve();
 let checkpointView=null;
 let glossaryView=null,glossaryGeneration=0;
-const glossaryReady=fetch(DATA_SOURCE.glossaryUrl()).then(response=>{if(!response.ok)throw new Error('HTTP '+response.status);return response.json();}).then(data=>({data}),error=>({error}));
+const glossaryReady=appearancePreview ? null : fetch(DATA_SOURCE.glossaryUrl()).then(response=>{if(!response.ok)throw new Error('HTTP '+response.status);return response.json();}).then(data=>({data}),error=>({error}));
 let glossaryMode=window.READER_GLOSSARY_MODE||readerStorage.getItem('reader_glossary_mode')||'once';
 $('glossaryMode').value=glossaryMode;
 function changeGlossaryMode(value){
@@ -91,6 +92,7 @@ function changeGlossaryMode(value){
 $('glossaryMode').onchange=()=>changeGlossaryMode($('glossaryMode').value);
 $('glossaryLibrary').onclick=()=>glossaryView?.openLibrary();
 async function attachGlossary(article){
+  if (appearancePreview) return;
   const ticket=++glossaryGeneration;
   article.querySelector('.glossary-error')?.remove();
   glossaryView?.dispose();glossaryView=null;
@@ -1169,6 +1171,18 @@ hostBridge = ReaderHostBridge.install({
   },
 });
 
+if (appearancePreview) {
+  document.body.classList.add("native-reader", "native-host", "reader-appearance-preview");
+  const renderSample = async () => {
+    await window.MathJax?.startup?.promise;
+    await renderMarkdown(window.READER_APPEARANCE_PREVIEW);
+  };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", renderSample, { once: true });
+  } else {
+    void renderSample();
+  }
+} else {
 if (!window.READER_NATIVE_PANELS) fetch(DATA_SOURCE.graphUrl())
   .then((response) => {
     if (!response.ok) throw new Error("HTTP " + response.status);
@@ -1246,6 +1260,7 @@ Promise.all([fetch(DATA_SOURCE.filesUrl()).then(r=>r.json()), fetch('/reader/doc
     $("article").innerHTML = '<div class="prose"><p class="err">加载文件列表失败：' +
       escHtml(String(err)) + "</p></div>";
   });
+}
 
 function refreshAnnotations(){
  if(!active||!window.ReaderAnnotations)return;

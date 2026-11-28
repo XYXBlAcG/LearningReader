@@ -5,6 +5,12 @@ import LearningCore
 import AICore
 import PracticeCore
 
+struct PersonalSyncTime: Codable, Equatable {
+    let hour: Int
+    let minute: Int
+    var isValid: Bool { (0...23).contains(hour) && (0...59).contains(minute) }
+}
+
 struct PersonalSyncConfiguration: Codable, Equatable {
     let repository: Repository
     let branch: String
@@ -13,15 +19,16 @@ struct PersonalSyncConfiguration: Codable, Equatable {
     let assessments: Bool
     let englishRecords: Bool?
     let allowPublic: Bool?
+    let earliestTime: PersonalSyncTime?
 
     init(repository: Repository, branch: String, timeZoneID: String, automatic: Bool, assessments: Bool,
-         allowPublic: Bool = false, englishRecords: Bool = false) throws {
+         allowPublic: Bool = false, englishRecords: Bool = false, earliestTime: PersonalSyncTime? = nil) throws {
         let parts = branch.split(separator: "/", omittingEmptySubsequences: false)
         let forbidden = CharacterSet(charactersIn: "~^:?*[\\").union(.controlCharacters).union(.whitespacesAndNewlines)
         guard !branch.isEmpty, branch.count <= 160, branch != "@", !branch.contains(".."), !branch.contains("@{"),
               parts.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") && !$0.hasSuffix(".") && !$0.hasSuffix(".lock") }),
               branch.rangeOfCharacter(from: forbidden) == nil,
-              TimeZone(identifier: timeZoneID) != nil else { throw ReaderError.course("请输入有效的同步分支和时区。") }
+              TimeZone(identifier: timeZoneID) != nil, earliestTime?.isValid != false else { throw ReaderError.course("请输入有效的同步分支和时区。") }
         self.repository = repository
         self.branch = branch
         self.timeZoneID = timeZoneID
@@ -29,6 +36,7 @@ struct PersonalSyncConfiguration: Codable, Equatable {
         self.assessments = assessments
         self.englishRecords = englishRecords ? true : nil
         self.allowPublic = allowPublic ? true : nil
+        self.earliestTime = earliestTime
     }
 
     var key: String { repository.fullName.lowercased() + ":" + branch }
@@ -44,6 +52,15 @@ enum PersonalSyncDay {
     static func key(_ date: Date, zone: String) -> String {
         let day = calendar(zone).dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
+    }
+
+    static func earliest(_ now: Date, zone: String, time: PersonalSyncTime?, tomorrow: Bool) -> Date {
+        let calendar = calendar(zone)
+        let start = calendar.startOfDay(for: now)
+        let day = tomorrow ? (calendar.date(byAdding: .day, value: 1, to: start) ?? start) : start
+        guard let time, let date = calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: day,
+              matchingPolicy: .nextTime, repeatedTimePolicy: .first, direction: .forward) else { return day }
+        return date
     }
 
     static func permitsUpload(_ date: Date, zone: String, previousDay: String?, automatic: Bool) -> Bool {
@@ -98,6 +115,7 @@ final class PersonalSyncCoordinator: ObservableObject {
 
     @Published private(set) var configuration: PersonalSyncConfiguration?
     @Published private(set) var syncing = false
+    @Published private(set) var nextScheduled: Date?
     @Published private(set) var status = ""
     @Published private(set) var issue: String?
     @Published private(set) var externalPath: String?
@@ -122,7 +140,7 @@ final class PersonalSyncCoordinator: ObservableObject {
                 let stored = try JSONDecoder().decode(PersonalSyncConfiguration.self, from: data)
                 configuration = try PersonalSyncConfiguration(repository: stored.repository, branch: stored.branch,
                     timeZoneID: stored.timeZoneID, automatic: stored.automatic, assessments: stored.assessments,
-                    allowPublic: stored.allowPublic == true, englishRecords: stored.englishRecords == true)
+                    allowPublic: stored.allowPublic == true, englishRecords: stored.englishRecords == true, earliestTime: stored.earliestTime)
             }
             if let data = defaults.data(forKey: Self.receiptKey) { receipt = try JSONDecoder().decode(Receipt.self, from: data) }
         } catch {
@@ -143,6 +161,7 @@ final class PersonalSyncCoordinator: ObservableObject {
         self.configuration = configuration
         readable = true
         nextAttempt = nil
+        requestedWake = nil
         issue = nil
         externalPath = nil
         status = ""
@@ -161,7 +180,8 @@ final class PersonalSyncCoordinator: ObservableObject {
         if automatic {
             let zone = effectiveTimeZoneID ?? configuration.timeZoneID
             let today = PersonalSyncDay.key(now, zone: zone)
-            if (receipt?.target == configuration.key && receipt?.automaticDay == today) ||
+            if now < PersonalSyncDay.earliest(now, zone: zone, time: configuration.earliestTime, tomorrow: false) ||
+                (receipt?.target == configuration.key && receipt?.automaticDay == today) ||
                 nextAttempt.map({ $0 > now }) == true {
                 scheduleRefresh(now: now)
                 return
@@ -219,7 +239,8 @@ final class PersonalSyncCoordinator: ObservableObject {
                 guard TimeZone(identifier: zone) != nil else { throw CocoaError(.fileReadCorruptFile) }
                 let day = PersonalSyncDay.key(now, zone: zone)
                 let alreadyCommitted = remote.manifest.lastBatchID == batchID
-                let uploading = !alreadyCommitted && PersonalSyncDay.permitsUpload(now, zone: zone,
+                let eligibleTime = !automatic || now >= PersonalSyncDay.earliest(now, zone: zone, time: configuration.earliestTime, tomorrow: false)
+                let uploading = eligibleTime && !alreadyCommitted && PersonalSyncDay.permitsUpload(now, zone: zone,
                     previousDay: remote.manifest.lastAutomaticDay, automatic: automatic)
                 var payload = captured.recordingDeletions(since: baseline).merged(with: remote.payload)
                 payload.courseKey = ""
@@ -307,12 +328,12 @@ final class PersonalSyncCoordinator: ObservableObject {
                     try EnglishPaperWorkspace.shared.importRecords(english)
                 }
                 let completed = Receipt(target: configuration.key, date: .now,
-                    automaticDay: automatic ? day : (receipt?.target == configuration.key ? receipt?.automaticDay : nil), zone: zone)
+                    automaticDay: automatic && eligibleTime ? day : (receipt?.target == configuration.key ? receipt?.automaticDay : nil), zone: zone)
                 defaults.set(try JSONEncoder().encode(completed), forKey: Self.receiptKey)
                 receipt = completed
                 nextAttempt = nil
                 status = (commit ?? (alreadyCommitted ? revision : nil)).map { "已同步 · " + String($0.prefix(8)) }
-                    ?? (uploading ? "已检查，暂无改动需要提交" : "已读取远端，今日的自动提交已完成")
+                    ?? (!eligibleTime ? "等待设定的同步时间" : uploading ? "已检查，暂无改动需要提交" : "已读取远端，今日的自动提交已完成")
                 return
             }
         } catch {
@@ -436,14 +457,18 @@ final class PersonalSyncCoordinator: ObservableObject {
         guard let configuration, configuration.automatic else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID)
             requestedWake = nil
+            nextScheduled = nil
             return
         }
         let zone = effectiveTimeZoneID ?? configuration.timeZoneID
-        let calendar = PersonalSyncDay.calendar(zone)
         let doneToday = receipt?.target == configuration.key && receipt?.automaticDay == PersonalSyncDay.key(now, zone: zone)
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now.addingTimeInterval(86400)
-        let wake = doneToday ? tomorrow : nextAttempt ?? now.addingTimeInterval(60)
-        if let requestedWake, abs(requestedWake.timeIntervalSince(wake)) < 120 { return }
+        let earliest = PersonalSyncDay.earliest(now, zone: zone, time: configuration.earliestTime, tomorrow: doneToday)
+        let scheduled = max(earliest, nextAttempt ?? .distantPast)
+        let foreground = configuration.earliestTime == nil ? nil : scheduled
+        if nextScheduled != foreground { nextScheduled = foreground }
+        let wake = scheduled > now ? scheduled : now.addingTimeInterval(60)
+        if let requestedWake, requestedWake == wake ||
+            (configuration.earliestTime == nil && abs(requestedWake.timeIntervalSince(wake)) < 120) { return }
         let request = BGAppRefreshTaskRequest(identifier: Self.refreshID)
         request.earliestBeginDate = wake
         do {

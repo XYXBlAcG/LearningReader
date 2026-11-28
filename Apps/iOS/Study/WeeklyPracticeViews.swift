@@ -142,7 +142,16 @@ private struct ScheduledStudyEditor: View {
                         if !courses.contains(where: { $0.id == value.courseID }) { Text("选择课程").tag(value.courseID) }
                         ForEach(courses) { Text($0.title).tag($0.id) }
                     }
-                    TextField("范围或话题，留空按近期学习", text: $value.scope)
+                    if value.kind.isEnglish {
+                        Picker("出题主题", selection: Binding(get: { value.randomEnglishTheme == true },
+                                                             set: { value.randomEnglishTheme = $0 ? true : nil })) {
+                            Text("指定主题").tag(false)
+                            Text("随机不重复").tag(true)
+                        }
+                    }
+                    if !value.kind.isEnglish || value.randomEnglishTheme != true {
+                        TextField("范围或话题，留空按近期学习", text: $value.scope)
+                    }
                     Picker("难度", selection: $value.difficulty) {
                         ForEach(["基础", "适中", "较难"], id: \.self) { Text($0) }
                     }
@@ -238,13 +247,11 @@ private struct ScheduledStudyRow: View {
     }
 }
 
-struct WeeklyPracticeClock: View {
-    @ObservedObject var workspace: WeeklyPracticeWorkspace
-    let active: Bool
-    let onDue: () -> Void
+struct ScheduledActionClock: View {
+    let date: Date?
+    let onDue: () async -> Void
 
     var body: some View {
-        let date = active ? workspace.nextScheduled : nil
         Color.clear
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -253,7 +260,7 @@ struct WeeklyPracticeClock: View {
                 do { try await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow))) }
                 catch { return }
                 guard !Task.isCancelled else { return }
-                onDue()
+                await onDue()
             }
     }
 }
@@ -332,8 +339,13 @@ struct WeeklyPracticePaperView: View {
                     reveal = false
                 }
                 .task(id: export) { if export { await exportPDF() } }
+            } else {
+                ContentUnavailableView("暂无可作答的题目", systemImage: "doc.text")
+                    .navigationTitle(title)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } } }
             }
         }
+        .modifier(AssistantResultHost())
     }
 
     @ViewBuilder private func details(for item: WeeklyPracticeQuestion) -> some View {

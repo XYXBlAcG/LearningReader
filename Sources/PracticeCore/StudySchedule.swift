@@ -33,6 +33,7 @@ public struct StudySchedule: Codable, Equatable, Identifiable, Sendable {
     public var reminder = false
     public var activationDay: String? = nil
     public var scope = ""
+    public var randomEnglishTheme: Bool?
     public var difficulty = "适中"
     public var count = 5
     public var englishCounts: [String: Int] = ["singleChoice": 4]

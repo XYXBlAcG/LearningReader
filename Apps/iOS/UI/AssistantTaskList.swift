@@ -178,12 +178,19 @@ struct AssistantResultHost: ViewModifier {
     func body(content: Content) -> some View {
         content
             .modifier(AssistantTaskPresentation(selection: $opened))
-            .onAppear { tasks.registerResultHost(id) }
+            .onAppear {
+                tasks.registerResultHost(id)
+                openPendingResult()
+            }
             .onDisappear { tasks.unregisterResultHost(id) }
             .onChange(of: tasks.notificationDestination) {
-                guard let destination = tasks.notificationDestination, tasks.isResultHost(id) else { return }
-                opened = destination
-                tasks.notificationDestination = nil
+                openPendingResult()
             }
+    }
+
+    private func openPendingResult() {
+        guard let destination = tasks.notificationDestination, tasks.isResultHost(id) else { return }
+        opened = destination
+        tasks.notificationDestination = nil
     }
 }

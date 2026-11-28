@@ -94,3 +94,19 @@ final class KeyboardLayoutTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode([MathKeyboardShortcut].self, from: data), [shortcut])
     }
 }
+
+
+extension KeyboardLayoutTests {
+    func testEmptyShortcutsSurvivePersistenceAndRestrictedLayout() throws {
+        let id = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
+        defer { defaults.removePersistentDomain(forName: id) }
+        let store = KeyboardLayoutStore(defaults: defaults)
+        var layout = KeyboardLayout.default
+        layout.shortcuts = []
+        store.save(layout)
+        XCTAssertEqual(store.load(readOnly: true).shortcuts, [])
+        XCTAssertEqual(KeyboardLayout.restrictedDefault.shortcuts, [])
+        XCTAssertEqual(KeyboardLayout.restrictedDefault.categories, layout.categories)
+    }
+}

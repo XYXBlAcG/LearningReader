@@ -8,6 +8,14 @@ import PracticeCore
 
 @MainActor
 final class WeeklyPracticeWorkspace: ObservableObject {
+    enum ShortcutAction: Equatable {
+        case start(StudySchedule, day: String)
+        case resume(WeeklyPracticeRun)
+        case existing(WeeklyPracticeRun)
+        case unavailable
+    }
+
+    static let shared = WeeklyPracticeWorkspace()
     static let homeVisibilityKey = "showsWeeklyPracticeOnHome"
     nonisolated static let reminderID = "weeklyPracticeDue"
     nonisolated static let refreshID = (Bundle.main.bundleIdentifier ?? "chatgpt.nice114514.MathLearning") + ".scheduled-study"
@@ -171,9 +179,61 @@ final class WeeklyPracticeWorkspace: ObservableObject {
         return check(model: model, ai: ai, journal: journal, automatic: false, retry: run)
     }
 
+    func shortcutAction(for id: UUID, now: Date = .now) -> ShortcutAction {
+        guard let schedule = schedules.first(where: { $0.id == id && $0.enabled }) else { return .unavailable }
+        let history = runs.lazy.filter { $0.taskID == id }
+        if let run = history.first(where: { $0.state == .preparing }) { return .existing(run) }
+        let day = schedule.occurrence(at: now)?.key ?? schedule.nextDate(after: now).flatMap { schedule.dayKey($0) }
+        guard let day else { return .unavailable }
+        if let run = history.first(where: { $0.day >= day }) {
+            return [.waitingForNetwork, .retry].contains(run.state) ? .resume(run) : .existing(run)
+        }
+        if let run = history.first(where: { $0.state == .waitingForNetwork || $0.state == .retry }) { return .resume(run) }
+        return .start(schedule, day: day)
+    }
+
+    func runShortcut(_ id: UUID, model: ReaderModel, ai: AIWorkspace, journal: LearningJournal) async throws -> String {
+        await model.start()
+        try Task.checkCancellation()
+        let started: Bool
+        switch shortcutAction(for: id) {
+        case .start(let schedule, let day):
+            guard generation == nil else { return "已有定时任务正在生成，请稍后再运行。" }
+            started = check(model: model, ai: ai, journal: journal, automatic: false,
+                            schedule: schedule, requestedDay: day, drain: false)
+        case .resume(let run):
+            guard generation == nil else { return "已有定时任务正在生成，请稍后再运行。" }
+            started = check(model: model, ai: ai, journal: journal, automatic: false, retry: run, drain: false)
+        case .existing(let run):
+            switch run.state {
+            case .preparing: return "此任务正在生成。"
+            case .ready: return "本期已生成，可用「打开最新生成的练习」查看。"
+            case .skipped: return "本期已跳过。"
+            case .waitingForNetwork, .retry: return "本期已保存进度，可继续生成。"
+            }
+        case .unavailable:
+            return issue ?? "定时任务已停用或移除，请重新选择。"
+        }
+        guard started, let generation, let runID = runs.first(where: { $0.taskID == id && $0.state == .preparing })?.id else {
+            return issue ?? "无法启动定时任务，请在知序中查看。"
+        }
+        await withTaskCancellationHandler { await generation.value } onCancel: { generation.cancel() }
+        scheduleRefresh()
+        try Task.checkCancellation()
+        guard let result = runs.first(where: { $0.id == runID }) else { return "请在知序中查看生成进度。" }
+        switch result.state {
+        case .ready: return result.kind.title + "已生成。"
+        case .waitingForNetwork: return "已保存进度，联网后可继续。"
+        case .retry: return "生成暂停，已保存进度，可再次运行此快捷指令。"
+        case .preparing: return "此任务正在生成。"
+        case .skipped: return "本期已跳过。"
+        }
+    }
+
     @discardableResult
     func check(model: ReaderModel, ai: AIWorkspace, journal: LearningJournal, automatic: Bool, schedule selected: StudySchedule? = nil,
-               retry: WeeklyPracticeRun? = nil, replacement: WeeklyPracticeRun? = nil, now: Date = .now, drain: Bool = true) -> Bool {
+               retry: WeeklyPracticeRun? = nil, replacement: WeeklyPracticeRun? = nil, requestedDay: String? = nil,
+               now: Date = .now, drain: Bool = true) -> Bool {
         guard let store, generation == nil else { return false }
         let entry: (StudySchedule, String)?
         if let retry {
@@ -185,7 +245,7 @@ final class WeeklyPracticeWorkspace: ObservableObject {
                       model.library.sources.contains(where: { $0.id == schedule.courseID }) else { return nil }
                 return (schedule, due)
             }.sorted { $0.1.date < $1.1.date }.first.map { ($0.0, $0.1.key) }
-        } else if let selected, let day = replacement?.day ?? pendingDay(selected, now: now) {
+        } else if let selected, let day = replacement?.day ?? requestedDay ?? pendingDay(selected, now: now) {
             entry = (selected, day)
         } else { entry = nil }
         guard let (schedule, day) = entry else { return false }
@@ -226,9 +286,9 @@ final class WeeklyPracticeWorkspace: ObservableObject {
                         let evidence = EnglishReport(attempts: EnglishPaperWorkspace.shared.attempts.filter { $0.courseKey == course.learningKey })
                             .skills.filter { $0.incorrect > 0 }.prefix(6).map { "\($0.id)：答错 \($0.incorrect) 题" }
                         try await EnglishPaperGeneration.generate(id: run.id, source: course,
-                            theme: schedule.scope.isEmpty ? "依据近期学习证据安排题目" : schedule.scope,
+                            theme: schedule.scope.isEmpty ? EnglishPaperGeneration.adaptiveTheme : schedule.scope,
                             difficulty: schedule.difficulty, counts: schedule.englishCounts, evidence: evidence,
-                            mode: schedule.kind == .englishPractice ? .practice : .exam, ai: ai, model: model)
+                            mode: schedule.kind == .englishPractice ? .practice : .exam, randomTheme: schedule.randomEnglishTheme == true, ai: ai, model: model)
                         try Task.checkCancellation()
                         try store.finishEnglish(run.id)
                         success = true

@@ -38,7 +38,7 @@ enum AssistantResumeInput: Codable, Sendable {
     case englishOCR(pageID: UUID, original: String)
     case englishGrade(questionID: String, answer: String)
     case englishReadingGrade(materialID: String, answers: [String: String])
-    case englishGeneration(courseID: String, theme: String, difficulty: String, counts: [String: Int], evidence: [String], mode: EnglishPaper.Mode? = nil)
+    case englishGeneration(courseID: String, theme: String, difficulty: String, counts: [String: Int], evidence: [String], mode: EnglishPaper.Mode? = nil, randomTheme: Bool? = nil)
     case integral(revision: Int)
 }
 

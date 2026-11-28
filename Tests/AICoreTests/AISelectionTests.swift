@@ -109,3 +109,16 @@ final class AISelectionTests: XCTestCase {
         return try JSONSerialization.jsonObject(with:request.httpBody!) as! [String:Any]
     }
 }
+
+
+extension AISelectionTests {
+    func testExplanationCommentIsSeparateFromSelectionAndOptionalFullDocument() throws {
+        let material = AIMaterial(title: "极限", text: "原选段 $x^2$", document: "整篇文章")
+        let message = try material.message(includeDocument: false, comment: #"这一步为何得到 $\frac{1}{2}$？"#)
+        XCTAssertEqual(material.text, "原选段 $x^2$")
+        XCTAssertTrue(message.displayMarkdown().contains(#"$\frac{1}{2}$"#))
+        XCTAssertTrue(message.displayMarkdown().contains("原选段 $x^2$"))
+        XCTAssertFalse(message.text.contains("整篇文章"))
+        XCTAssertEqual(try material.message(comment: "  "), try material.message())
+    }
+}

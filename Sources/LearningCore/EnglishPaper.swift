@@ -119,6 +119,7 @@ public struct EnglishPaper: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public let revision: Int
     public let title: String
+    public var topicID: String?
     public let instructions: String?
     public let source: String?
     public let materials: [Material]?
@@ -197,7 +198,7 @@ public struct EnglishPaper: Codable, Equatable, Sendable, Identifiable {
             return material
         }
         let result = EnglishPaper(schemaVersion: paper.schemaVersion, id: paper.id, revision: paper.revision, title: paper.title,
-                                  instructions: paper.instructions, source: paper.source, materials: resolved, sections: paper.sections, parts: paper.parts, mode: paper.mode)
+                                  topicID: paper.topicID, instructions: paper.instructions, source: paper.source, materials: resolved, sections: paper.sections, parts: paper.parts, mode: paper.mode)
         try result.validate()
         return result
     }
@@ -262,6 +263,7 @@ public struct EnglishPaper: Codable, Equatable, Sendable, Identifiable {
         let materials = materials ?? []
         let questions = questions
         try require(schemaVersion == 1 && revision > 0 && identifiers([id]) && populated(title), "试卷版本、ID 或标题无效。")
+        try require(topicID.map { identifiers([$0]) } ?? true, "试卷主题 ID 无效。")
         try require(!sections.isEmpty && identifiers(sections.map(\.id)) && identifiers(questions.map(\.id)), "题组或题目 ID 无效或重复。")
         try require(identifiers(materials.map(\.id)) && materials.allSatisfy { material in
             let hasImage = populated(material.imagePath) || material.image != nil

@@ -14,7 +14,7 @@ struct KeyboardLayoutView: View {
     var body: some View {
         Form {
             Section("启用与试打") {
-                Text("系统设置 → 通用 → 键盘 → 键盘 → 添加新键盘 → 知序数学，首次启用选择「允许完全访问」（按键音与设置共享依赖它）。输入时长按地球键切换。")
+                Text("系统设置 → 通用 → 键盘 → 键盘 → 添加新键盘 → 知序数学，需要按键音时开启「允许完全访问」。输入时长按地球键切换。")
                     .font(.footnote).foregroundStyle(.secondary)
                 TextField("试打公式", text: $sample, axis: .vertical)
                     .textInputAutocapitalization(.never)
@@ -22,7 +22,7 @@ struct KeyboardLayoutView: View {
             }
             if !KeyboardLayoutStore.isSharedAvailable {
                 Section {
-                    Label("当前签名未启用设置共享，系统键盘使用默认布局。",
+                    Label("当前签名未启用设置共享，系统键盘使用基础布局并隐藏常用键行。",
                           systemImage: "exclamationmark.triangle")
                         .font(.footnote)
                         .foregroundStyle(.secondary)

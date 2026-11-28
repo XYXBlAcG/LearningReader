@@ -3,7 +3,6 @@ import AICore
 
 struct AssistantTaskPresentation: ViewModifier {
     @Binding var selection: AssistantTaskDestination?
-    @EnvironmentObject private var ai: AIWorkspace
 
     func body(content: Content) -> some View {
         content
@@ -14,8 +13,7 @@ struct AssistantTaskPresentation: ViewModifier {
     private var usesFullScreen: Bool {
         guard let selection else { return false }
         switch selection.kind {
-        case .englishReview, .englishOCR, .englishGeneration: return true
-        case .weeklyPaper: return ai.weeklyPapers.runs.contains { $0.id == selection.id && $0.kind.isEnglish }
+        case .englishReview, .englishOCR, .englishGeneration, .weeklyPaper: return true
         default: return false
         }
     }
@@ -115,7 +113,7 @@ struct AssistantTaskDetail: View {
                run.state != .preparing,
                let draft = try? AssistantResultStore.shared.load(GeneratedEnglishPaper.self, id: run.id) {
                 if run.state == .ready, let paper = try? EnglishPaperGeneration.validated(draft.markdown) {
-                    EnglishPaperLibraryView(presentation: .init(paper: paper, courseID: run.courseID))
+                    EnglishPaperLibraryView(presentation: .init(paper: paper, courseID: run.courseID, courseKey: draft.courseKey))
                 } else {
                     EnglishPaperDraftView(draft: draft)
                 }
@@ -135,7 +133,10 @@ struct AssistantTaskDetail: View {
         case .englishGeneration:
             if task?.state.isActive != true,
                let draft = try? AssistantResultStore.shared.load(GeneratedEnglishPaper.self, id: destination.id) {
-                EnglishPaperDraftView(draft: draft)
+                if destination.opensGeneratedPaper == true,
+                   let paper = try? EnglishPaperGeneration.validated(draft.markdown) {
+                    EnglishPaperLibraryView(presentation: .init(paper: paper, courseID: draft.courseID, courseKey: draft.courseKey))
+                } else { EnglishPaperDraftView(draft: draft) }
             } else { statusView }
         case .classroom:
             if let lesson = classroom.lessons.first(where: { $0.id == destination.id }) {
@@ -162,7 +163,9 @@ struct AssistantTaskDetail: View {
         }
     }
 
-    private var task: AssistantBackgroundTasks.Activity? { tasks.activities.first { $0.destination == destination } }
+    private var task: AssistantBackgroundTasks.Activity? {
+        tasks.activities.first { $0.destination == destination.activityDestination }
+    }
 
     private var statusView: some View {
         NavigationStack {
