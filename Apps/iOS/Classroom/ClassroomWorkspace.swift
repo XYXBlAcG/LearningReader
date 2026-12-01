@@ -126,7 +126,11 @@ import AICore
     }
 
     private func prepareContext(_ lesson: ClassroomLesson, sources: [ClassroomAttachment], courseContext: String? = nil) async throws -> SourceContext {
-        var result = SourceContext(messages: [.init(role: .user, text: "课堂：\(lesson.title)\n课程章节：\(lesson.source?.title ?? "未关联")\n我的关键词：\n\(lesson.combinedKeywords)\n引用必须使用资料实际标注的来源编号和原页码。关键词只代表我的速记。")])
+        let date = lesson.date.formatted(Date.ISO8601FormatStyle().year().month().day())
+        let path = lesson.source?.path ?? ""
+        let parts = path.split(separator: "/").map(String.init)
+        let subject = parts.count > 1 && ["数学笔记", "数学练习"].contains(parts[0]) ? parts[1] : (parts.first ?? "")
+        var result = SourceContext(messages: [.init(role: .user, text: "课堂：\(lesson.title)\n课程章节：\(lesson.source?.title ?? "未关联")\n学科：\(subject)\n课程文档：\(path)\n课堂日期：\(date)\n我的关键词：\n\(lesson.combinedKeywords)\n关键词只代表我的速记，用于判断重点。")])
         if let courseContext, !courseContext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             result.messages.append(.init(role: .user, text: "[课程原文] 仅用于术语和上下文。\n" + String(courseContext.prefix(50_000))))
         }
@@ -202,12 +206,12 @@ import AICore
                 let messages = context.messages
                 let images = messages.contains { $0.image != nil }
                 guard let profile = ai.settings.profile(forImage: images) else { throw images ? AIError.imageUnsupported : AIError.configuration }
-                let system = "整理数学课堂资料，生成可独立阅读的 Markdown 草稿。依次给出知识结构、定义与条件、直觉、证明或例题、待解决问题、复习建议。明确区分资料内容、我的关键词、AI 补充。资料结论使用输入所列的 [S序号 p页码] 或 [S序号]，不可伪造出处；缺条件或无法辨认时标明待核实。没有来源支持的推导标为 AI 补充。\n" + ai.settings.teachingRules + "\n" + ai.settings.formulaRules
+                let system = AIPrompts.classroomNote + "\n\n" + ai.settings.formulaRules
                 let request = AIRequest(profile: profile, key: try ai.key(for: profile), system: system, messages: messages, sessionID: lesson.id.uuidString)
                 self.status = "正在思考…"
                 let buffer = AssistantTextBuffer()
                 try await AIClient().generate(request, onThinking: {}, onText: { await buffer.set($0) })
-                draft = ClassroomDraft(id: id, text: await buffer.text, sources: sources, keywords: lesson.combinedKeywords, model: profile.modelID, citedPages: context.pages)
+                draft = ClassroomDraft(id: id, text: AIOutputMarkdown.note(await buffer.text), sources: sources, keywords: lesson.combinedKeywords, model: profile.modelID, citedPages: context.pages)
                 try Task.checkCancellation()
                 try AssistantResumeStore.shared.saveResponse(draft, id: id)
             }

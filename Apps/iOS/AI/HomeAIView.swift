@@ -24,6 +24,7 @@ struct HomeAIView: View {
     var onClose: (() -> Void)? = nil
     var temporary = false
     var presentedSession: AIConversation?
+    var onHandoffToAgent: ((String) -> Void)? = nil
     @EnvironmentObject private var workspace: AIWorkspace
     @EnvironmentObject private var library: StudyWorkspace
     @EnvironmentObject private var toast: ToastCenter
@@ -53,6 +54,7 @@ struct HomeAIView: View {
     @State private var renderingIssue: String?
     @State private var transcriptHeight: Double = 1
     @State private var runStartedAt: Date?
+    @State private var scrolledAway = false
 
     var body: some View {
         let _ = update
@@ -214,12 +216,38 @@ struct HomeAIView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .modifier(AssistantAutoFollow(revision: session.currentVersion?.id, bottomID: "bottom", proxy: proxy))
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentSize.height - geometry.contentOffset.y - geometry.containerSize.height > 150
+            } action: { _, awayFromBottom in
+                scrolledAway = awayFromBottom
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if scrolledAway {
+                    Button {
+                        withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo("bottom", anchor: .bottom) }
+                    } label: {
+                        Image(systemName: "arrow.down")
+                            .font(.callout.weight(.semibold))
+                            .frame(width: 38, height: 38)
+                            .foregroundStyle(AppTheme.accent)
+                            .background(.regularMaterial, in: Circle())
+                            .overlay { Circle().strokeBorder(AppTheme.accent.opacity(0.15)) }
+                            .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, 20)
+                    .padding(.bottom, 12)
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+                    .accessibilityLabel("回到最新消息")
+                }
+            }
             .onChange(of: session.running) { _, running in
                 runStartedAt = running ? .now : nil
             }
             .onAppear {
                 if session.running, runStartedAt == nil { runStartedAt = Date() }
             }
+            .onChange(of: session.id) { _, _ in scrolledAway = false }
         }
     }
 
@@ -267,6 +295,7 @@ struct HomeAIView: View {
                     suggestion("解释这一节的核心概念")
                     suggestion("给我一个具体例子")
                     suggestion("这道题应该从哪里开始？")
+                    suggestion("出两道题让我练手")
                 }
                 .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 if let issue {
@@ -381,8 +410,15 @@ struct HomeAIView: View {
                     Button("生成闪卡与题目", systemImage: "rectangle.stack.badge.plus") { generateStudyItems(session) }
                         .disabled(session.running || session.answer.isEmpty || generatingStudyItems)
                 }
+                Button("再出两道题练手", systemImage: "checklist") { send(AIPracticePrompts.practiceQuestions) }
+                    .disabled(session.running || !session.record.hasAnswer)
                 Button("查看题目与讲解", systemImage: "rectangle.split.1x2") { showingOriginal = true }
                 Button("复制回答", systemImage: QuestionActionIcon.copy.symbol) { copy() }.disabled(session.answer.isEmpty)
+                if let onHandoffToAgent, !session.answer.isEmpty {
+                    Button("交给 Agent", systemImage: "wand.and.stars") {
+                        onHandoffToAgent(AssistantHandoff.agentCommand(question: session.record.question, answer: session.answer))
+                    }
+                }
                 Button("重新回答", systemImage: "arrow.clockwise") { session.retry() }.disabled(session.running)
                 Button("新对话", systemImage: "square.and.pencil") { newConversation() }
             }

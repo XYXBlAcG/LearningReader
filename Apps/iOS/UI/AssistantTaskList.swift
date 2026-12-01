@@ -121,52 +121,52 @@ struct AssistantFloatingEntry: View {
 
 struct AssistantQuickLauncher: View {
     @AppStorage(AssistantFloatingEntry.preference) private var enabled = true
-    @State private var page: AssistantTab?
+    @State private var sheet: AssistantTab?
 
     var body: some View {
         Group {
             if enabled {
                 Menu {
-                    Button("问 AI", systemImage: AssistantTab.ask.symbol) { page = .ask }
-                    Button("Agent", systemImage: AssistantTab.agent.symbol) { page = .agent }
-                    Button("AI 任务", systemImage: AssistantTab.tasks.symbol) { page = .tasks }
+                    Button("问 AI", systemImage: AssistantTab.ask.symbol) { sheet = .ask }
+                    Button("Agent", systemImage: AssistantTab.agent.symbol) { sheet = .agent }
+                    Button("AI 任务", systemImage: AssistantTab.tasks.symbol) { sheet = .tasks }
                 } label: {
                     Image(systemName: "sparkles").accessibilityLabel("知序助手")
                 }
             }
         }
-        .sheet(item: $page) { AssistantAuxiliaryPage(page: $0) }
-        .modifier(AssistantResultHost())
+        .sheet(item: $sheet) { page in
+            AssistantUnifiedSheet(initial: page)
+                .modifier(AssistantResultHost())
+        }
+    }
+}
+
+struct AssistantUnifiedSheet: View {
+    @State private var tab: AssistantTab
+    @State private var presented = true
+    @State private var reader = ReaderController()
+    @Environment(\.dismiss) private var dismiss
+
+    init(initial: AssistantTab) {
+        _tab = State(initialValue: initial == .tools ? .ask : initial)
+    }
+
+    var body: some View {
+        AssistantPanelView(tab: $tab, presented: $presented, snapshot: nil, reader: reader,
+                           agentNotes: .shared, aiContext: nil, agentCommand: "", agentNoteID: nil,
+                           courseID: nil, onOpen: { _ in })
+            .onChange(of: presented) { _, value in
+                if !value { dismiss() }
+            }
     }
 }
 
 struct AssistantAuxiliaryPage: View {
     let page: AssistantTab
-    @ObservedObject private var tasks = AssistantBackgroundTasks.shared
-    @ObservedObject private var agents = AgentConversationStore.shared
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Group {
-            switch page {
-            case .ask: HomeAIView(context: nil)
-            case .agent:
-                AgentWorkspaceView(notes: .shared)
-                    .onChange(of: agents.selectedID, initial: true) {
-                        tasks.visibleKind = .agent
-                        tasks.visibleAgentID = agents.selectedID
-                        ApprovalCenter.shared.showPendingAgentApproval()
-                    }
-                    .onDisappear { tasks.visibleKind = nil; tasks.visibleAgentID = nil }
-            case .tasks, .tools:
-                NavigationStack {
-                    AssistantTaskList()
-                        .navigationTitle("AI 任务").navigationBarTitleDisplayMode(.inline)
-                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } } }
-                }
-            }
-        }
-        .modifier(AssistantResultHost())
+        AssistantUnifiedSheet(initial: page)
     }
 }
 

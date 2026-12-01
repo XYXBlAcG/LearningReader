@@ -49,6 +49,7 @@ final class ReaderController: ObservableObject {
     var pendingOpen:(String,ReaderDocumentTarget)?
     var annotationData:(()->[[String:String]])?
     var onCheckpointMistake:((CheckpointLocation,String)->Void)?
+    var onChoiceReview:(([String:Any])->Void)?
     var onGlossary:(([String])->Void)?
     var glossaryMode:String = "once"
     var onAnnotationStatus:(([String])->Void)?
@@ -262,6 +263,10 @@ struct ReaderSurface: PlatformReaderView {
                 if body["type"] as? String == "togglePin", let kind = body["kind"] as? String, let path = body["path"] as? String,
                    snapshot.course.documents.contains(where: { $0.kind.rawValue == kind && $0.path == path }) {
                     controller.onPinToggle?(sourceID, kind + ":" + path)
+                    return
+                }
+                if body["type"] as? String == "choiceReview" {
+                    controller.onChoiceReview?(body)
                     return
                 }
             }

@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/reader/style.css">
 <link rel="stylesheet" href="/reader/glossary.css">
 <link rel="stylesheet" href="/reader/checkpoint.css">
+<link rel="stylesheet" href="/reader/choice.css">
 <link rel="stylesheet" href="/reader/vendor/highlight/styles/github.min.css">
 <script src="/reader/math-config.js"></script>
 <body>
@@ -61,6 +62,7 @@
         <button id="zoomIn" class="icon-btn" aria-label="放大">＋</button>
       </div></div>
       <div class="settings-row"><span>沉浸阅读</span><button id="immersiveToggle" class="chip-btn" title="沉浸式阅读（Esc 退出）" aria-label="沉浸式阅读">开关</button></div>
+      <div class="settings-row"><span>段落聚焦</span><button id="focusParagraphToggle" class="chip-btn" title="只高亮当前段落" aria-label="段落聚焦" aria-pressed="false">开关</button></div>
       <details id="shortcutsPanel" class="shortcuts-panel">
         <summary>快捷键</summary>
         <div class="shortcut-row"><span>上一篇 / 下一篇</span><span><kbd>[</kbd> <kbd>]</kbd></span></div>
@@ -73,6 +75,7 @@
         <div class="shortcut-row"><span>开关本页目录</span><kbd>T</kbd></div>
         <div class="shortcut-row"><span>知识图谱</span><kbd>G</kbd></div>
         <div class="shortcut-row"><span>沉浸式阅读</span><kbd>F</kbd></div>
+        <div class="shortcut-row"><span>段落聚焦</span><span><kbd>Shift</kbd> + <kbd>F</kbd></span></div>
         <div class="shortcut-row"><span>退出 / 关闭面板</span><kbd>Esc</kbd></div>
       </details>
       </div>
@@ -124,6 +127,8 @@
 <script src="/reader/code-blocks.js"></script>
 <script src="/reader/exercise-copy.js"></script>
 <script src="/reader/study-questions.js"></script>
+<script src="/reader/study-choices.js"></script>
+<script src="/reader/focus-reading.js"></script>
 <script src="/reader/exercise-paper.js"></script>
 <script src="/reader/knowledge-graph.js"></script>
 <script src="/reader/search.js"></script>

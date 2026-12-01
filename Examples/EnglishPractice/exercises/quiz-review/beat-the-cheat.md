@@ -15,7 +15,6 @@
       "kind": "word",
       "meaning": "剽窃他人成果",
       "paraphrase": "use another person's work without giving them credit",
-      "cloze": "A student might {{answer}} a report by copying paragraphs without credit.",
       "example": "A student might plagiarize a report by copying paragraphs without credit.",
       "origin": "teacher",
       "source": "PPT 指定考点 · 自拟语境例句"
@@ -26,7 +25,6 @@
       "kind": "word",
       "meaning": "诚信；正直",
       "paraphrase": "honesty and commitment to moral principles",
-      "cloze": "She showed {{answer}} by correcting an error that had raised her grade.",
       "example": "She showed integrity by correcting an error that had raised her grade.",
       "origin": "teacher",
       "source": "PPT 指定考点 · 自拟语境例句"
@@ -37,7 +35,6 @@
       "kind": "word",
       "meaning": "受外部奖励驱动的",
       "paraphrase": "motivated by a reward outside the activity itself",
-      "cloze": "A prize is an {{answer}} reason to take part.",
       "example": "A prize is an extrinsic reason to take part.",
       "origin": "teacher",
       "source": "PPT 指定考点 · 自拟语境例句",
@@ -51,7 +48,6 @@
       "kind": "word",
       "meaning": "应受道德谴责的",
       "paraphrase": "morally wrong and deserving criticism",
-      "cloze": "Taking credit for a classmate’s work is {{answer}}.",
       "example": "Taking credit for a classmate’s work is reprehensible.",
       "origin": "teacher",
       "source": "PPT 指定考点 · 自拟语境例句"
@@ -62,7 +58,6 @@
       "kind": "word",
       "meaning": "使规定得到执行",
       "paraphrase": "make sure a rule is obeyed",
-      "cloze": "The department agreed to {{answer}} its citation rules.",
       "example": "The department agreed to enforce its citation rules.",
       "origin": "teacher",
       "source": "PPT 指定考点 · 自拟语境例句"
@@ -73,7 +68,6 @@
       "kind": "word",
       "meaning": "正面地；直接地",
       "paraphrase": "directly and without avoiding the problem",
-      "cloze": "The class decided to tackle the problem {{answer}}.",
       "example": "The class decided to tackle the problem head-on.",
       "origin": "teacher",
       "source": "PPT 指定考点 · 自拟语境例句"
@@ -84,7 +78,6 @@
       "kind": "word",
       "meaning": "会在人群中扩散的",
       "paraphrase": "likely to spread from person to person",
-      "cloze": "In a group project, small acts of dishonesty can become {{answer}}.",
       "example": "In a group project, small acts of dishonesty can become contagious.",
       "origin": "teacher",
       "source": "PPT 指定考点 · 自拟语境例句",
@@ -98,7 +91,6 @@
       "kind": "word",
       "meaning": "传播；传递",
       "paraphrase": "pass a behavior or idea from one person to another",
-      "cloze": "Peers can {{answer}} habits through everyday example.",
       "example": "Peers can transmit habits through everyday example.",
       "origin": "teacher",
       "source": "PPT 指定考点 · 自拟语境例句",
@@ -112,7 +104,6 @@
       "kind": "word",
       "meaning": "减弱；降低",
       "paraphrase": "make something weaker or less intense",
-      "cloze": "Visible consequences may {{answer}} the appeal of cheating.",
       "example": "Visible consequences may diminish the appeal of cheating.",
       "origin": "teacher",
       "source": "PPT 指定考点 · 自拟语境例句"
@@ -123,7 +114,6 @@
       "kind": "word",
       "meaning": "为解决问题的新举措",
       "paraphrase": "a new action or plan intended to address a problem",
-      "cloze": "The school launched an {{answer}} to teach accurate citation.",
       "example": "The school launched an initiative to teach accurate citation.",
       "origin": "teacher",
       "source": "PPT 指定考点 · 自拟语境例句"
@@ -134,7 +124,6 @@
       "kind": "word",
       "meaning": "供后续比较的初始基准",
       "paraphrase": "an initial measurement used as a point of comparison",
-      "cloze": "Last term’s survey provides a {{answer}} for later results.",
       "example": "Last term’s survey provides a baseline for later results.",
       "origin": "teacher",
       "source": "PPT 指定考点 · 自拟语境例句"
@@ -145,7 +134,6 @@
       "kind": "word",
       "meaning": "不容易受某种影响的",
       "paraphrase": "unaffected by or resistant to an influence",
-      "cloze": "Even careful students are not always {{answer}} to peer pressure.",
       "example": "Even careful students are not always immune to peer pressure.",
       "origin": "teacher",
       "source": "PPT 指定考点 · 自拟语境例句"
@@ -156,13 +144,9 @@
       "kind": "phrase",
       "meaning": "遏制不诚实行为",
       "paraphrase": "restrain or limit dishonest conduct",
-      "cloze": "Clear reporting procedures may {{answer}}.",
       "example": "Clear reporting procedures may curb dishonest behavior.",
       "origin": "teacher",
-      "source": "PPT 指定搭配 · 自拟语境例句",
-      "accepted": [
-        "curb dishonest behavior"
-      ]
+      "source": "PPT 指定搭配 · 自拟语境例句"
     },
     {
       "id": "land-good-jobs",
@@ -170,13 +154,9 @@
       "kind": "phrase",
       "meaning": "成功找到好工作",
       "paraphrase": "successfully obtain desirable jobs",
-      "cloze": "Some students see high grades as a way to {{answer}}.",
       "example": "Some students see high grades as a way to land good jobs.",
       "origin": "teacher",
-      "source": "PPT 指定搭配 · 自拟语境例句",
-      "accepted": [
-        "land good jobs"
-      ]
+      "source": "PPT 指定搭配 · 自拟语境例句"
     },
     {
       "id": "social-norm",
@@ -184,13 +164,9 @@
       "kind": "phrase",
       "meaning": "社会规范；群体接受的行为准则",
       "paraphrase": "a commonly accepted standard of behavior",
-      "cloze": "Taking turns became a {{answer}} in that group.",
       "example": "Taking turns became a social norm in that group.",
       "origin": "teacher",
-      "source": "PPT 指定搭配 · 自拟语境例句",
-      "accepted": [
-        "social norm"
-      ]
+      "source": "PPT 指定搭配 · 自拟语境例句"
     },
     {
       "id": "peer-effects",
@@ -198,13 +174,9 @@
       "kind": "phrase",
       "meaning": "同伴效应",
       "paraphrase": "the influence of peers on an individual's behavior",
-      "cloze": "The study of group behavior found strong {{answer}}.",
       "example": "The study of group behavior found strong peer effects.",
       "origin": "teacher",
-      "source": "PPT 指定搭配 · 自拟语境例句",
-      "accepted": [
-        "peer effects"
-      ]
+      "source": "PPT 指定搭配 · 自拟语境例句"
     },
     {
       "id": "right-on-down-to",
@@ -212,13 +184,9 @@
       "kind": "phrase",
       "meaning": "一直到层级最低的人",
       "paraphrase": "extending all the way down to",
-      "cloze": "The policy applies to senior managers {{answer}} new interns.",
       "example": "The policy applies to senior managers right on down to new interns.",
       "origin": "teacher",
-      "source": "PPT 指定搭配 · 自拟语境例句",
-      "accepted": [
-        "right on down to"
-      ]
+      "source": "PPT 指定搭配 · 自拟语境例句"
     },
     {
       "id": "buy-into-the-fact",
@@ -226,13 +194,9 @@
       "kind": "phrase",
       "meaning": "接受并认同某个事实或观念",
       "paraphrase": "accept and believe an idea",
-      "cloze": "Some team members did not {{answer}} that every citation mattered.",
       "example": "Some team members did not buy into the fact that every citation mattered.",
       "origin": "teacher",
-      "source": "PPT 指定搭配 · 自拟语境例句",
-      "accepted": [
-        "buy into the fact"
-      ]
+      "source": "PPT 指定搭配 · 自拟语境例句"
     },
     {
       "id": "admit-to-doing",
@@ -240,13 +204,9 @@
       "kind": "phrase",
       "meaning": "承认做过某事",
       "paraphrase": "acknowledge having done something",
-      "cloze": "A team member may {{answer}} a line without naming its author.",
       "example": "A team member may admit to copying a line without naming its author.",
       "origin": "teacher",
-      "source": "PPT 指定搭配 · 自拟语境例句",
-      "accepted": [
-        "admit to copying"
-      ]
+      "source": "PPT 指定搭配 · 自拟语境例句"
     },
     {
       "id": "look-to-for",
@@ -254,13 +214,9 @@
       "kind": "phrase",
       "meaning": "向某人寻求某物或帮助",
       "paraphrase": "turn to someone for help or guidance",
-      "cloze": "New students often {{answer}} advice on citation.",
       "example": "New students often look to tutors for advice on citation.",
       "origin": "teacher",
-      "source": "PPT 指定搭配 · 自拟语境例句",
-      "accepted": [
-        "look to tutors for"
-      ]
+      "source": "PPT 指定搭配 · 自拟语境例句"
     },
     {
       "id": "cut-both-ways",
@@ -268,13 +224,9 @@
       "kind": "phrase",
       "meaning": "既有正面作用也有负面作用",
       "paraphrase": "have both beneficial and harmful effects",
-      "cloze": "Peer pressure can {{answer}}.",
       "example": "Peer pressure can cut both ways.",
       "origin": "teacher",
-      "source": "PPT 指定搭配 · 自拟语境例句",
-      "accepted": [
-        "cut both ways"
-      ]
+      "source": "PPT 指定搭配 · 自拟语境例句"
     },
     {
       "id": "call-on-to-do",
@@ -282,13 +234,9 @@
       "kind": "phrase",
       "meaning": "呼吁或要求某人做某事",
       "paraphrase": "urge someone to act",
-      "cloze": "The policy writers may {{answer}} explain the citation rules.",
       "example": "The policy writers may call on teachers to explain the citation rules.",
       "origin": "teacher",
-      "source": "PPT 指定搭配 · 自拟语境例句",
-      "accepted": [
-        "call on teachers to"
-      ]
+      "source": "PPT 指定搭配 · 自拟语境例句"
     }
   ],
   "quizzes": [

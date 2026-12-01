@@ -22,8 +22,9 @@ struct AIHost: ViewModifier {
 
 struct AIConversationView: View {
     @ObservedObject var session: AIConversation
+    var onHandoffToAgent: ((String) -> Void)? = nil
 
     var body: some View {
-        HomeAIView(context: nil, presentedSession: session)
+        HomeAIView(context: nil, presentedSession: session, onHandoffToAgent: onHandoffToAgent)
     }
 }

@@ -9,6 +9,15 @@ struct HomeCockpitLayout: View {
     let onAssistantTask: (AssistantTaskDestination) -> Void
     let weekly: WeeklyPracticeRows?
     let date: Date
+    let focusSummary: FocusSummary?
+    let recommendations: [StudyRecommendation]
+    let recommendationMinutes: Int?
+    let recommendationBored: Bool
+    let onFocus: () -> Void
+    let onRecommendation: (StudyRecommendation) -> Void
+    let onRecommendationMinutes: (Int?) -> Void
+    let onRefreshRecommendations: () -> Void
+    let onBoredRecommendations: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -23,6 +32,8 @@ struct HomeCockpitLayout: View {
             }
             .foregroundStyle(AppTheme.homeInk)
             continueCard
+            focusTile
+            recommendationCard
             if hasSchedule && !dynamicTypeSize.isAccessibilitySize {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: 24) {
@@ -114,6 +125,113 @@ struct HomeCockpitLayout: View {
         }
         .buttonStyle(CatalogPressStyle())
         .accessibilityElement(children: .combine)
+    }
+
+    private var focusTile: some View {
+        Button(action: onFocus) {
+            HStack(spacing: 12) {
+                CatalogIcon(symbol: "timer", tint: AppTheme.assistant, size: 40)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(focusSummary?.hasActive == true ? "继续专注" : "开始专注")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(AppTheme.homeInk)
+                    Text(focusSummary?.subtitle ?? "25 分钟沉浸学习，减少切换")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.quaternary)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .catalogCard(radius: 22)
+        }
+        .buttonStyle(CatalogPressStyle())
+    }
+
+    private var recommendationCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("现在可以做什么").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Button("换一批", systemImage: "arrow.triangle.2.circlepath") { onRefreshRecommendations() }
+                    .font(.caption)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(AppTheme.accent)
+            }
+            HStack(spacing: 6) {
+                ForEach([(5, "5 分钟"), (15, "15 分钟"), (30, "30 分钟")] as [(Int, String)], id: \.0) { minutes, title in
+                    Button(title) { onRecommendationMinutes(minutes) }
+                        .font(.caption2.weight(.medium))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(recommendationMinutes == minutes ? AppTheme.accent : Color.primary.opacity(0.05),
+                                    in: Capsule())
+                        .foregroundStyle(recommendationMinutes == minutes ? .white : Color.secondary)
+                        .buttonStyle(.plain)
+                }
+                Button("不限") { onRecommendationMinutes(nil) }
+                    .font(.caption2.weight(.medium))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(recommendationMinutes == nil ? AppTheme.accent : Color.primary.opacity(0.05), in: Capsule())
+                    .foregroundStyle(recommendationMinutes == nil ? .white : Color.secondary)
+                    .buttonStyle(.plain)
+                Spacer(minLength: 0)
+                Button("随便看看", systemImage: "shuffle") { onBoredRecommendations() }
+                    .font(.caption2.weight(.medium))
+                    .buttonStyle(.plain)
+                    .foregroundStyle(recommendationBored ? AppTheme.assistant : .secondary)
+            }
+            if let main = recommendations.first {
+                Button { onRecommendation(main) } label: {
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 8) {
+                                Text(main.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                                Text("\(main.minutes) 分钟")
+                                    .font(.caption2)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(AppTheme.accent.opacity(0.12), in: Capsule())
+                                    .foregroundStyle(AppTheme.accent)
+                            }
+                            Text(main.reason).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(AppTheme.accent)
+                            .padding(.top, 2)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(AppTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+                .buttonStyle(CatalogPressStyle())
+            } else {
+                Text("暂时没有可推荐的内容。").font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(Array(recommendations.dropFirst().prefix(2))) { recommendation in
+                Button { onRecommendation(recommendation) } label: {
+                    HStack(spacing: 10) {
+                        Text(recommendation.title).font(.caption).lineLimit(1)
+                        Text(recommendation.reason).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        Spacer(minLength: 0)
+                        Text("\(recommendation.minutes) 分钟").font(.caption2).foregroundStyle(.tertiary)
+                    }
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .catalogCard(radius: 24)
     }
 
     private var chaptersGroup: some View {

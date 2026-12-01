@@ -260,6 +260,14 @@ extension LearningHomeTests {
         XCTAssertEqual(ApprovalMode.rules.title,"按规则自动批准")
     }
 
+    func testIntentRouteBridgeRoundTrip() {
+        UserDefaults.standard.set(ZhixuIntentRoute.review.rawValue, forKey: ZhixuIntentBridge.routeKey)
+        XCTAssertEqual(ZhixuIntentBridge.takePendingRoute(), .review)
+        XCTAssertNil(ZhixuIntentBridge.takePendingRoute())
+        UserDefaults.standard.set(ZhixuIntentRoute.classroomOrganize.rawValue, forKey: ZhixuIntentBridge.routeKey)
+        XCTAssertEqual(ZhixuIntentBridge.takePendingRoute(), .classroomOrganize)
+    }
+
     func testZhixuURLRoutesParseQueries() throws {
         let create=try XCTUnwrap(ZhixuURLRoute(URL(string:"zhixu://note/create?title=A%20B&body=Hello")!))
         guard case .createNote(let title,let body)=create else{return XCTFail("create route")}

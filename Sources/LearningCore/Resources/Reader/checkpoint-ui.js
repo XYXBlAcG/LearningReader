@@ -61,22 +61,24 @@
     for(const [index,box] of boxes.entries()){
       const q=questions[index],session=new Session(q,channel);
       const label=document.createElement('p');label.className='checkpoint-label';label.textContent='随堂自测 '+(index+1)+' · '+(q.type==='single'?'单选':'多选，选出全部正确项');
-      const status=document.createElement('p');status.className='checkpoint-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.dataset.copyIgnore='';
-      const stem=box.querySelector('.checkpoint-stem'),fieldset=document.createElement('fieldset');fieldset.setAttribute('aria-label',q.concept);
-      const inputs=[];
+      const status=document.createElement('p');status.className='choice-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.dataset.copyIgnore='';
+      const stem=box.querySelector('.checkpoint-stem'),fieldset=document.createElement('fieldset');fieldset.className='choice-fieldset';fieldset.setAttribute('aria-label',q.concept);
+      const inputs=[],rows=[];
       for(const [i,option] of q.options.entries()){
-        const row=document.createElement('label');row.className='checkpoint-option';
+        const row=document.createElement('label');row.className='choice-option';
         const input=document.createElement('input');input.type=q.type==='single'?'radio':'checkbox';input.name=q.id;input.value=option.id;
-        const text=document.createElement('div');text.innerHTML=html(String.fromCharCode(65+i)+'. '+option.text);
-        row.append(input,text);fieldset.append(row);inputs.push(input);
+        const letter=document.createElement('span');letter.className='choice-letter';letter.textContent=String.fromCharCode(65+i);letter.setAttribute('aria-hidden','true');
+        const text=document.createElement('span');text.className='choice-text';text.innerHTML=html(option.text);
+        const mark=document.createElement('span');mark.className='choice-mark';mark.setAttribute('aria-hidden','true');
+        row.append(input,letter,text,mark);fieldset.append(row);inputs.push(input);rows.push(row);
       }
-      const controls=document.createElement('div');controls.className='checkpoint-actions';controls.dataset.copyIgnore='';
-      const feedback=document.createElement('div');feedback.className='checkpoint-feedback';feedback.hidden=true;
-      const error=document.createElement('p');error.className='checkpoint-error';error.setAttribute('role','alert');error.dataset.copyIgnore='';
+      const controls=document.createElement('div');controls.className='choice-actions';controls.dataset.copyIgnore='';
+      const feedback=document.createElement('div');feedback.className='choice-feedback';feedback.hidden=true;
+      const error=document.createElement('p');error.className='choice-error';error.setAttribute('role','alert');error.dataset.copyIgnore='';
       box.replaceChildren(label,stem,fieldset,status,controls,feedback,error);
       const buttons={};
       for(const [action,text] of [['submit','提交'],['reveal','查看解析'],['skip','稍后再做'],['retry','重新作答']]){
-        const b=document.createElement('button');b.type='button';b.className='chip-btn';b.textContent=text;buttons[action]=b;controls.append(b);
+        const b=document.createElement('button');b.type='button';b.className=action==='submit'?'chip-btn choice-primary':'chip-btn';b.textContent=text;buttons[action]=b;controls.append(b);
       }
       let busy=false,feedbackKey='';
       async function run(operation){
@@ -90,6 +92,7 @@
       function refresh(){
         const mode=session.mode;status.textContent=session.status();
         inputs.forEach(i=>{if(!busy)i.checked=session.selected.includes(i.value);i.disabled=busy||mode!=='editing';});
+        rows.forEach((row,index)=>{const id=q.options[index].id,isCorrect=q.correct.includes(id),isSelected=session.selected.includes(id);row.classList.toggle('is-selected',mode==='editing'&&isSelected);row.classList.toggle('is-locked',mode==='feedback');row.classList.toggle('is-correct',mode==='feedback'&&isCorrect);row.classList.toggle('is-wrong',mode==='feedback'&&isSelected&&!isCorrect);row.classList.toggle('is-muted',mode==='feedback'&&!isCorrect&&!isSelected);});
         fieldset.hidden=mode==='skipped';
         buttons.submit.hidden=buttons.reveal.hidden=buttons.skip.hidden=mode!=='editing';
         buttons.retry.hidden=mode==='editing';buttons.retry.textContent=mode==='skipped'?'继续作答':'重新作答';
@@ -100,11 +103,12 @@
           const latest=session.history.at(-1),key=JSON.stringify(latest);
           if(key!==feedbackKey){
             feedbackKey=key;root.MathJax?.typesetClear?.([feedback]);feedback.replaceChildren();
-            const result=document.createElement('p');
+            const result=document.createElement('p');result.className='choice-status';
             if(latest?.action==='reveal')result.textContent='已查看解析，不计为独立答对。';
             else{
               const grade=ReaderCheckpoints.grade(q,session.selected),names=ids=>ids.map(id=>String.fromCharCode(65+q.options.findIndex(o=>o.id===id))).join('、');
-              result.textContent=grade.correct?'✓ 本次选择正确':'✗ 本次选择未通过'+(grade.missing.length?' · 漏选 '+names(grade.missing):'')+(grade.extra.length?' · 误选 '+names(grade.extra):'');
+              result.classList.add(grade.correct?'is-correct':'is-wrong');
+              result.textContent=grade.correct?'本次选择正确':'本次选择未通过'+(grade.missing.length?' · 漏选 '+names(grade.missing):'')+(grade.extra.length?' · 误选 '+names(grade.extra):'');
             }
             feedback.append(result);
             q.options.forEach((o,i)=>{const part=document.createElement('div');part.innerHTML=html((q.correct.includes(o.id)?'**正确选项 ':'**非正确选项 ')+String.fromCharCode(65+i)+'：** '+o.feedback);feedback.append(part);});

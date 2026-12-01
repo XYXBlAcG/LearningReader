@@ -33,9 +33,10 @@ struct PracticeLibraryView:View {
         practice.items
             .filter { item in
                 switch filter {
-                case 0: return item.subject == .general && item.scheduled && item.card.due <= Date()
-                case 1: return item.favorite
-                default: return item.mistake
+                case 0: return !item.isRemoved && item.subject == .general && item.scheduled && item.card.due <= Date()
+                case 1: return !item.isRemoved && item.favorite
+                case 2: return !item.isRemoved && item.mistake
+                default: return item.isRemoved
                 }
             }
             .filter { (course.isEmpty || $0.source?.courseID == course) && (kind.isEmpty || $0.kind == kind) }
@@ -45,7 +46,7 @@ struct PracticeLibraryView:View {
     var body:some View {
         NavigationStack {
             List {
-                Picker("范围",selection:$filter){Text("今日复习").tag(0);Text("收藏").tag(1);Text("错题集").tag(2)}.pickerStyle(.segmented)
+                Picker("范围",selection:$filter){Text("今日复习").tag(0);Text("收藏").tag(1);Text("错题集").tag(2);Text("已移除").tag(3)}.pickerStyle(.segmented)
                 Picker("来源课程", selection: $course) {
                     Text("全部课程").tag("")
                     ForEach(Array(Set(practice.items.compactMap { $0.source?.courseID })).sorted(), id: \.self) { id in
@@ -68,6 +69,23 @@ struct PracticeLibraryView:View {
                         }
                         Text(item.card.due.formatted()).font(.caption2).foregroundStyle(.secondary)
                     }}
+                    .contextMenu {
+                        if item.isRemoved {
+                            Button("恢复复习", systemImage: "arrow.uturn.backward") { practice.restoreReview(item) }
+                        } else {
+                            Button("不再复习", systemImage: "minus.circle", role: .destructive) { practice.removeFromReview(item) }
+                            if item.source != nil {
+                                Button("移除本练习全部复习", systemImage: "trash", role: .destructive) { practice.removeExerciseFromReview(item) }
+                            }
+                        }
+                    }
+                    .swipeActions(edge: .trailing) {
+                        if item.isRemoved {
+                            Button("恢复") { practice.restoreReview(item) }.tint(AppTheme.accent)
+                        } else {
+                            Button("不再复习", role: .destructive) { practice.removeFromReview(item) }
+                        }
+                    }
                 }
 
             }.navigationTitle("学习记录")

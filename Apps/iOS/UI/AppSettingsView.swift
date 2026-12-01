@@ -27,21 +27,20 @@ struct AppSettingsView: View {
                     NavigationLink("定时任务") {
                         ScheduledStudySettingsView(model: model, journal: journal, workspace: aiWorkspace.weeklyPapers, onOpen: onOpenWeeklyPaper)
                     }
-                    NavigationLink("数学键盘", destination: KeyboardLayoutView.init)
                 }
                 Section("阅读") {
-                    Toggle("显示题目工具按钮",isOn:$showQuestionTools)
                     NavigationLink("阅读外观") { ReaderAppearanceSettingsView() }
-                    Picker("术语自动标注",selection:$glossaryMode) {
-                        Text("每篇首次出现").tag("once")
-                        Text("全部出现位置").tag("all")
-                        Text("关闭自动标注").tag("off")
+                    Toggle("题目工具按钮", isOn: $showQuestionTools)
+                    Picker("术语标注", selection: $glossaryMode) {
+                        Text("每篇首次").tag("once")
+                        Text("全部出现").tag("all")
+                        Text("关闭").tag("off")
                     }
                 }
                 Section("AI") {
-                    Button("AI 服务与提示词") { ai = true }
-                    Toggle("显示悬浮助手", isOn: $floatingAssistant)
-                    Toggle("AI 任务通知", isOn: $taskNotifications)
+                    NavigationLink("AI 服务") { AISettingsView() }
+                    Toggle("悬浮助手", isOn: $floatingAssistant)
+                    Toggle("任务通知", isOn: $taskNotifications)
                         .onChange(of: taskNotifications) { _, enabled in
                             guard enabled else { return }
                             Task {
@@ -49,24 +48,22 @@ struct AppSettingsView: View {
                                 if !allowed { taskNotifications = false; notificationIssue = true }
                             }
                         }
-                    if notificationIssue { Text("可在系统设置中允许知序通知。").font(.caption).foregroundStyle(.secondary) }
+                    if notificationIssue { Text("通知未开启").font(.caption).foregroundStyle(.secondary) }
                 }
-                Section("Agent 权限") {
-                    Picker("操作批准方式", selection: $approvalMode) {
+                Section("外观") {
+                    AppearancePicker()
+                }
+                Section("同步") {
+                    Button("GitHub 账号") { github = true }
+                    Button("同步学习数据") { sync = true }
+                }
+                Section("高级") {
+                    NavigationLink("数学键盘", destination: KeyboardLayoutView.init)
+                    Picker("Agent 操作批准", selection: $approvalMode) {
                         ForEach(ApprovalMode.allCases) { mode in
                             Text(mode.title).tag(mode.rawValue)
                         }
                     }
-                    Text(ApprovalMode(rawValue: approvalMode)?.detail ?? "")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Section("同步") {
-                    Button("GitHub 登录与设置") { github = true }
-                    Button("同步笔记、讲解、课堂与学习记录") { sync = true }
-                }
-                Section("外观") {
-                    AppearancePicker()
                 }
                 Section {
                     Button("关于") { about = true }

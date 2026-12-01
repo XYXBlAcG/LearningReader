@@ -13,8 +13,6 @@ public struct EnglishQuizReview: Codable, Equatable, Sendable, Identifiable {
         public let origin: Origin
         public let source: String?
         public let forms: [String]?
-        public let cloze: String?
-        public let accepted: [String]?
     }
 
     public struct Quiz: Codable, Equatable, Sendable, Identifiable {
@@ -115,9 +113,8 @@ public struct EnglishQuizReview: Codable, Equatable, Sendable, Identifiable {
         }
         for entry in entries {
             guard validID(entry.id), [entry.term, entry.meaning, entry.paraphrase, entry.example].allSatisfy(populated),
-                  (entry.forms ?? []).allSatisfy(populated), (entry.accepted ?? []).allSatisfy(populated),
-                  entry.cloze.map({ $0.components(separatedBy: "{{answer}}").count == 2 }) ?? true else {
-                throw ReaderError.course("词条 \(entry.id) 缺少词义、例句，或遮空格式无效。")
+                  (entry.forms ?? []).allSatisfy(populated) else {
+                throw ReaderError.course("词条 \(entry.id) 缺少词义或例句。")
             }
         }
         var covered = Set<String>()

@@ -14,6 +14,9 @@ struct CourseCatalogView: View {
     var onCreateNote: () -> Void = {}
     var onOpenNote: (HandwrittenNote) -> Void = { _ in }
     var onDeleteNote: (HandwrittenNote) -> Void = { _ in }
+    var refreshing = false
+    var onRefresh: () async -> Void = {}
+    var onSettings: () -> Void = {}
     @State private var index: CourseNavigationIndex?
     @State private var managing = false
     @State private var expansion = CourseTreeExpansion()
@@ -49,9 +52,27 @@ struct CourseCatalogView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索课程正文")
+        .refreshable { await onRefresh() }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("管理显示内容", systemImage: "slider.horizontal.3") { managing = true }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    Task { await onRefresh() }
+                } label: {
+                    if refreshing {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }
+                .disabled(refreshing)
+                .accessibilityLabel("刷新课程")
+                Menu {
+                    Button("设置", systemImage: "gearshape") { onSettings() }
+                    Button("管理显示内容", systemImage: "slider.horizontal.3") { managing = true }
+                } label: {
+                    Image(systemName: "gearshape")
+                }
+                .accessibilityLabel("目录设置")
             }
         }
         .sheet(isPresented: $managing) { CatalogVisibilityView(snapshot: snapshot, courseID: courseID, store: visibility) }

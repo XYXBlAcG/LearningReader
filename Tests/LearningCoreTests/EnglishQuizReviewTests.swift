@@ -83,3 +83,12 @@ final class EnglishQuizReviewTests: XCTestCase {
         return root
     }
 }
+
+extension EnglishQuizReviewTests {
+    func testLegacyClozeFieldsAreIgnoredOnDecode() throws {
+        let legacy = document().replacingOccurrences(of: "\"origin\":\"teacher\"",
+            with: "\"origin\":\"teacher\",\"cloze\":\"{{answer}} matters.\",\"accepted\":[\"integrity\"]")
+        let review = try XCTUnwrap(EnglishQuizReview.read(markdown: legacy))
+        XCTAssertEqual(review.entries.first?.example, "Academic integrity matters.")
+    }
+}

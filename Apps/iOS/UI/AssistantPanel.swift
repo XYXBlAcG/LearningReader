@@ -65,7 +65,12 @@ struct AssistantPanelView: View {
                         .allowsHitTesting(tab == .tools)
                         .accessibilityHidden(tab != .tools)
                 }
-                HomeAIView(context: aiContext, showsClose: false, onClose: { presented = false })
+                HomeAIView(context: aiContext, showsClose: false, onClose: { presented = false }, onHandoffToAgent: { command in
+                    let store = AgentConversationStore.shared
+                    if store.selectedID == nil { store.create() }
+                    if let id = store.selectedID { store.updateDraft(id, command) }
+                    tab = .agent
+                })
                     .id(aiContext.map { $0.source.courseID + ":" + $0.source.kind + ":" + $0.source.path } ?? "ask")
                     .opacity(tab == .ask ? 1 : 0)
                     .allowsHitTesting(tab == .ask)

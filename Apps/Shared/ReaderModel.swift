@@ -156,6 +156,16 @@ final class ReaderModel: ObservableObject {
         }
     }
 
+    func refreshSelected() async {
+        guard let source = selected else { return }
+        if source.localPath != nil {
+            await select(source)
+            return
+        }
+        sync(automatic: false, presentsProgress: true)
+        await operation?.value
+    }
+
     func sync(automatic: Bool = false, presentsProgress: Bool? = nil) {
         guard let source = selected, !syncing, !authenticating, !workflowRunning else { return }
         if automatic && Date().timeIntervalSince(lastAttempt) < 60 { return }

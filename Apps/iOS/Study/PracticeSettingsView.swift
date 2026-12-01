@@ -9,8 +9,12 @@ struct PracticeSettingsView:View {
                 Section("收藏") {Toggle("默认加入复习",isOn:$favoriteReview);Toggle("收藏时询问",isOn:$askFavorite)}
                 Section("复习设置") {
                     Toggle("自测错题自动收录",isOn:Binding(get:{practice.settings.automaticMistakes},set:{value in var settings=practice.settings;settings.automaticMistakes=value;practice.configure(settings)}))
-                    Slider(value:Binding(get:{practice.settings.retention},set:{value in var settings=practice.settings;settings.retention=value;practice.configure(settings)}),in:0.7...0.99,step:0.01){Text("目标保留率")}
-                    Text("目标保留率：\(Int(practice.settings.retention*100))%")
+                    LabeledContent("记忆保留率", value: "\(Int(practice.settings.retention * 100))%")
+                    Slider(value: Binding(get: { practice.settings.retention }, set: { value in
+                        var settings = practice.settings
+                        settings.retention = value
+                        practice.configure(settings)
+                    }), in: 0.7...0.99, step: 0.01)
                     Stepper("每日建议 \(practice.settings.dailyLimit) 张",value:Binding(get:{practice.settings.dailyLimit},set:{value in var settings=practice.settings;settings.dailyLimit=value;practice.configure(settings)}),in:1...100)
                     Button(practice.settings.reminders ? "关闭复习提醒":"开启复习提醒") {
                         if practice.settings.reminders {var settings=practice.settings;settings.reminders=false;practice.configure(settings)} else {Task{await practice.authorize()}}

@@ -93,6 +93,12 @@ final class PracticeWorkspace:NSObject,ObservableObject,UNUserNotificationCenter
         try store.update(id,change:change)
     }}
     func update(_ item:PracticeItem,change:(inout PracticeItem)->Void){perform{try store?.update(item.id,change:change)}}
+    func removeFromReview(_ item:PracticeItem){perform{try store?.removeFromReview(item.id)}}
+    func restoreReview(_ item:PracticeItem){perform{try store?.restoreReview(item.id)}}
+    func removeExerciseFromReview(_ item:PracticeItem){perform{
+        guard let source=item.source else {return}
+        try store?.removeFromReview(courseID:source.courseID,path:source.path)
+    }}
     func addGenerated(_ items:[AIStudyItemDraft],source:StudySource?) {
         perform {
             guard let store else {throw CocoaError(.fileReadUnknown)}
@@ -121,13 +127,14 @@ final class PracticeWorkspace:NSObject,ObservableObject,UNUserNotificationCenter
             let ids = recalls.compactMap { byAnchor[$0.source.anchor] }
             if let current = store.englishSession?.current, ids.contains(current),
                let session = store.englishSession, Set(session.ids.dropFirst(session.position)).isSubset(of: Set(ids)) { return }
-            if !ids.isEmpty { try store.startSession(ids: ids) }
+            if !ids.isEmpty { try store.startSession(ids: ids, passes: EnglishReviewPolicy.passesPerSession) }
         }
     }
     func configureEnglish(_ settings: EnglishReviewSettings) { perform { try store?.configureEnglish(settings) } }
-    func revealVocabulary() { perform { try store?.revealSession(true, subject: .english) } }
-    func reveal(_ visible: Bool) { perform { try store?.revealSession(visible) } }
-    func deferCurrent() { perform { try store?.deferCurrent() } }
+    func reveal(_ visible: Bool, subject: PracticeSubject = .general) { perform { try store?.revealSession(visible, subject: subject) } }
+    func deferCurrent(subject: PracticeSubject = .general) { perform { try store?.deferCurrent(subject: subject) } }
+    func goBack(subject: PracticeSubject = .general) { perform { try store?.goBack(subject: subject) } }
+    func resumeCurrent(subject: PracticeSubject = .general) { perform { try store?.resumeCurrent(subject: subject) } }
     func saveEvidence(_ evidence: ReviewEvidence) { perform { try store?.saveEvidence(evidence) } }
     func undo(_ item:PracticeItem){perform{try store?.undoReview(item.id)}}
     func configure(_ settings:PracticeSettings){perform{try store?.configure(settings)}}

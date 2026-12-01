@@ -31,6 +31,7 @@ public struct ReaderWebState: Decodable {
     public let outline: Bool
     public let panel: String
     public let immersive: Bool
+    public let focusParagraph: Bool?
     public let zoom: Double
     public let previews: Bool
     public let history: [Visit]

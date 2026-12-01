@@ -68,7 +68,7 @@ test('restored feedback names missing and extra options explicitly',async()=>{
   w.webkit={messageHandlers:{readerCheckpoint:{postMessage:async()=>({attempts:[{questionID:fixture.id,signature,selected:['two'],action:'submit',correct:false}],drafts:[{questionID:fixture.id,signature,selected:['two'],mode:'feedback'}]})}}};
   const article=w.document.querySelector('article');article.innerHTML=w.ReaderMarkdown.render('```checkpoint\n'+JSON.stringify(fixture)+'\n```');
   const view=await w.ReaderCheckpointUI.mount(article,{courseID:'math'});
-  assert.match(article.querySelector('.checkpoint-feedback').textContent,/漏选 A.*误选 B/);
+  assert.match(article.querySelector('.choice-feedback').textContent,/漏选 A.*误选 B/);
   view.dispose();
  }finally{dom.window.close();}
 });

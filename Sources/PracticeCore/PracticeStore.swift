@@ -17,11 +17,13 @@ public struct PracticeItem:Codable,Identifiable,Sendable {
     public var favorite=false
     public var mistake=false
     public var scheduled=false
+    public var removed:Bool?=nil
     public var kind="question"
     public var card:Card
     public var reviews:[PracticeReview]=[]
     public var createdAt=Date()
     public var notes=""
+    public var isRemoved:Bool { removed == true }
 }
 public struct PracticeSettings:Codable,Sendable {
     public var retention=0.9
@@ -48,12 +50,14 @@ public final class PracticeStore {
         subject == .english ? \.englishSession : \.session
     }
 
-    public func startSession(ids: [UUID]) throws {
+    public func startSession(ids: [UUID], passes: Int = 1) throws {
         let subjects = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.subject) })
         guard let id = ids.first, let subject = subjects[id], Set(ids).count == ids.count,
-              ids.allSatisfy({ subjects[$0] == subject }) else { throw CocoaError(.fileReadCorruptFile) }
+              (1...5).contains(passes), ids.allSatisfy({ subjects[$0] == subject }) else { throw CocoaError(.fileReadCorruptFile) }
         var next = archive
-        next[keyPath: sessionKey(subject)] = ReviewSession(ids: ids)
+        var session = ReviewSession(ids: ids, passes: passes)
+        if passes > 1 { session.prepareQueue(requiredCorrect: passes) }
+        next[keyPath: sessionKey(subject)] = session
         try save(next)
     }
 
@@ -73,11 +77,50 @@ public final class PracticeStore {
     public func deferCurrent(subject: PracticeSubject = .general) throws {
         var next = archive
         let key = sessionKey(subject)
-        if next[keyPath: key]?.current != nil {
-            next[keyPath: key]?.position += 1
-            next[keyPath: key]?.revealed = false
-            next[keyPath: key]?.evidence = nil
+        if var session = next[keyPath: key], session.current != nil, !session.isReviewingPrevious {
+            if session.queueMode {
+                session.skipCurrent()
+            } else {
+                session.advance()
+            }
+            next[keyPath: key] = session
         }
+        try save(next)
+    }
+
+    public func goBack(subject: PracticeSubject = .general) throws {
+        var next = archive
+        let key = sessionKey(subject)
+        guard var session = next[keyPath: key], !session.completed else { return }
+        if session.queueMode {
+            session.moveReviewBack()
+        } else {
+            guard session.step > 0 else { return }
+            if session.reached == nil { session.reached = session.step }
+            session.move(toStep: session.step - 1)
+        }
+        next[keyPath: key] = session
+        try save(next)
+    }
+
+    public func resumeCurrent(subject: PracticeSubject = .general) throws {
+        var next = archive
+        let key = sessionKey(subject)
+        guard var session = next[keyPath: key], !session.completed else { return }
+        if session.queueMode {
+            session.resumeQueue()
+            next[keyPath: key] = session
+            try save(next)
+            return
+        }
+        guard let reached = session.reached else { return }
+        let target = min(reached, session.totalSteps - 1)
+        if session.totalPasses > 1 {
+            session.pass = target / max(1, session.ids.count) + 1
+        }
+        session.position = target % max(1, session.ids.count)
+        session.revealed = false
+        next[keyPath: key] = session
         try save(next)
     }
     public init(url:URL) throws {
@@ -88,6 +131,18 @@ public final class PracticeStore {
             let vocabulary = Set(archive.items.filter { $0.subject == .english }.map(\.id))
             archive.session = legacy.restricted { !vocabulary.contains($0) }
             if archive.englishSession == nil { archive.englishSession = legacy.restricted { vocabulary.contains($0) } }
+        }
+        if var english = archive.englishSession, (english.passes ?? 1) > 1, english.queue == nil {
+            english.prepareQueue(requiredCorrect: english.passes ?? EnglishReviewPolicy.passesPerSession)
+            archive.englishSession = english
+        }
+        if var english = archive.englishSession, english.queueMode, english.required == nil {
+            var required: [String: Int] = [:]
+            for (key, attempts) in english.attempts ?? [:] where attempts > 0 {
+                let grades = english.grades?[key] ?? []
+                required[key] = grades.contains(1) ? 3 : grades.contains(2) ? 2 : 1
+            }
+            if !required.isEmpty { english.required = required; archive.englishSession = english }
         }
     }
     @discardableResult public func capture(title:String,question:String,answer:String,source:StudySource?,kind:String="question") throws -> UUID {
@@ -121,6 +176,22 @@ public final class PracticeStore {
         guard let index=next.items.firstIndex(where:{$0.id==id}) else {throw CocoaError(.fileNoSuchFile)}
         change(&next.items[index]);try save(next)
     }
+    public func removeFromReview(_ id:UUID) throws {
+        try update(id) { $0.scheduled=false; $0.removed=true }
+    }
+    public func restoreReview(_ id:UUID) throws {
+        try update(id) { $0.removed=nil; $0.scheduled=true }
+    }
+    public func removeFromReview(courseID:String,path:String,kind:String? = nil) throws {
+        var next=archive
+        for index in next.items.indices where next.items[index].source?.courseID == courseID
+            && next.items[index].source?.path == path
+            && (kind == nil || next.items[index].kind == kind) {
+            next.items[index].scheduled=false
+            next.items[index].removed=true
+        }
+        try save(next)
+    }
     public func configure(_ settings:PracticeSettings) throws {
         guard (0.7...0.99).contains(settings.retention),(1...100).contains(settings.dailyLimit),(0...23).contains(settings.hour),(0...59).contains(settings.minute) else {throw CocoaError(.fileReadCorruptFile)}
         var next=archive;next.settings=settings;try save(next)
@@ -137,25 +208,48 @@ public final class PracticeStore {
         guard let index = items.firstIndex(where: { $0.id == id }) else { throw CocoaError(.fileNoSuchFile) }
         let item = items[index]
         let key = sessionKey(item.subject)
+        if let session = archive[keyPath: key] {
+            guard session.ids.contains(id), session.current == id, !session.isReviewingPrevious else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+        }
+        guard let rating = Rating(rawValue: grade), rating != .manual else { throw CocoaError(.fileReadCorruptFile) }
+        if item.subject == .english, var session = archive[keyPath: key], session.queueMode {
+            guard session.reviewing == nil else { throw CocoaError(.fileReadCorruptFile) }
+            let mastered = session.recordAttempt(id: id, grade: grade)
+            var values = archive
+            values[keyPath: key] = session
+            if mastered {
+                if !item.reviews.isEmpty {
+                    if EnglishReviewPolicy.studiedOnDay(item, now: now) { throw PracticeReviewError.alreadyStudiedToday }
+                    if EnglishReviewPolicy.eligibleDate(for: item) > now { throw PracticeReviewError.notDue }
+                }
+                let derived = session.derivedGrade(for: id)
+                guard let derivedRating = Rating(rawValue: derived) else { throw CocoaError(.fileReadCorruptFile) }
+                let scheduler = FSRS(parameters: .init(requestRetention: settings.retention, w: FSRSDefaults.defaultWv6))
+                var card = try scheduler.next(card: item.card, now: now, grade: derivedRating).card
+                card.due = max(card.due, EnglishReviewPolicy.nextDay(after: now))
+                values.items[index].reviews.append(.init(date: now, grade: derived, previous: item.card, evidence: evidence))
+                values.items[index].card = card
+                values[keyPath: key]?.lastGraded = id
+            }
+            try save(values)
+            return
+        }
         if item.subject == .english && !item.reviews.isEmpty {
             if EnglishReviewPolicy.studiedOnDay(item, now: now) { throw PracticeReviewError.alreadyStudiedToday }
             if EnglishReviewPolicy.eligibleDate(for: item) > now { throw PracticeReviewError.notDue }
         }
-        if let session = archive[keyPath: key], session.ids.contains(id), session.current != id {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        guard let rating = Rating(rawValue: grade), rating != .manual else { throw CocoaError(.fileReadCorruptFile) }
         let scheduler = FSRS(parameters: .init(requestRetention: settings.retention, w: FSRSDefaults.defaultWv6))
         var card = try scheduler.next(card: item.card, now: now, grade: rating).card
         if item.subject == .english { card.due = max(card.due, EnglishReviewPolicy.nextDay(after: now)) }
         var next = archive
         next.items[index].reviews.append(.init(date: now, grade: grade, previous: item.card, evidence: evidence))
         next.items[index].card = card
-        if next[keyPath: key]?.current == id {
-            next[keyPath: key]?.position += 1
-            next[keyPath: key]?.revealed = false
-            next[keyPath: key]?.lastGraded = id
-            next[keyPath: key]?.evidence = nil
+        if var session = next[keyPath: key], session.current == id {
+            session.lastGraded = id
+            session.advance()
+            next[keyPath: key] = session
         }
         try save(next)
     }
@@ -165,7 +259,21 @@ public final class PracticeStore {
         guard let index = next.items.firstIndex(where: { $0.id == id }), let previous = next.items[index].reviews.popLast() else { return }
         let key = sessionKey(next.items[index].subject)
         next.items[index].card = previous.previous
-        if next[keyPath: key]?.lastGraded == id, let position = next[keyPath: key]?.ids.firstIndex(of: id) {
+        if var session = next[keyPath: key], session.queueMode {
+            if session.lastGraded == id {
+                session.lastGraded = nil
+                session.reviewing = nil
+                session.reviewingCursor = nil
+                session.revealed = false
+                let remainingAttempts = max(0, session.attemptCount(for: id) - 1)
+                let remainingRequired = max(1, session.requiredAttempts(for: id) - 1)
+                session.attempts?[id.uuidString] = remainingAttempts
+                session.required?[id.uuidString] = remainingRequired
+                session.queue = [id] + (session.queue ?? [])
+                session.history = (session.history ?? []) + [id]
+                next[keyPath: key] = session
+            }
+        } else if next[keyPath: key]?.lastGraded == id, let position = next[keyPath: key]?.ids.firstIndex(of: id) {
             next[keyPath: key]?.position = position
             next[keyPath: key]?.revealed = true
             next[keyPath: key]?.lastGraded = nil
@@ -177,7 +285,7 @@ public final class PracticeStore {
     public func due(now: Date, subject: PracticeSubject = .general) -> [PracticeItem] {
         let limit = subject == .english ? englishSettings.dueLimit : settings.dailyLimit
         return Array(items.filter {
-            $0.subject == subject && $0.scheduled && (subject == .general || !$0.reviews.isEmpty)
+            !$0.isRemoved && $0.subject == subject && $0.scheduled && (subject == .general || !$0.reviews.isEmpty)
                 && EnglishReviewPolicy.eligibleDate(for: $0) <= now
         }.sorted { EnglishReviewPolicy.eligibleDate(for: $0) < EnglishReviewPolicy.eligibleDate(for: $1) }.prefix(limit))
     }

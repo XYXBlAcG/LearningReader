@@ -965,6 +965,18 @@ body.immersive .prose { max-width: 50rem; }
 }
 #exitImmersive.show { display: inline-flex; }
 
+body.immersive.focus-paragraph .prose > * {
+  opacity: .30;
+  transition: opacity .22s ease;
+}
+body.immersive.focus-paragraph .prose > *.focus-current {
+  opacity: 1;
+}
+body.immersive.focus-paragraph .prose > .checkpoint,
+body.immersive.focus-paragraph .prose > .study-question-block {
+  opacity: 1;
+}
+
 /* ---------- 滚动条 ---------- */
 #groups::-webkit-scrollbar, #article::-webkit-scrollbar { width: 9px; }
 #groups::-webkit-scrollbar-thumb, #article::-webkit-scrollbar-thumb {

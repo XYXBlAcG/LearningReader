@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import AICore
 import PracticeCore
 
 @MainActor
@@ -9,13 +10,30 @@ enum ZhixuStudyServices {
     static let journal = LearningJournal()
 }
 
+enum ZhixuIntentRoute: String, Sendable {
+    case review, classroomOrganize
+}
+
 enum ZhixuIntentBridge {
     static let commandKey = "zhixu.pendingAgentCommand"
     static let commandNotification = Notification.Name("zhixu.agent.command")
+    static let routeKey = "zhixu.pendingRoute"
+    static let routeNotification = Notification.Name("zhixu.route")
 
     static func deliver(_ command: String) {
         UserDefaults.standard.set(command, forKey: commandKey)
         NotificationCenter.default.post(name: commandNotification, object: command)
+    }
+
+    static func request(_ route: ZhixuIntentRoute) {
+        UserDefaults.standard.set(route.rawValue, forKey: routeKey)
+        NotificationCenter.default.post(name: routeNotification, object: route.rawValue)
+    }
+
+    static func takePendingRoute() -> ZhixuIntentRoute? {
+        guard let value = UserDefaults.standard.string(forKey: routeKey) else { return nil }
+        UserDefaults.standard.removeObject(forKey: routeKey)
+        return ZhixuIntentRoute(rawValue: value)
     }
 }
 
@@ -95,6 +113,75 @@ struct RunAgentIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         ZhixuIntentBridge.deliver(command)
         return .result(dialog: "已打开知序 Agent。")
+    }
+}
+
+
+struct StartTodayReviewIntent: AppIntent {
+    static var title: LocalizedStringResource = "开始今日复习"
+    static var description = IntentDescription("打开知序并进入今天的到期复习；没有到期内容时给出提示。")
+    static var openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        ZhixuIntentBridge.request(.review)
+        return .result(dialog: "正在打开今日复习。")
+    }
+}
+
+private actor IntentTextBuffer {
+    private var text = ""
+    func set(_ value: String) { text = value }
+    func value() -> String { text }
+}
+
+struct AskZhixuIntent: AppIntent {
+    static var title: LocalizedStringResource = "问知序"
+    static var description = IntentDescription("向知序的 AI 助手提问并返回简短回答，不打开 App、不执行工具。")
+    static var openAppWhenRun = false
+
+    @Parameter(title: "问题")
+    var question: String
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("问知序 \(\.$question)")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let workspace = ZhixuStudyServices.ai
+        let value = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return .result(dialog: "请先填写问题。") }
+        guard let profile = workspace.settings.profile(forImage: false) else {
+            return .result(dialog: "还没有可用的文字模型，请先在知序的 AI 设置中配置。")
+        }
+        let system = "你是知序学习助手。只回答用户当前的问题，不执行工具操作，不输出 JSON，不重复整篇正文。\n\n"
+            + workspace.settings.teachingRules + "\n\n" + workspace.settings.formulaRules
+        let sessionID = UUID()
+        let request = AIRequest(profile: profile, key: try workspace.key(for: profile), system: system,
+                                messages: [.init(role: .user, text: value)], sessionID: sessionID.uuidString)
+        let buffer = IntentTextBuffer()
+        do {
+            let usage = try await AIClient().generate(request, onText: { text in await buffer.set(text) })
+            if let usage { workspace.recordUsage(usage, profile: profile, sessionID: sessionID, versionID: UUID()) }
+            let answer = await buffer.value().trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !answer.isEmpty else { return .result(dialog: "没有获得回答，请稍后再试。") }
+            return .result(dialog: "\(String(answer.prefix(1200)))")
+        } catch {
+            return .result(dialog: "提问失败：\(error.localizedDescription)")
+        }
+    }
+}
+
+struct OrganizeTodayClassroomIntent: AppIntent {
+    static var title: LocalizedStringResource = "整理今日课堂"
+    static var description = IntentDescription("打开知序并开始整理今天的课堂资料，完成后可导出课堂压缩包。")
+    static var openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        ZhixuIntentBridge.request(.classroomOrganize)
+        return .result(dialog: "已打开知序，开始整理今天的课堂资料。")
     }
 }
 
@@ -201,6 +288,24 @@ struct ZhixuShortcuts: AppShortcutsProvider {
             phrases: ["打开\(.applicationName)最新生成的练习"],
             shortTitle: "打开最新生成的练习",
             systemImageName: "doc.text"
+        )
+        AppShortcut(
+            intent: StartTodayReviewIntent(),
+            phrases: ["开始\(.applicationName)今日复习", "用\(.applicationName)复习"],
+            shortTitle: "开始今日复习",
+            systemImageName: "star"
+        )
+        AppShortcut(
+            intent: AskZhixuIntent(),
+            phrases: ["问\(.applicationName)一个问题", "问\(.applicationName)"],
+            shortTitle: "问知序",
+            systemImageName: "sparkles"
+        )
+        AppShortcut(
+            intent: OrganizeTodayClassroomIntent(),
+            phrases: ["用\(.applicationName)整理今日课堂"],
+            shortTitle: "整理今日课堂",
+            systemImageName: "text.book.closed"
         )
     }
 }

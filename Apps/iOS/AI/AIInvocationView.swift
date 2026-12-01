@@ -10,7 +10,10 @@ struct AIInvocationView: View {
     var body:some View {
         Group {
             if let conversation=invocation.conversation {
-                AIConversationView(session: conversation)
+                AIConversationView(session: conversation) { command in
+                    dismiss()
+                    ZhixuIntentBridge.deliver(command)
+                }
             } else {
                 NavigationStack {
                     VStack(alignment:.leading,spacing:20) {

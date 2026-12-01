@@ -1,19 +1,19 @@
 import Foundation
 import ZIPFoundation
+import AICore
 
 enum ClassroomArchive {
+    static func notesMarkdown(_ draft: ClassroomDraft) -> String {
+        AIOutputMarkdown.note(draft.text)
+    }
+
     static func package(lesson: ClassroomLesson, draft: ClassroomDraft, file: (ClassroomAttachment) throws -> URL) throws -> Data {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let folder = root.appendingPathComponent("知序课堂")
         let sources = folder.appendingPathComponent("sources")
         try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
-        var note = "# " + lesson.title + "\n\n"
-        note += "- 日期：" + lesson.date.formatted(date: .abbreviated, time: .shortened) + "\n"
-        if let source = lesson.source { note += "- 章节：" + source.title + "（" + source.path + "）\n" }
-        if !draft.keywords.isEmpty { note += "- 关键词：" + draft.keywords + "\n" }
-        note += "\n" + draft.text + "\n"
-        try Data(note.utf8).write(to: folder.appendingPathComponent("notes.md"))
+        try Data(notesMarkdown(draft).utf8).write(to: folder.appendingPathComponent("notes.md"))
         var manifest: [String: Any] = ["title": lesson.title, "date": ISO8601DateFormatter().string(from: lesson.date), "keywords": draft.keywords, "model": draft.model, "confirmed": draft.confirmed, "sources": []]
         var entries: [[String: Any]] = []
         for (index, item) in draft.sources.enumerated() {

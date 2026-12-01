@@ -67,6 +67,7 @@ struct LearningView: View {
     @StateObject private var interaction = AIInteraction()
     @StateObject private var assistantTasks = AssistantBackgroundTasks.shared
     @StateObject private var agentSessions = AgentConversationStore.shared
+    @StateObject private var focus = FocusStore()
     @EnvironmentObject private var ai: AIWorkspace
     @EnvironmentObject private var personalSync: PersonalSyncCoordinator
     @Environment(\.scenePhase) private var scenePhase
@@ -108,6 +109,9 @@ struct LearningView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     @State private var studyPresented=false
+    @State private var readerFocusStarted=false
+    @State private var readerFocusRequest:(path:String,minutes:Int)?
+    @State private var choiceReviewRequest:ChoiceReviewRequest?
     private var pageBackground:Color {AppTheme.pageBackground}
     var body:some View {
         lifecycleContent
@@ -122,10 +126,26 @@ struct LearningView: View {
                 UserDefaults.standard.removeObject(forKey: ZhixuIntentBridge.commandKey)
                 openAgent(command: command)
             }
+            .onReceive(NotificationCenter.default.publisher(for: ZhixuIntentBridge.routeNotification)) { _ in
+                handlePendingBridgeRoute()
+            }
             .task {
                 if let command = UserDefaults.standard.string(forKey: ZhixuIntentBridge.commandKey), !command.isEmpty {
                     UserDefaults.standard.removeObject(forKey: ZhixuIntentBridge.commandKey)
                     openAgent(command: command)
+                }
+                handlePendingBridgeRoute()
+            }
+            .environmentObject(focus)
+            .confirmationDialog("AI 复盘这套选择题？",
+                                isPresented: Binding(get: { choiceReviewRequest != nil },
+                                                     set: { if !$0 { choiceReviewRequest = nil } }),
+                                titleVisibility: .visible) {
+                Button("开始复盘") { startChoiceReview() }
+                Button("稍后", role: .cancel) { choiceReviewRequest = nil }
+            } message: {
+                if let request = choiceReviewRequest {
+                    Text("共 \(request.total) 题，错 \(request.wrong.count) 题。AI 会讲解考点、分析错题，并出两道变式题。")
                 }
             }
     }
@@ -136,7 +156,7 @@ struct LearningView: View {
             QuestionToolboxHost(presenter:toolboxPresenter,snapshot:{model.snapshot},courseID:{model.selected?.id},onOpen:open,onDismiss:{reader.refreshViewport()})
         }
         .overlay {
-            if studyPresented && !assistantPanel {
+            if studyPresented && !assistantPanel && reader.state?.immersive != true {
                 AssistantFloatingEntry { openAssistant($0) }
             }
         }
@@ -300,6 +320,16 @@ struct LearningView: View {
     private var homeTab:some View {
         NavigationStack {
             LearningHomeView(model: model, reader: reader, journal: journal, weeklyPapers: ai.weeklyPapers,
+                             classroomDraftCount: classroom.lessons.reduce(0) { $0 + $1.drafts.filter { !$0.confirmed }.count },
+                             onFocusReading: { location, minutes in
+                                 readerFocusRequest = (location.path, minutes)
+                                 openLocation(location)
+                                 openStudy()
+                                 Task { @MainActor in
+                                     try? await Task.sleep(nanoseconds: 400_000_000)
+                                     applyReaderFocusRequest()
+                                 }
+                             },
                              onContinue: { openStudy() }, onReview: startReview, onOpen: openLocation,
                              onSettings: { settings = true }, onCourses: { courses = true },
                              onSearch: { globalSearch = true }, onDestination: openHomeDestination,
@@ -334,15 +364,27 @@ struct LearningView: View {
                 PracticeDetailView(id:reviewID)
                     .toolbar { ToolbarItem(placement:.topBarLeading){Button("回到正文"){self.reviewID=nil}} }
             }
+            if reader.state?.immersive == true, readerFocusStarted, focus.active != nil {
+                VStack {
+                    Spacer()
+                    ReaderFocusTimerBar(onEnd: endReaderFocus)
+                }
+                .padding(.bottom, 22)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
         .toolbar(.hidden, for:.tabBar)
+        .toolbar(reader.state?.immersive == true ? .hidden : .visible, for: .navigationBar)
     }
     @ViewBuilder private var courseSidebar:some View {
         if let snapshot=model.snapshot {
             CourseCatalogView(snapshot: snapshot, courseID: model.selected?.id ?? "", reader: reader,
                               visibility: catalogVisibility, notes: handwrittenNotes, onOpen: open,
                               showsNotes: sizeClass == .regular, selectedNoteID: selectedNoteID,
-                              onCreateNote: createNote, onOpenNote: openNote, onDeleteNote: deleteNote).id(snapshot.id)
+                              onCreateNote: createNote, onOpenNote: openNote, onDeleteNote: deleteNote,
+                              refreshing: model.syncing,
+                              onRefresh: { await model.refreshSelected() },
+                              onSettings: { settings = true }).id(snapshot.id)
         } else {
             CourseCatalogEmptyView(notes: handwrittenNotes, onCourses: { courses = true }, showsNotes: sizeClass == .regular,
                                    selectedNoteID: selectedNoteID, onCreateNote: createNote, onOpenNote: openNote,
@@ -368,6 +410,53 @@ struct LearningView: View {
                 }
             }
             Button(reader.state?.previews == true ? "关闭三维预览" : "开启三维预览", systemImage: "cube") { reader.send("previews") }
+        }
+        Section("专注") {
+            Button(reader.state?.immersive == true ? "退出专注阅读" : "专注阅读", systemImage: "moon.stars") { toggleReaderFocus() }
+            if reader.state?.immersive == true {
+                Button(reader.state?.focusParagraph == true ? "关闭段落聚焦" : "开启段落聚焦", systemImage: "text.alignleft") {
+                    reader.send("focusParagraph")
+                }
+            }
+        }
+    }
+
+    private func toggleReaderFocus() {
+        if reader.state?.immersive == true {
+            finishReaderFocusSession()
+            reader.send("immersive")
+        } else {
+            if focus.active == nil {
+                focus.start(kind: .reading, title: reader.state?.title ?? "阅读", plannedMinutes: 25)
+                readerFocusStarted = true
+            }
+            reader.send("immersive")
+        }
+    }
+
+    private func endReaderFocus() {
+        finishReaderFocusSession()
+        if reader.state?.immersive == true { reader.send("immersive") }
+    }
+
+    private func applyReaderFocusRequest() {
+        guard let request = readerFocusRequest,
+              reader.state?.hasDocument == true,
+              reader.state?.path == request.path else { return }
+        readerFocusRequest = nil
+        if focus.active == nil {
+            focus.start(kind: .reading, title: reader.state?.title ?? "阅读", plannedMinutes: request.minutes)
+            readerFocusStarted = true
+        } else {
+            readerFocusStarted = false
+        }
+        if reader.state?.immersive != true { reader.send("immersive") }
+    }
+
+    private func finishReaderFocusSession() {
+        if readerFocusStarted {
+            focus.finish(completed: false)
+            readerFocusStarted = false
         }
     }
     private var readerContent:some View {
@@ -639,6 +728,18 @@ struct LearningView: View {
                     }
                 }
                 reader.onSelection = { interaction.begin($0, workspace: ai) }
+                reader.onChoiceReview = { body in
+                    guard let total = body["total"] as? Int, total > 0 else { return }
+                    let wrong = (body["wrong"] as? [[String: Any]] ?? []).map { item in
+                        ChoiceReviewItem(request: item["request"] as? String ?? "",
+                                         selected: item["selected"] as? [String] ?? [],
+                                         correct: item["correct"] as? [String] ?? [],
+                                         attempts: item["attempts"] as? Int ?? 1)
+                    }
+                    choiceReviewRequest = ChoiceReviewRequest(title: body["title"] as? String ?? "",
+                                                              path: body["path"] as? String ?? "",
+                                                              total: total, wrong: wrong)
+                }
                 reader.selectionActions=ai.settings.actions
                 reader.annotationData={ai.study.annotations(courseID:model.selected?.id ?? "")+ai.annotations.marks(courseID:model.selected?.id ?? "")}
                 await model.start()
@@ -660,7 +761,20 @@ struct LearningView: View {
             .onChange(of: readerLineHeight) { _, _ in reader.applyAppearance() }
             .onChange(of: readerWidth) { _, _ in reader.applyAppearance() }
             .onChange(of: glossaryMode) { _, mode in reader.glossaryMode=mode;if reader.webView != nil {reader.send("glossaryMode",payload:["mode":mode])} }
-            .onChange(of: scenePhase) { value in if value == .active { ai.practice.refresh();model.sync(automatic: true) } else {ai.study.flush()} }
+            .onChange(of: scenePhase) { value in
+                if value == .active {
+                    ai.practice.refresh()
+                    model.sync(automatic: true)
+                } else {
+                    ai.study.flush()
+                    focus.recordInterruption()
+                }
+            }
+            .onChange(of: reader.state?.immersive) { _, immersive in
+                if immersive != true { endReaderFocus() }
+            }
+            .onChange(of: reader.state?.path) { _, _ in applyReaderFocusRequest() }
+            .onChange(of: reader.state?.hasDocument) { _, _ in applyReaderFocusRequest() }
     }
     private var currentLocation:LearningLocation? {
         guard let course=model.selected,reader.loadedSourceID == course.id,let state=reader.state,state.hasDocument,let kind=state.documentKind,kind=="note" || kind=="exercise" else{return nil}
@@ -843,6 +957,68 @@ struct LearningView: View {
         assistantTab=tab
         assistantPanel=true
     }
+
+    private func startChoiceReview() {
+        guard let request = choiceReviewRequest else { return }
+        choiceReviewRequest = nil
+        embedChoiceReview(request)
+    }
+
+    private func embedChoiceReview(_ request: ChoiceReviewRequest) {
+        let title = request.title.isEmpty ? (reader.state?.title ?? "练习") : request.title
+        let document = model.snapshot?.course.documents.first { $0.kind == .exercise && $0.path == request.path }?.source ?? ""
+        let source = StudySource(courseID: model.selected?.id ?? "", kind: "exercise", path: request.path,
+                                 anchor: "", fingerprint: "", courseKey: "")
+        let material = AIMaterial(title: "选择题复盘 · \(title)",
+                                  text: AIPracticePrompts.choiceReview(title: title, total: request.total, items: request.wrong),
+                                  document: document, source: source)
+        do {
+            try ai.beginHomeConversation(for: material, includeDocument: !document.isEmpty)
+            openAssistant(.ask)
+        } catch {
+            toast.show("AI 复盘：" + error.localizedDescription)
+        }
+    }
+    private func handlePendingBridgeRoute() {
+        guard let route = ZhixuIntentBridge.takePendingRoute() else { return }
+        switch route {
+        case .review: openTodayReview()
+        case .classroomOrganize: organizeTodayClassroom()
+        }
+    }
+
+    private func openTodayReview() {
+        let now = Date()
+        let general = ai.practice.items
+            .filter { $0.subject == .general && $0.scheduled && $0.card.due <= now }
+            .sorted { $0.card.due < $1.card.due }
+        if let first = general.first {
+            startReview(first.id)
+            return
+        }
+        let englishDue = ai.practice.items.contains { item in
+            item.subject == .english && item.scheduled && !item.reviews.isEmpty
+                && EnglishReviewPolicy.eligibleDate(for: item) <= now
+        }
+        if englishDue {
+            englishPresentation = .init(openReviews: true)
+            return
+        }
+        toast.show("今天没有到期的复习内容", icon: "checkmark.circle")
+    }
+
+    private func organizeTodayClassroom() {
+        classrooms = true
+        let lesson = classroom.lessons
+            .filter { Calendar.current.isDateInToday($0.date) }
+            .max { $0.date < $1.date }
+        guard let lesson, !lesson.attachments.isEmpty else {
+            toast.show("今天还没有课堂资料，先收下手记或照片", icon: "exclamationmark.circle")
+            return
+        }
+        _ = classroom.generate(lesson, selected: Set(lesson.attachments.map(\.id)), ai: ai)
+    }
+
     private func openAgent(command:String="",noteID:UUID?=nil) {
         pendingAgentCommand=command
         pendingAgentNoteID=noteID
@@ -923,4 +1099,12 @@ private struct StudyScreenLazy: View {
     var body: some View {
         if presented { content() } else { EmptyView() }
     }
+}
+
+private struct ChoiceReviewRequest: Identifiable {
+    let id = UUID()
+    let title: String
+    let path: String
+    let total: Int
+    let wrong: [ChoiceReviewItem]
 }

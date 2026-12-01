@@ -34,9 +34,7 @@
         "example": { "$ref": "#/$defs/text" },
         "origin": { "enum": ["teacher", "passage", "practice"] },
         "source": { "$ref": "#/$defs/text" },
-        "forms": { "type": "array", "items": { "$ref": "#/$defs/text" } },
-        "cloze": { "type": "string", "pattern": "\\{\\{answer\\}\\}" },
-        "accepted": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/text" } }
+        "forms": { "type": "array", "items": { "$ref": "#/$defs/text" } }
       }
     },
     "quiz": {

@@ -2,6 +2,13 @@
 
 此功能由 iOS 提供；共享协议与提示词位于 [AICore](../Sources/AICore)，macOS 暂不提供交互入口。
 
+## 统一助手与模式切换
+
+iPhone 与 iPad 从同一入口打开统一助手页，顶部在「问 AI / Agent / 任务」间切换，切换保留各自会话与运行状态；从阅读页「讲一讲」生成的对话也使用同一套回答页。入口见 [AssistantPanel](../Apps/iOS/UI/AssistantPanel.swift) 与 [AssistantQuickLauncher](../Apps/iOS/UI/AssistantTaskList.swift)。
+
+- 问 AI 的回答菜单提供「交给 Agent」：把问题与回答摘要整理成指令，填入 Agent 输入框并切到 Agent，应用见 [AssistantHandoff](../Sources/AICore/AssistantHandoff.swift)。「讲一讲」的回答同样可交给 Agent。
+- Agent 输入框上方可切换「任务 / 提问」。任务照常执行工具；提问只带当前 Agent 会话上下文回答，不输出 JSON、不执行工具，并可「交给 Agent 执行」。实现见 [AgentQuickAsk](../Apps/iOS/Study/AgentQuickAsk.swift) 与 [AgentConversationPanel](../Apps/iOS/Study/AgentNotes.swift)。
+
 ## 配置与使用
 
 OpenCode Go 在“设置 → AI 服务 → 添加 OpenCode Go”中配置：只填写 API Key，读取模型目录后选择模型；协议、基础地址、上下文、输出上限、图片能力和价格自动带出。请求会带 `x-opencode-session`，支持 `https://opencode.ai/zen/go/v1` 与 `https://opencode.ai/inference/go/openai/v1`。服务列表中的“OpenCode Go 剩余额度”显示 5 小时/本周/本月的剩余百分比与重置时间；其他服务不显示额度，也不显示本机消费金额。实现见 [OpenCode](../Sources/AICore/OpenCode.swift)、[用量账本](../Sources/AICore/AIUsage.swift) 与 [OpenCode 界面](../Apps/iOS/AI/OpenCodeProfileEditor.swift)。
@@ -90,3 +97,5 @@ DeepSeek 基础地址可直接填写 `https://api.deepseek.com`，请求地址�
 
 - [原生进度与滚动](../Apps/iOS/AI/AIProgressRow.swift)
 - [公式流式排版回归](../Tests/ReaderTests/ai-markdown.test.cjs)
+
+对话内可以直接让 AI 出题带练：空状态建议里选「出两道题让我练手」，已有对话可在右上角菜单选「再出两道题练手」。AI 先给题目与选项，作答后继续在输入框批改和讲解。做题后的服务端提示词统一维护在 [AIPracticePrompts.swift](../Sources/AICore/AIPracticePrompts.swift)。

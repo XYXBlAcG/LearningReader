@@ -255,7 +255,6 @@ struct EnglishQuizLesson: View {
 
     var body: some View {
         List {
-            if let origin = review.source { Text(origin).font(.subheadline).foregroundStyle(.secondary) }
             EnglishVocabularyActions(lessons: [path: review], source: source)
             Section("做 Quiz") {
                 ForEach(review.quizzes) { quiz in
@@ -304,7 +303,6 @@ struct EnglishQuizLesson: View {
 extension EnglishQuizReview.Entry {
     func recall(path: String, source: CourseSource) -> RecallExercise {
         let origin = StudySource(courseID: source.id, kind: "exercise", path: path, anchor: id, courseKey: source.learningKey)
-        let prompt = (cloze ?? example).replacingOccurrences(of: "{{answer}}", with: "_____")
-        return .init(title: term, question: prompt, answer: [term, meaning, paraphrase, example].joined(separator: "\n\n"), source: origin)
+        return .init(title: term, question: term, answer: [meaning, paraphrase, example].joined(separator: "\n\n"), source: origin)
     }
 }

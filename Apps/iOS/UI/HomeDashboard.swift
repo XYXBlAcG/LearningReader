@@ -9,8 +9,8 @@ struct HomeReviewSummary: Sendable {
 
     init(items: [PracticeItem], now: Date) {
         let day = Calendar.current.dateInterval(of: .day, for: now) ?? DateInterval(start: now, duration: 86_400)
-        due = items.filter { $0.subject == .general && $0.scheduled && $0.card.due < day.end }.sorted { $0.card.due < $1.card.due }
-        englishDue = items.filter { $0.subject == .english && $0.scheduled && !$0.reviews.isEmpty && EnglishReviewPolicy.eligibleDate(for: $0) <= now }.count
+        due = items.filter { !$0.isRemoved && $0.subject == .general && $0.scheduled && $0.card.due < day.end }.sorted { $0.card.due < $1.card.due }
+        englishDue = items.filter { !$0.isRemoved && $0.subject == .english && $0.scheduled && !$0.reviews.isEmpty && EnglishReviewPolicy.eligibleDate(for: $0) <= now }.count
     }
 }
 

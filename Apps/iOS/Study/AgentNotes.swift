@@ -250,6 +250,10 @@ struct AgentConversationPanel: View {
     @Binding private var command: String
     @State private var path: [UUID] = []
     @AppStorage("agentApprovalMode") private var approvalMode = ApprovalMode.ask.rawValue
+    @StateObject private var quick = AgentQuickAsk()
+    @State private var composerMode = 0
+    @State private var quickQuestion = ""
+    @State private var quickAsked = ""
 
     init(notes: AgentNoteStore, initialNoteID: UUID? = nil, onClose: (() -> Void)? = nil, showsClose: Bool = true, runner:AgentRunner,sessions:AgentConversationStore,conversationID:UUID) {
         self.runner=runner;self.sessions=sessions;self.conversationID=conversationID
@@ -295,6 +299,7 @@ struct AgentConversationPanel: View {
                                 }
                             }
                             if let result = runner.result { resultView(result) }
+                            if !quick.answer.isEmpty || quick.running || quick.issue != nil { quickAnswerCard }
                             if !runner.steps.isEmpty || !runner.diagnostics.isEmpty { executionDetails }
                             DisclosureGroup("AI 笔记") { notesSection }.font(.subheadline)
                             Color.clear.frame(height: 1).id("agent-bottom")
@@ -493,20 +498,25 @@ struct AgentConversationPanel: View {
     private var composer: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                Label("批准方式", systemImage: "checkmark.shield")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Picker("模式", selection: $composerMode) {
+                    Text("任务").tag(0)
+                    Text("提问").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 180)
                 Spacer()
                 if composerFocused {
                     Button{composerFocused=false}label:{Image(systemName:"keyboard.chevron.compact.down").frame(minWidth:44,minHeight:44)}
                         .accessibilityLabel("收起键盘")
                 }
-                Picker("批准方式", selection: $approvalMode) {
-                    ForEach(ApprovalMode.allCases) { mode in
-                        Text(mode.title).tag(mode.rawValue)
+                if composerMode == 0 {
+                    Picker("批准方式", selection: $approvalMode) {
+                        ForEach(ApprovalMode.allCases) { mode in
+                            Text(mode.title).tag(mode.rawValue)
+                        }
                     }
+                    .labelsHidden()
                 }
-                .labelsHidden()
             }
             if runner.running {
                 AssistantProgressRow(title: runner.phase.title, since: runner.lastActivity,
@@ -515,7 +525,7 @@ struct AgentConversationPanel: View {
                     onStop: { runner.stop() })
             } else {
                 HStack(alignment: .bottom, spacing: 10) {
-                    TextField("告诉知序要做什么", text: $command, axis: .vertical)
+                    TextField(composerMode == 0 ? "告诉知序要做什么" : "问一句，不执行操作", text: composerText, axis: .vertical)
                     .focused($composerFocused)
                     .lineLimit(1...5)
                     .padding(.horizontal, 14)
@@ -523,21 +533,94 @@ struct AgentConversationPanel: View {
                     .frame(minHeight: 44)
                     .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .submitLabel(.send)
-                    .onSubmit { startAgent() }
-                    Button { startAgent() } label: {
+                    .onSubmit { sendComposer() }
+                    Button { sendComposer() } label: {
                         Image(systemName: "arrow.up.circle.fill")
                             .font(.system(size: 30))
                             .foregroundStyle(AppTheme.accent)
                             .frame(width: 44, height: 44)
                     }
-                    .disabled(sessions.blocked || command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityLabel("开始")
+                    .disabled(sessions.blocked || composerText.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || quick.running)
+                    .accessibilityLabel(composerMode == 0 ? "开始" : "提问")
                 }
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(Color(uiColor: .systemBackground))
+    }
+
+    private var composerText: Binding<String> {
+        Binding(get: { composerMode == 0 ? command : quickQuestion },
+                set: { value in
+                    if composerMode == 0 { command = value } else { quickQuestion = value }
+                })
+    }
+
+    private var quickAnswerCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Label("提问回答", systemImage: "sparkles")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AppTheme.accent)
+                if quick.running { ProgressView().controlSize(.small) }
+                Spacer()
+                if !quick.running, !quick.answer.isEmpty {
+                    Button("清空") { quick.reset() }.font(.caption)
+                }
+            }
+            if let issue = quick.issue {
+                Text(issue).font(.caption).foregroundStyle(.orange)
+            }
+            if !quick.answer.isEmpty {
+                AgentReplyMarkdown(value: quick.answer)
+            }
+            HStack(spacing: 12) {
+                if quick.running {
+                    Button("停止") { quick.stop() }.font(.caption)
+                }
+                Button("交给 Agent 执行") { handoffQuickAnswer() }
+                    .font(.caption.weight(.medium))
+                    .disabled(quick.answer.isEmpty || quick.running)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func sendComposer() {
+        if composerMode == 0 { startAgent() } else { startQuickAsk() }
+    }
+
+    private func quickContext() -> [AIMessage] {
+        var messages: [AIMessage] = []
+        for turn in runner.previousTurns.suffix(4) {
+            messages.append(.init(role: .user, text: turn.command))
+            if let result = turn.result { messages.append(.init(role: .assistant, text: result)) }
+        }
+        if !runner.command.isEmpty { messages.append(.init(role: .user, text: runner.command)) }
+        if let result = runner.result { messages.append(.init(role: .assistant, text: result)) }
+        return messages
+    }
+
+    private func startQuickAsk() {
+        let value = quickQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !sessions.blocked else { return }
+        if sessions.selected?.title == "新会话" { sessions.rename(conversationID, String(value.prefix(60))) }
+        composerFocused = false
+        quickAsked = value
+        quickQuestion = ""
+        quick.ask(value, history: quickContext(), workspace: ai)
+    }
+
+    private func handoffQuickAnswer() {
+        let command = AssistantHandoff.agentCommand(question: quickAsked, answer: quick.answer)
+        guard !command.isEmpty else { return }
+        sessions.updateDraft(conversationID, command)
+        composerMode = 0
+        quick.reset()
+        composerFocused = true
     }
 
     private func startAgent() {

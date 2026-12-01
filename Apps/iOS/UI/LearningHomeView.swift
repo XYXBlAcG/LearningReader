@@ -8,7 +8,10 @@ struct LearningHomeView: View {
     @ObservedObject var reader: ReaderController
     @ObservedObject var journal: LearningJournal
     @ObservedObject var weeklyPapers: WeeklyPracticeWorkspace
+    var classroomDraftCount: Int = 0
+    var onFocusReading: ((LearningLocation, Int) -> Void) = { _, _ in }
     @EnvironmentObject private var practice: PracticeWorkspace
+    @EnvironmentObject private var focus: FocusStore
     @AppStorage(WeeklyPracticeWorkspace.homeVisibilityKey) private var showWeeklyPaper = true
     let onContinue: () -> Void
     let onReview: (UUID) -> Void
@@ -26,6 +29,10 @@ struct LearningHomeView: View {
     @State private var reviewWork: Task<Void, Never>?
     @State private var readingWork: Task<Void, Never>?
     @State private var chapter: ChapterReview?
+    @State private var focusPreset: FocusPreset?
+    @State private var recommendationMinutes: Int?
+    @State private var recommendationRotation = 0
+    @State private var recommendationBored = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -34,7 +41,25 @@ struct LearningHomeView: View {
                 ? WeeklyPracticeRows(workspace: weeklyPapers, onOpen: onOpenWeeklyPaper, onRetry: onRetryWeeklyPaper)
                 : nil
             HomeCockpitLayout(dashboard: dashboard, actions: actions, issue: journal.issue,
-                              onAssistantTask: onAssistantTask, weekly: weekly, date: now)
+                              onAssistantTask: onAssistantTask, weekly: weekly, date: now,
+                              focusSummary: focus.summary(now: now),
+                              recommendations: recommendations,
+                              recommendationMinutes: recommendationMinutes,
+                              recommendationBored: recommendationBored,
+                              onFocus: { focusPreset = FocusPreset(kind: .free, minutes: 25, title: nil, autoStart: false) },
+                              onRecommendation: openRecommendation,
+                              onRecommendationMinutes: { value in
+                                  recommendationMinutes = value
+                                  recommendationBored = false
+                              },
+                              onRefreshRecommendations: {
+                                  recommendationRotation += 1
+                                  recommendationBored = false
+                              },
+                              onBoredRecommendations: {
+                                  recommendationRotation += 1
+                                  recommendationBored = true
+                              })
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 110)
@@ -64,6 +89,68 @@ struct LearningHomeView: View {
         }
         .onDisappear { reviewWork?.cancel(); readingWork?.cancel() }
         .sheet(item: $chapter) { item in ChapterReviewEditor(source: item.source, existing: item, journal: journal, onRead: { onOpen(item.source) }) }
+        .fullScreenCover(item: $focusPreset) { preset in
+            FocusSessionView(initialKind: preset.kind, initialMinutes: preset.minutes,
+                             initialTitle: preset.title, autoStart: preset.autoStart)
+        }
+    }
+
+    private var recommendations: [StudyRecommendation] {
+        let courseID = model.selected?.id ?? ""
+        let documents = (model.snapshot?.course.documents ?? []).map { document in
+            StudyDocumentRef(courseID: courseID, kind: document.kind.rawValue, path: document.path,
+                             title: documentTitle(document.path))
+        }
+        let recent = Set(journal.archive.events.compactMap { event -> String? in
+            guard event.date > Date().addingTimeInterval(-14 * 86_400) else { return nil }
+            return [event.source.courseID, event.source.kind, event.source.path].joined(separator: ":")
+        })
+        let chapters = journal.archive.chapters.filter { $0.due <= now }.map {
+            StudyDocumentRef(courseID: $0.source.courseID, kind: $0.source.kind, path: $0.source.path, title: $0.source.title)
+        }
+        let englishDue = practice.items.filter {
+            !$0.isRemoved && $0.subject == .english && $0.scheduled && !$0.reviews.isEmpty
+                && EnglishReviewPolicy.eligibleDate(for: $0) <= now
+        }.count
+        let day = Int(now.timeIntervalSince1970 / 86_400)
+        let seed = UInt64(max(0, day * 97 + recommendationRotation * 31 + (recommendationBored ? 131 : 0)))
+        return StudyRecommendationEngine.make(.init(items: practice.items, documents: documents,
+                                                   recentDocumentKeys: recent, chaptersDue: chapters,
+                                                   englishDue: englishDue, classroomDrafts: classroomDraftCount,
+                                                   availableMinutes: recommendationMinutes,
+                                                   bored: recommendationBored, seed: seed, now: now))
+    }
+
+    private func documentTitle(_ path: String) -> String {
+        let name = path.split(separator: "/").last.map(String.init) ?? path
+        let stem = name.hasSuffix(".md") ? String(name.dropLast(3)) : name
+        let stripped = stem.replacingOccurrences(of: #"^\d+(?:-\d+)*[-.]?"#, with: "", options: .regularExpression)
+        return stripped.isEmpty ? stem : stripped
+    }
+
+    private func openRecommendation(_ recommendation: StudyRecommendation) {
+        switch recommendation.action {
+        case .review(let id):
+            onReview(id)
+        case .openDocument(let reference):
+            guard let course = model.library.sources.first(where: { $0.id == reference.courseID }) else {
+                onCourses()
+                return
+            }
+            onOpen(LearningLocation(course: course, kind: reference.kind, path: reference.path, title: reference.title))
+        case .englishReview:
+            onDestination(.englishReview, nil)
+        case .classroom:
+            onDestination(.classroom, nil)
+        case .focus(let reference, let minutes):
+            guard let course = model.library.sources.first(where: { $0.id == reference.courseID }) else {
+                onCourses()
+                return
+            }
+            onFocusReading(LearningLocation(course: course, kind: reference.kind, path: reference.path, title: reference.title), minutes)
+        case .browseCourses:
+            onCourses()
+        }
     }
 
     @MainActor private var dashboard: HomeDashboard {
@@ -163,4 +250,12 @@ struct ChapterReviewEditor: View {
             }
         }
     }
+}
+
+private struct FocusPreset: Identifiable {
+    let id = UUID()
+    let kind: FocusSession.Kind
+    let minutes: Int
+    let title: String?
+    let autoStart: Bool
 }

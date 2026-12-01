@@ -18,6 +18,8 @@ let documentPaths = {note:{},exercise:{}};
 let zoom = parseFloat(readerStorage.getItem("reader_zoom") || "1") || 1;
 let sidebarOpen = !window.matchMedia("(max-width: 860px)").matches;
 let immersive = readerStorage.getItem("reader_immersive") === "1";
+let focusParagraph = readerStorage.getItem("reader_focus_paragraph") === "1";
+let focusParagraphFrame = 0;
 let collapsed = JSON.parse(readerStorage.getItem("reader_collapsed") || "{}");
 const legacyPinnedFiles = PINNED_FILES.parsePinned(readerStorage.getItem("reader_pinned_files"));
 let pinnedFiles = legacyPinnedFiles;
@@ -80,6 +82,8 @@ function updateNavigation() {
 
 let mathTypesetQueue = Promise.resolve();
 let checkpointView=null;
+let choiceView=null;
+let choiceReviewPosted=false;
 let glossaryView=null,glossaryGeneration=0;
 const glossaryReady=appearancePreview ? null : fetch(DATA_SOURCE.glossaryUrl()).then(response=>{if(!response.ok)throw new Error('HTTP '+response.status);return response.json();}).then(data=>({data}),error=>({error}));
 let glossaryMode=window.READER_GLOSSARY_MODE||readerStorage.getItem('reader_glossary_mode')||'once';
@@ -125,6 +129,63 @@ function typeset(nodes = [$("article"), $("outline")]) {
   return Promise.resolve();
 }
 
+function choiceStoreKey(){
+  return "reader_choices:" + (window.READER_SOURCE_ID || "") + ":" + (active?.kind || "") + ":" + (active?.path || "");
+}
+
+function choiceStore(){
+  const key=choiceStoreKey();
+  return {
+    load(){
+      try{return JSON.parse(readerStorage.getItem(key) || "{}") || {}}catch{return {};}
+    },
+    save(value){
+      try{readerStorage.setItem(key, JSON.stringify(value));}catch{}
+    }
+  };
+}
+
+function afterChoiceAnswered(){
+  const summary=choiceView?.summary?.();
+  if(!summary || !summary.total || summary.answered < summary.total) return;
+  showChoiceReviewButton();
+  postChoiceReview(false);
+}
+
+function showChoiceReviewButton(){
+  if(document.getElementById("choiceReviewButton")) return;
+  const host=($("article")?.querySelector(".prose"))||$("article");
+  if(!host) return;
+  const button=document.createElement("button");
+  button.id="choiceReviewButton";
+  button.type="button";
+  button.className="chip-btn choice-review-trigger";
+  button.textContent="AI 复盘本页选择题";
+  button.onclick=()=>postChoiceReview(true);
+  host.appendChild(button);
+}
+
+function postChoiceReview(force){
+  const summary=choiceView?.summary?.();
+  if(!summary || !summary.total || summary.answered < summary.total) return;
+  if(choiceReviewPosted && !force) return;
+  choiceReviewPosted=true;
+  const bridge=window.webkit?.messageHandlers?.mathReader;
+  if(!window.READER_NATIVE_PANELS || !bridge) return;
+  bridge.postMessage({
+    type:"choiceReview",
+    title: active?.title || "",
+    path: active?.path || "",
+    total: summary.total,
+    wrong: summary.results.filter(item=>!item.okay).map(item=>({
+      request: item.request,
+      selected: item.selected,
+      correct: item.correct,
+      attempts: item.attempts
+    }))
+  });
+}
+
 async function renderMarkdown(md, anchor = "", snapshot = null) {
   const linkedSource = ReaderKnowledgeGraph.renderWikiLinks(md);
   const isExercise = active && active.kind === "exercise";
@@ -133,6 +194,7 @@ async function renderMarkdown(md, anchor = "", snapshot = null) {
   glossaryView?.dispose();glossaryView=null;
   ReaderProblemPreviews.dispose();
   checkpointView?.dispose();
+  choiceView?.dispose();choiceView=null;
   $("article").innerHTML = '<div class="' + proseClass + '">' + html + "</div>";
   const owner=active,article=$("article").firstElementChild;
   try{
@@ -147,6 +209,18 @@ async function renderMarkdown(md, anchor = "", snapshot = null) {
   if(active)active.questions=studyQuestions;
 
   ReaderExerciseCopy.enhance($("article").firstElementChild, isExercise);
+  choiceReviewPosted=false;
+  if(isExercise&&studyQuestions.length){
+    try{
+      choiceView=ReaderStudyChoices.mount($("article").firstElementChild, studyQuestions, {
+        render: value=>ReaderMarkdown.render(value),
+        typeset: nodes=>typeset(nodes),
+        openAnswer: id=>{const button=document.createElement('button');openReferenceStudy(button,id);},
+        store: choiceStore(),
+        onAnswered: ()=>afterChoiceAnswered()
+      });
+    }catch(error){console.warn("选择题渲染失败：",error);}
+  }
   if(window.READER_NATIVE_PANELS)for(const item of studyQuestions){
     const target=document.getElementById(item.anchor)?.parentElement;
     if(!target)continue;
@@ -199,6 +273,7 @@ async function renderMarkdown(md, anchor = "", snapshot = null) {
     else $("article").scrollTop = restoreScrollTop;
     updateReadingProgress();
     updateActiveHeading();
+    updateFocusParagraph(true);
     ReaderProblemPreviews.activate();
     resolve();
   }));
@@ -820,7 +895,34 @@ function setImmersive(on) {
   document.body.classList.toggle("immersive", on);
   $("exitImmersive").classList.toggle("show", on);
   readerStorage.setItem("reader_immersive", on ? "1" : "0");
+  updateFocusParagraph(true);
   hostBridge?.publish();
+}
+
+function setFocusParagraph(on) {
+  focusParagraph = on;
+  document.body.classList.toggle("focus-paragraph", on);
+  const toggle = $("focusParagraphToggle");
+  if (toggle) { toggle.classList.toggle("active", on); toggle.setAttribute("aria-pressed", on ? "true" : "false"); }
+  readerStorage.setItem("reader_focus_paragraph", on ? "1" : "0");
+  updateFocusParagraph(true);
+  hostBridge?.publish();
+}
+
+function clearFocusParagraph() {
+  ReaderFocusReading?.clear($("article"));
+}
+
+function updateFocusParagraph(force = false) {
+  ReaderFocusReading?.update($("article"), immersive && focusParagraph);
+}
+
+function scheduleFocusParagraph() {
+  if (focusParagraphFrame) return;
+  focusParagraphFrame = requestAnimationFrame(() => {
+    focusParagraphFrame = 0;
+    updateFocusParagraph();
+  });
 }
 
 function setOutline(on) {
@@ -948,6 +1050,10 @@ $("immersiveToggle").onclick = () => {
   closeShortcuts();
 };
 $("exitImmersive").onclick = () => setImmersive(false);
+$("focusParagraphToggle").onclick = () => {
+  setFocusParagraph(!focusParagraph);
+  closeShortcuts();
+};
 
 
 document.addEventListener("wheel", (e) => {
@@ -1053,7 +1159,8 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key.toLowerCase() === "p" && !$("counterpartBtn").hidden) $("counterpartBtn").click();
-  if (e.key.toLowerCase() === "f") setImmersive(!immersive);
+  if (e.key.toLowerCase() === "f" && e.shiftKey) setFocusParagraph(!focusParagraph);
+  else if (e.key.toLowerCase() === "f") setImmersive(!immersive);
 });
 
 window.addEventListener("resize", () => {
@@ -1063,6 +1170,7 @@ window.addEventListener("resize", () => {
 $("article").addEventListener("scroll", () => {
   updateReadingProgress();
   updateActiveHeading();
+  if (focusParagraph) scheduleFocusParagraph();
   clearTimeout(scrollSaveTimer);
   scrollSaveTimer = setTimeout(saveScroll, 180);
 });
@@ -1072,6 +1180,7 @@ window.addEventListener("beforeunload", saveScroll);
 setZoom(zoom);
 setOutlineWidth(outlineWidth);
 setImmersive(immersive);
+setFocusParagraph(focusParagraph);
 setOutline(outlineOpen);
 if (!window.READER_NATIVE_PANELS) graphView = ReaderKnowledgeGraph.createView({
   container: $("graphCanvas"),
@@ -1115,7 +1224,7 @@ hostBridge = ReaderHostBridge.install({
     canBack: navigation.canBack, canForward: navigation.canForward,
     pinned: !!active && pinnedFiles.includes(PINNED_FILES.documentKey(active.kind, active.path)),
     counterpart: active && findCounterpart(active.kind, active.path) ? (active.kind === 'note' ? '对应题目' : '对应笔记') : '',
-    sidebar: sidebarOpen, outline: outlineOpen, panel: rightPanel, immersive, zoom,
+    sidebar: sidebarOpen, outline: outlineOpen, panel: rightPanel, immersive, focusParagraph, zoom,
     glossaryMode,
     previews: $('previewToggle').getAttribute('aria-pressed') === 'true',
     history: navigation.records.map(record => {
@@ -1140,6 +1249,7 @@ hostBridge = ReaderHostBridge.install({
       case 'outline': setOutline(!outlineOpen); break;
       case 'graph': setOutline(true); setRightPanel(rightPanel === 'graph' ? 'outline' : 'graph'); break;
       case 'immersive': setImmersive(!immersive); break;
+      case 'focusParagraph': setFocusParagraph(!focusParagraph); break;
       case 'glossary': glossaryView?.openLibrary(); break;
       case 'glossaryMode': changeGlossaryMode(payload.mode); break;
       case 'previews': togglePreview(); break;
