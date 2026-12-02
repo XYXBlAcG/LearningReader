@@ -37,9 +37,11 @@ struct GeneratedStudyResult {
             var seen = Set<String>()
             let skills = questions.map(\.title).filter { !$0.isEmpty && seen.insert($0).inserted }
             let theme = run.schedule?.scope.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let resolvedTheme = theme.isEmpty ? skills.prefix(2).joined(separator: "、") : theme
+            let completedAt = run.completedAt ?? startedAt ?? scheduledDate ?? .distantPast
             return .init(destination: destination, title: run.kind.title + "已生成",
-                         theme: theme.isEmpty ? skills.prefix(2).joined(separator: "、") : theme, questionCount: questions.count,
-                         completedAt: run.completedAt ?? startedAt ?? scheduledDate ?? .distantPast)
+                         theme: resolvedTheme, questionCount: questions.count,
+                         completedAt: completedAt)
         }
         guard let draft = try? store.load(GeneratedEnglishPaper.self, id: destination.id),
               draft.issue == nil, draft.path != nil,
@@ -48,10 +50,11 @@ struct GeneratedStudyResult {
         let theme = draft.theme?.trimmingCharacters(in: .whitespacesAndNewlines)
         let route = AssistantTaskDestination(kind: destination.kind, id: destination.id,
                                              opensGeneratedPaper: destination.kind == .englishGeneration ? true : nil)
-        return .init(destination: route, title: (paper.mode ?? .exam).title + "已生成",
-                     theme: theme.flatMap { $0.isEmpty ? nil : $0 } ?? topic ?? paper.title,
-                     questionCount: paper.questions.count,
-                     completedAt: run?.completedAt ?? draft.completedAt ?? startedAt ?? scheduledDate ?? .distantPast)
+        let title = (paper.mode ?? .exam).title + "已生成"
+        let resolvedTheme = theme.flatMap { $0.isEmpty ? nil : $0 } ?? topic ?? paper.title
+        let completedAt = run?.completedAt ?? draft.completedAt ?? startedAt ?? scheduledDate ?? .distantPast
+        return .init(destination: route, title: title, theme: resolvedTheme,
+                     questionCount: paper.questions.count, completedAt: completedAt)
     }
 
     @MainActor
