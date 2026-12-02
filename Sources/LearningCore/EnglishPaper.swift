@@ -242,9 +242,12 @@ public struct EnglishPaper: Codable, Equatable, Sendable, Identifiable {
     }
 
     public var searchMarkdown: String {
-        (["# " + title, instructions ?? ""] + sections.flatMap { section in
-            ["## " + section.title, section.instructions ?? "", material(for: section) ?? ""] + section.items.map(\.prompt)
-        }).joined(separator: "\n\n")
+        let header = ["# " + title, instructions ?? ""]
+        let body = sections.flatMap { section -> [String] in
+            let sectionHeader = ["## " + section.title, section.instructions ?? "", material(for: section) ?? ""]
+            return sectionHeader + section.items.map(\.prompt)
+        }
+        return (header + body).joined(separator: "\n\n")
     }
 
     func validate() throws {
