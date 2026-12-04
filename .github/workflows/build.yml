@@ -69,13 +69,13 @@ jobs:
       - name: iOS native checks
         run: |
           device=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
+          import json, re, sys
           candidates = []
           for runtime, devices in json.load(sys.stdin)["devices"].items():
-              _, marker, release = runtime.rpartition(".iOS-")
-              if not marker:
+              match = re.search(r"iOS-(\d+)(?:-(\d+))?$", runtime)
+              if not match:
                   continue
-              version = tuple(map(int, release.split("-")))
+              version = (int(match.group(1)), int(match.group(2) or 0))
               if version >= (26, 0):
                   candidates.extend((version, device["udid"]) for device in devices if device["name"].startswith("iPhone"))
           if not candidates:
