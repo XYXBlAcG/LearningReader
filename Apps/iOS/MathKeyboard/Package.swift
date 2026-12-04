@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "MathKeyboard",
-    platforms: [.iOS("18.0"), .macOS(.v13)],
+    platforms: [.iOS("26.0"), .macOS(.v13)],
     products: [
         .library(name: "MathEditorCore", targets: ["MathEditorCore"]),
         .library(name: "MathKeyboardUI", targets: ["MathKeyboardUI"])

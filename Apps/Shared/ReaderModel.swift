@@ -134,15 +134,21 @@ final class ReaderModel: ObservableObject {
                 let store = SnapshotStore(directory: sourceDirectory(source))
                 let prepared = try await BackgroundWork.run {
                     let base=try store.current()
-                    #if os(iOS)
                     return try base.map{try CourseWorkspace(directory:store.directory.appendingPathComponent("workspace")).snapshot(base:$0,configuration:source.configuration)}
-                    #else
-                    return base
-                    #endif
                 }
                 guard generation == ticket else { return }
                 snapshot = prepared
             }
+            #if os(macOS)
+            if let root = activeLocalURL, source.localPath != nil {
+                let store = SnapshotStore(directory: sourceDirectory(source))
+                let cached = try await BackgroundWork.run {
+                    store.cachedLocal(root: root, configuration: source.configuration)
+                }
+                guard generation == ticket else { return }
+                if snapshot == nil { snapshot = cached }
+            }
+            #endif
             status = snapshot == nil ? "正在准备课程…" : "离线内容已就绪"
             #if os(iOS)
             if snapshot == nil || !source.isPrivate || authorized {sync(automatic:snapshot != nil)}
@@ -221,11 +227,7 @@ final class ReaderModel: ObservableObject {
                     #endif
                     prepared = try await BackgroundWork.run {
                         let base=try store.install(archive: archive, revision: revision, configuration: source.configuration)
-                        #if os(iOS)
                         return try CourseWorkspace(directory:store.directory.appendingPathComponent("workspace")).snapshot(base:base,configuration:source.configuration)
-                        #else
-                        return base
-                        #endif
                     }
                 } else { throw ReaderError.invalidRepository }
                 try Task.checkCancellation()
@@ -374,11 +376,7 @@ final class ReaderModel: ObservableObject {
             return try store.openLocal(root:resolved,configuration:source.configuration)
         }
         guard let snapshot=try await BackgroundWork.run({try store.current()}) else{throw ReaderError.course("课程尚未缓存，请先在目录中同步该课程")}
-        #if os(iOS)
         return try await BackgroundWork.run{try CourseWorkspace(directory:store.directory.appendingPathComponent("workspace")).snapshot(base:snapshot,configuration:source.configuration)}
-        #else
-        return snapshot
-        #endif
     }
     #if os(iOS)
     func refreshStoredCourse(_ source: CourseSource) async throws -> (CourseSnapshot, Bool) {
@@ -400,12 +398,16 @@ final class ReaderModel: ObservableObject {
         return (prepared, true)
     }
 
+    #endif
+
     func replaceLocalSnapshot(_ prepared:CourseSnapshot,source:CourseSource) {
         guard selected?.id==source.id else{return}
-        operation?.cancel();generation=UUID();syncing=false;syncPresentation=nil
+        operation?.cancel();generation=UUID();syncing=false
+        #if os(iOS)
+        syncPresentation=nil
+        #endif
         snapshot=prepared;status="本地内容已保存"
     }
-    #endif
 
     func sourceDirectory(_ source: CourseSource) -> URL { directory.appendingPathComponent("courses/" + source.id) }
 

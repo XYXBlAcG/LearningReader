@@ -2,6 +2,14 @@ import Foundation
 import SwiftUI
 
 struct FocusSession: Codable, Identifiable, Equatable, Sendable {
+    enum Mode: String, CaseIterable, Codable, Sendable {
+        case timer, inApp
+
+        var title: String {
+            self == .inApp ? "在知序内学习" : "留在计时页"
+        }
+    }
+
     enum Kind: String, Codable, Sendable {
         case reading, review, random, free
         var title: String {
@@ -24,6 +32,8 @@ struct FocusSession: Codable, Identifiable, Equatable, Sendable {
     var interruptions = 0
     var completed = false
     var runningSince: Date?
+    var selectedMode: Mode?
+    var mode: Mode { selectedMode ?? .timer }
 }
 
 struct FocusSummary: Equatable, Sendable {
@@ -44,13 +54,16 @@ final class FocusStore: ObservableObject {
     @Published private(set) var active: FocusSession?
     @Published private(set) var sessions: [FocusSession] = []
     @Published private(set) var issue: String?
+    @Published private(set) var latestResult: FocusSession?
     private var archive: Archive
     private let url: URL
+    private var clock: Task<Void, Never>?
 
     private struct Archive: Codable {
         var version = 1
         var sessions: [FocusSession] = []
         var active: FocusSession?
+        var checkpointAt: Date?
     }
 
     init(root: URL = URL.applicationSupportDirectory.appendingPathComponent("LearningReader/Focus"), now: Date = Date()) {
@@ -64,23 +77,26 @@ final class FocusStore: ObservableObject {
         sessions = archive.sessions
         if var session = archive.active {
             if let running = session.runningSince {
-                let gap = max(0, now.timeIntervalSince(running))
+                let gap = max(0, min(now, archive.checkpointAt ?? running).timeIntervalSince(running))
                 session.activeSeconds = min(session.plannedSeconds, session.activeSeconds + Int(gap))
-                session.interruptions += gap > 30 ? 1 : 0
+                session.interruptions += 1
                 session.runningSince = nil
             }
             archive.active = session
+            archive.checkpointAt = nil
             active = session
             save()
         }
     }
 
-    func start(kind: FocusSession.Kind = .free, title: String, plannedMinutes: Int, now: Date = Date()) {
+    func start(kind: FocusSession.Kind = .free, title: String, plannedMinutes: Int,
+               mode: FocusSession.Mode = .timer, now: Date = Date()) {
+        guard active == nil else { return }
         let planned = max(60, plannedMinutes * 60)
-        let session = FocusSession(kind: kind, title: title, plannedSeconds: planned, startedAt: now, runningSince: now)
-        archive.active = session
-        active = session
-        save()
+        let session = FocusSession(kind: kind, title: title, plannedSeconds: planned, startedAt: now,
+                                   runningSince: now, selectedMode: mode)
+        latestResult = nil
+        update(session)
     }
 
     func elapsed(now: Date = Date()) -> Int {
@@ -122,13 +138,55 @@ final class FocusStore: ObservableObject {
         session.completed = completed ?? (actual >= session.plannedSeconds)
         archive.sessions.append(session)
         archive.active = nil
+        archive.checkpointAt = nil
+        clock?.cancel()
+        clock = nil
         sessions = archive.sessions
         active = nil
+        latestResult = session
         save()
     }
 
+    func finishIfDue(now: Date = Date()) {
+        guard let session = active, elapsed(now: now) >= session.plannedSeconds else { return }
+        finish(completed: true, now: now)
+    }
+
+    func enterBackground(now: Date = Date()) {
+        finishIfDue(now: now)
+        recordInterruption(now: now)
+    }
+
+    func checkpoint(now: Date = Date()) {
+        guard let running = active?.runningSince, now >= running else { return }
+        archive.checkpointAt = now
+        save()
+    }
+
+    private func runClock() async {
+        finishIfDue()
+        guard let initial = active, let running = initial.runningSince else { return }
+        while !Task.isCancelled, active?.id == initial.id, active?.runningSince == running {
+            let remaining = max(0, initial.plannedSeconds - elapsed())
+            if remaining == 0 {
+                finishIfDue()
+                return
+            }
+            do { try await Task.sleep(for: .seconds(min(15, remaining))) }
+            catch { return }
+            guard !Task.isCancelled, active?.id == initial.id, active?.runningSince == running else { return }
+            finishIfDue()
+            checkpoint()
+        }
+    }
+
+    func dismissResult() { latestResult = nil }
+
     func discardActive() {
         archive.active = nil
+        archive.checkpointAt = nil
+        clock?.cancel()
+        clock = nil
         active = nil
         save()
     }
@@ -169,8 +227,11 @@ final class FocusStore: ObservableObject {
 
     private func update(_ session: FocusSession) {
         archive.active = session
+        archive.checkpointAt = session.runningSince
         active = session
         save()
+        clock?.cancel()
+        clock = session.runningSince == nil ? nil : Task { [weak self] in await self?.runClock() }
     }
 
     private func save() {

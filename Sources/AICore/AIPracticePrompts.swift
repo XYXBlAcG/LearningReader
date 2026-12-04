@@ -15,7 +15,16 @@ public struct ChoiceReviewItem: Sendable, Equatable {
 }
 
 public enum AIPracticePrompts {
-    public static let practiceQuestions = "请根据当前内容出两道难度递进的选择题，先只给题目和选项，不要给答案；我回答后请批改并讲解考点，再按我的薄弱点追问一道。"
+    public static let interactiveChoices = #"""
+    当用户要求出可以现场回答的选择题、练手题或变式选择题，在正文末尾输出一个 zhixu-quiz 代码块，每次 1 到 10 题。其他对话继续正常用 Markdown。
+    ```zhixu-quiz
+    {"questions":[{"stem":"题干，可用 Markdown 数学公式","options":["选项内容","选项内容"],"correct":[0],"explanation":"说明正确原因与易错点"}]}
+    ```
+    每题 2 到 6 个不同的选项，不要加字母前缀。correct 是从 0 开始的选项索引，单选一个，多选多个，索引不可重复。JSON 字符串里的 LaTeX 反斜线需要转义。题干、选项、解析需完整。作答前只在此代码块内提供答案，正文不重复题目或提前泄露答案。
+    """#
+
+    public static let practiceQuestions = "请根据当前内容出两道难度递进的选择题。正文先只给题目和选项，不公开答案，按约定生成可以直接在对话里做的题。"
+    public static let repairChoices = "上一条回复的选择题格式有误。按 zhixu-quiz 协议修正原题，只返回一个完整代码块，保留原来的考点。"
 
     public static func choiceReview(title: String, total: Int, items: [ChoiceReviewItem]) -> String {
         var lines = ["我刚做完《\(title)》的一套选择题，共 \(total) 题。"]

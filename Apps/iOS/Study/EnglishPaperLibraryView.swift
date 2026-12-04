@@ -1,5 +1,6 @@
 import SwiftUI
 import LearningCore
+import PracticeCore
 
 enum EnglishPaperRoute: Hashable {
     case attempt(UUID, questionID: String? = nil)
@@ -29,6 +30,7 @@ struct EnglishPaperPresentation: Identifiable {
 
 struct EnglishPaperLibraryView: View {
     let presentation: EnglishPaperPresentation
+    var onStartVocabulary: (([RecallExercise]) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var model: ReaderModel
     @EnvironmentObject private var toast: ToastCenter
@@ -37,7 +39,9 @@ struct EnglishPaperLibraryView: View {
     @AppStorage("selectedEnglishCourse") private var remembered = ""
     @State private var path: [EnglishPaperRoute] = []
     @State private var selection = ""
+    @AppStorage("englishListSortNewest") private var sortNewest = true
     @State private var papers: [EnglishPaper] = []
+    @State private var paperDates: [String: Date] = [:]
     @State private var issue: String?
     @State private var loading = false
     @State private var hasExerciseSection = false
@@ -60,7 +64,13 @@ struct EnglishPaperLibraryView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
-                    NavigationLink(value: EnglishPaperRoute.report()) { Label("个人报告", systemImage: "chart.bar.xaxis") }
+                    Menu("更多", systemImage: "ellipsis.circle") {
+                        Picker("排序", selection: $sortNewest) {
+                            Text("最新在前").tag(true)
+                            Text("标题顺序").tag(false)
+                        }
+                        NavigationLink(value: EnglishPaperRoute.report()) { Label("个人报告", systemImage: "chart.bar.xaxis") }
+                    }
                 }
             }
             .navigationDestination(for: EnglishPaperRoute.self) { route in
@@ -73,14 +83,14 @@ struct EnglishPaperLibraryView: View {
                     if let id = route.reviewCourseID, let course = sources.first(where: { $0.id == id }) {
                         switch route {
                         case .reviews:
-                            EnglishQuizReviewLibrary(source: course, incoming: $pendingQuiz) { location in
+                            EnglishQuizReviewLibrary(source: course, incoming: $pendingQuiz, open: { location in
                                 path.append(.lesson(courseID: id, path: location))
-                            }
+                            }, onStartVocabulary: onStartVocabulary)
                             .id(id)
                         case .lesson(_, let location):
-                            EnglishQuizLessonDestination(path: location, source: course) { paper, fresh in
+                            EnglishQuizLessonDestination(path: location, source: course, open: { paper, fresh in
                                 open(paper, course: course.learningKey, fresh: fresh)
-                            }
+                            }, onStartVocabulary: onStartVocabulary)
                         default:
                             EmptyView()
                         }
@@ -187,7 +197,7 @@ struct EnglishPaperLibraryView: View {
                     ContentUnavailableView("这个仓库还没有英语试卷", systemImage: "doc.text")
                 } else {
                     Section("试卷") {
-                        ForEach(papers) { paper in paperRow(paper, course: source.learningKey) }
+                        ForEach(orderedPapers) { paper in paperRow(paper, course: source.learningKey, date: paperDates[paper.id]) }
                         if workspace.attempts.contains(where: { $0.courseKey == "english-practice-samples" && papers.contains($0.paper) }) {
                             Button("关联旧内置试卷记录") {
                                 do {
@@ -201,7 +211,7 @@ struct EnglishPaperLibraryView: View {
             }
             if !workspace.attempts.isEmpty {
                 Section("作答记录") {
-                    ForEach(workspace.attempts) { attempt in
+                    ForEach(orderedAttempts) { attempt in
                         NavigationLink(value: EnglishPaperRoute.attempt(attempt.id)) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(attempt.paper.title)
@@ -223,13 +233,21 @@ struct EnglishPaperLibraryView: View {
             let snapshot: CourseSnapshot
             if let prepared { snapshot = prepared }
             else { snapshot = try await model.agentSnapshot(courseID: source.id) }
-            let (catalog, lessons) = try await BackgroundWork.run {
-                (try EnglishPaper.catalog(in: snapshot.course), try EnglishQuizReview.catalog(in: snapshot.course))
+            let (catalog, lessons, dates) = try await BackgroundWork.run { () -> ([String: EnglishPaper], [String: EnglishQuizReview], [String: Date]) in
+                let catalog = try EnglishPaper.catalog(in: snapshot.course)
+                var dates: [String: Date] = [:]
+                for (path, paper) in catalog {
+                    guard let file = try? snapshot.documentURL(path: path),
+                          let value = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { continue }
+                    dates[paper.id] = value
+                }
+                return (catalog, try EnglishQuizReview.catalog(in: snapshot.course), dates)
             }
             try Task.checkCancellation()
             guard selection == source.id else { return }
             hasExerciseSection = snapshot.course.manifest.sections.contains { $0.kind == .exercise }
-            papers = catalog.values.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+            paperDates = dates
+            papers = Array(catalog.values)
             if !papers.isEmpty || !lessons.isEmpty { remembered = source.id }
         } catch is CancellationError {
         } catch { if selection == source.id { issue = error.localizedDescription } }
@@ -246,12 +264,33 @@ struct EnglishPaperLibraryView: View {
         } catch { if selection == source.id { issue = error.localizedDescription } }
     }
 
-    private func paperRow(_ paper: EnglishPaper, course: String) -> some View {
+    private var orderedPapers: [EnglishPaper] {
+        guard sortNewest else { return papers.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending } }
+        return papers.sorted { left, right in
+            let leftDate = paperDates[left.id] ?? .distantPast
+            let rightDate = paperDates[right.id] ?? .distantPast
+            if leftDate != rightDate { return leftDate > rightDate }
+            return left.title.localizedStandardCompare(right.title) == .orderedAscending
+        }
+    }
+
+    private var orderedAttempts: [EnglishAttempt] {
+        guard sortNewest else { return workspace.attempts.sorted { $0.paper.title.localizedStandardCompare($1.paper.title) == .orderedAscending } }
+        return workspace.attempts.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    private func paperRow(_ paper: EnglishPaper, course: String, date: Date?) -> some View {
         HStack {
             Button { open(paper, course: course) } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(paper.title).foregroundStyle(.primary)
-                    Text(paper.contentMode.title + " · \(paper.questions.count) 题").font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        Text(paper.contentMode.title + " · \(paper.questions.count) 题")
+                        if let date {
+                            Text("· " + date.formatted(date: .abbreviated, time: .omitted))
+                        }
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -260,7 +299,7 @@ struct EnglishPaperLibraryView: View {
             Menu {
                 Button("重新做一份") { open(paper, course: course, fresh: true) }
                 Button("录入纸笔作答") { open(paper, course: course, fresh: true, onPaper: true) }
-            } label: { Image(systemName: "ellipsis.circle").font(.title3) }
+            } label: { Image(systemName: "ellipsis.circle").appMenuIcon() }
             .buttonStyle(.borderless)
             .accessibilityLabel("试卷操作")
         }

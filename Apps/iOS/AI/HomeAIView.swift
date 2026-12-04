@@ -3,6 +3,7 @@ import UIKit
 import AICore
 import Combine
 import LearningCore
+import PracticeCore
 
 struct HomeAIContext {
     let title: String
@@ -24,20 +25,22 @@ struct HomeAIView: View {
     var onClose: (() -> Void)? = nil
     var temporary = false
     var presentedSession: AIConversation?
+    var hubTab: Binding<AssistantTab>? = nil
+    var onOpenHistory: (() -> Void)? = nil
     var onHandoffToAgent: ((String) -> Void)? = nil
     @EnvironmentObject private var workspace: AIWorkspace
     @EnvironmentObject private var library: StudyWorkspace
+    @EnvironmentObject private var practice: PracticeWorkspace
     @EnvironmentObject private var toast: ToastCenter
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.hubBottomInset) private var hubBottomInset
     @State private var question = ""
     @State private var includeContext = true
     @StateObject private var local = TemporaryAIChat()
     private var conversation: AIConversation? { temporary ? local.session : (viewingOriginal ? presentedSession : nil) ?? workspace.homeConversation }
     private var visibleConversation: AIConversation? { choosingNew ? nil : conversation }
     @State private var choosingNew = false
-    @State private var showingHistory = false
-    @State private var inlineHistory = false
     @State private var showingOriginal = false
     @State private var update = 0
     @ObservedObject private var tasks = AssistantBackgroundTasks.shared
@@ -54,49 +57,30 @@ struct HomeAIView: View {
     @State private var renderingIssue: String?
     @State private var transcriptHeight: Double = 1
     @State private var runStartedAt: Date?
-    @State private var scrolledAway = false
+    @State private var showsContext = false
+
+    private var embedded: Bool { hubTab != nil }
 
     var body: some View {
         let _ = update
         NavigationStack {
-            HStack(spacing: 0) {
-                if showingHistory && inlineHistory && !temporary {
-                    history.frame(width: 290)
-                    Divider()
+            conversationBody
+                .overlay(alignment: .topTrailing) {
+                    if embedded { chatActions.padding(.top, 8).padding(.trailing, 14) }
                 }
-                Group {
-                    if let session = visibleConversation {
-                        chat(session).id(session.id)
-                    } else {
-                        emptyState
+                .navigationTitle(temporary ? "临时对话" : "问 AI")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbar(embedded ? .hidden : .visible, for: .navigationBar)
+                .toolbar {
+                    if !embedded, showsClose {
+                        ToolbarItem(placement: .cancellationAction) { Button("完成") { close() } }
+                    }
+                    if !embedded {
+                        ToolbarItem(placement: .primaryAction) { menu }
                     }
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) { composer }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .onGeometryChange(for: Bool.self) { $0.size.width >= 660 } action: { inlineHistory = $0 }
-            .background(Color(uiColor: .systemBackground).ignoresSafeArea())
-            .navigationTitle(temporary ? "临时对话" : "问 AI")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar {
-                if showsClose { ToolbarItem(placement: .cancellationAction) { Button("完成") { close() } } }
-                if !temporary {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("对话列表", systemImage: "sidebar.left") { showingHistory.toggle() }
-                    }
-                }
-                ToolbarItem(placement: .primaryAction) { menu }
-            }
-            .sheet(isPresented: Binding(get: { showingHistory && !inlineHistory }, set: { showingHistory = $0 })) {
-                NavigationStack {
-                    history
-                        .navigationTitle("对话列表")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar { Button("完成") { showingHistory = false } }
-                }
-            }
             .sheet(isPresented: $settings) { AISettingsView() }
             .sheet(isPresented: $showTemporary) { HomeAIView(context: context, temporary: true) }
             .sheet(isPresented: $showingOriginal) {
@@ -120,6 +104,16 @@ struct HomeAIView: View {
                 }
             }
             .task { if !temporary && presentedSession == nil { workspace.restoreHomeConversation() } }
+            .onChange(of: workspace.homeConversation?.id) { _, id in
+                guard embedded else { return }
+                if id == nil {
+                    choosingNew = true
+                } else {
+                    choosingNew = false
+                    viewingOriginal = false
+                }
+                resetComposer()
+            }
             .onReceive(visibleConversation?.objectWillChange.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) {
                 update &+= 1
             }
@@ -139,54 +133,23 @@ struct HomeAIView: View {
         }
     }
 
-    private var history: some View {
-        List {
-            Button("新对话", systemImage: "square.and.pencil") {
-                newConversation()
-                showingHistory = false
-            }
-            if let presentedSession, !workspace.homeHistory.contains(where: { $0.id == presentedSession.id }) {
-                Button {
-                    viewingConversation()
-                } label: {
-                    Label(presentedSession.title, systemImage: "bubble")
-                }
-            }
-            ForEach(workspace.homeHistory) { entry in
-                Button {
-                    do {
-                        try workspace.selectHomeConversation(entry.id)
-                        choosingNew = false
-                        viewingOriginal = false
-                        resetComposer()
-                        showingHistory = false
-                    } catch { issue = error.localizedDescription }
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(entry.title).lineLimit(2)
-                            Text(entry.updatedAt.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if visibleConversation?.id == entry.id {
-                            Image(systemName: "checkmark").foregroundStyle(AppTheme.accent)
-                        }
-                    }
-                }
-            }
-            if let issue { Text(issue).font(.footnote).foregroundStyle(.red) }
+    private var conversationBody: some View {
+        Group {
+            if let session = visibleConversation { chat(session).id(session.id) }
+            else { emptyState }
         }
-        .listStyle(.plain)
-        .task { if !temporary { workspace.restoreHomeConversation() } }
+        .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
     }
 
     @State private var viewingOriginal = true
 
+
+
     private func viewingConversation() {
         choosingNew = false
         viewingOriginal = true
-        showingHistory = false
         resetComposer()
     }
 
@@ -199,11 +162,24 @@ struct HomeAIView: View {
                     }
                     MarkdownContentView(markdown: "", turns: session.chatTurns, followsOutput: true, streaming: session.running,
                                         onHeight: { transcriptHeight = $0 }, onIssue: { renderingIssue = $0 },
-                                        onQuote: selectQuote)
+                                        onQuote: selectQuote, acceptsQuiz: true,
+                                        quizResponseComplete: session.currentVersion?.status == .complete,
+                                        quizHistory: quizHistory(session.id),
+                                        onQuizAnswer: { record in
+                                            guard !temporary else { return }
+                                            practice.saveChoices([record], source: StudySource(courseID: session.record.source?.courseID ?? "",
+                                                kind: "aiChoice", path: session.id.uuidString))
+                                        })
+                        .id(session.id)
                         .frame(height: max(1, transcriptHeight))
                     if session.running {
                         AIProgressRow(startedAt: runStartedAt, thinking: session.thinking, answerEmpty: session.answer.isEmpty,
                                       thoughtCompleted: session.thoughtCompleted, onStop: { session.stop() })
+                    }
+                    if session.currentVersion?.status == .complete, session.answer.contains(AIQuiz.fence),
+                       AIQuiz.parse(session.answer, complete: true).invalid {
+                        Button("重新生成可作答版本", systemImage: "arrow.clockwise") { send(AIPracticePrompts.repairChoices) }
+                            .buttonStyle(.bordered)
                     }
                     status(session)
                     Color.clear.frame(height: 1).id("bottom")
@@ -216,38 +192,12 @@ struct HomeAIView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .modifier(AssistantAutoFollow(revision: session.currentVersion?.id, bottomID: "bottom", proxy: proxy))
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentSize.height - geometry.contentOffset.y - geometry.containerSize.height > 150
-            } action: { _, awayFromBottom in
-                scrolledAway = awayFromBottom
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if scrolledAway {
-                    Button {
-                        withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo("bottom", anchor: .bottom) }
-                    } label: {
-                        Image(systemName: "arrow.down")
-                            .font(.callout.weight(.semibold))
-                            .frame(width: 38, height: 38)
-                            .foregroundStyle(AppTheme.accent)
-                            .background(.regularMaterial, in: Circle())
-                            .overlay { Circle().strokeBorder(AppTheme.accent.opacity(0.15)) }
-                            .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.trailing, 20)
-                    .padding(.bottom, 12)
-                    .transition(.scale(scale: 0.85).combined(with: .opacity))
-                    .accessibilityLabel("回到最新消息")
-                }
-            }
             .onChange(of: session.running) { _, running in
                 runStartedAt = running ? .now : nil
             }
             .onAppear {
                 if session.running, runStartedAt == nil { runStartedAt = Date() }
             }
-            .onChange(of: session.id) { _, _ in scrolledAway = false }
         }
     }
 
@@ -333,15 +283,19 @@ struct HomeAIView: View {
         .buttonStyle(.plain)
     }
 
+    private func quizHistory(_ sessionID: UUID) -> [String: [ChoicePracticeAttempt]] {
+        guard !temporary else { return [:] }
+        return practice.items.reduce(into: [:]) { history, item in
+            if let source = item.source, source.kind == "aiChoice", source.path == sessionID.uuidString, let record = item.choice {
+                history[source.anchor] = record.attempts
+            }
+        }
+    }
+
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 10) {
-            TextField(visibleConversation == nil ? "输入问题" : "继续追问", text: $question, axis: .vertical)
-                .lineLimit(1...5)
+            AssistantTextInput(title: visibleConversation == nil ? "输入问题" : "继续追问", text: $question, capsule: true)
                 .focused($typing)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 11)
-                .frame(minHeight: 44)
-                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .submitLabel(.send)
                 .onSubmit { send() }
             Button { send() } label: {
@@ -354,30 +308,57 @@ struct HomeAIView: View {
             .disabled((question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty && quote == nil) || attachments.loading || visibleConversation?.running == true || (visibleConversation?.answer.isEmpty ?? false))
             .accessibilityLabel("发送")
         }
-        .modifier(AIAttachmentPicker(draft: $attachments, disabled: visibleConversation?.running == true))
+        .modifier(AIAttachmentPicker(draft: $attachments, disabled: visibleConversation?.running == true,
+                                     buttonSymbol: "plus.circle"))
         .safeAreaInset(edge: .top, spacing: 6) {
             VStack(alignment: .leading, spacing: 5) {
-                if let context, visibleConversation == nil {
-                    Button {
-                        includeContext.toggle()
-                    } label: {
-                        Label(includeContext ? "已带入本节 · " + context.title : "未带入本节",
-                              systemImage: includeContext ? "checkmark.circle.fill" : "circle")
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint(includeContext ? "点按移除章节" : "点按带入 " + context.title)
-                } else {
-                    Label(contextStatus, systemImage: "doc.text")
-                }
+                contextChip
                 AIQuotePreview(quote: $quote)
             }
             .font(.caption)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: 720)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(Color(uiColor: .systemBackground))
+        .padding(.bottom, hubBottomInset)
+        .frame(maxWidth: .infinity)
+        .tint(AppTheme.accent)
+        .background(.bar)
+    }
+
+    @ViewBuilder private var contextChip: some View {
+        if context != nil || contextStatus != "未带入本节" {
+            let chapter = visibleConversation?.record.initial.chapter
+            let location = visibleConversation == nil ? context?.source : (chapter?.source ?? visibleConversation?.record.source)
+            Button {
+                showsContext = true
+            } label: {
+                Label(visibleConversation == nil && includeContext
+                        ? "已带入本节 · " + (context?.title ?? "")
+                        : contextStatus, systemImage: "doc.text")
+                    .lineLimit(1)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(.thinMaterial, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("查看章节上下文")
+            .popover(isPresented: $showsContext) {
+                VStack(alignment: .leading, spacing: 12) {
+                    if visibleConversation == nil {
+                        Toggle("带入本节", isOn: $includeContext)
+                        if let context { Text(context.title).font(.headline) }
+                    } else { Text(contextStatus).font(.headline) }
+                    if let location { Text(location.path).font(.footnote).foregroundStyle(.secondary) }
+                    Button("完成") { showsContext = false }
+                }
+                .padding(20)
+                .frame(idealWidth: 300)
+                .presentationCompactAdaptation(.popover)
+            }
+        }
     }
 
     private var contextStatus: String {
@@ -400,6 +381,24 @@ struct HomeAIView: View {
             return "使用其他章节 · " + title
         }
         return "未带入本节"
+    }
+
+    private var chatActions: some View {
+        HStack(spacing: 8) {
+            if !temporary, let onOpenHistory {
+                Button(action: onOpenHistory) {
+                    Image(systemName: "list.bullet")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(width: 38, height: 38)
+                        .background(.regularMaterial, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("所有对话")
+            }
+            menu
+                .padding(8)
+                .background(.regularMaterial, in: Circle())
+        }
     }
 
     private var menu: some View {
@@ -427,7 +426,7 @@ struct HomeAIView: View {
             }
             Button("AI 设置", systemImage: "gearshape") { settings = true }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Image(systemName: "ellipsis.circle").appMenuIcon()
         }
     }
 
@@ -520,7 +519,12 @@ struct HomeAIView: View {
 
     private func copy() {
         guard let conversation = visibleConversation, !conversation.answer.isEmpty else { return }
-        UIPasteboard.general.string = conversation.answer
+        let answer = AIQuiz.parse(conversation.answer, complete: true)
+        let questions: [String] = answer.quiz?.questions.enumerated().map { index, question in
+            let options = zip("ABCDEF", question.options).map { "- \($0.0). \($0.1)" }
+            return (["### 第 \(index + 1) 题", question.stem] + options).joined(separator: "\n")
+        } ?? []
+        UIPasteboard.general.string = ([answer.body] + questions).filter { !$0.isEmpty }.joined(separator: "\n\n")
         toast.show("已复制回答", icon: QuestionActionIcon.copy.symbol)
     }
 }

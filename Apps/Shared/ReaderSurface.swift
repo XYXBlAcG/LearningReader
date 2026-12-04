@@ -44,12 +44,34 @@ struct ReaderAssessmentQuery: Decodable {
 final class ReaderController: ObservableObject {
     @Published var state: ReaderWebState?
     weak var webView: WKWebView?
-    #if os(iOS)
     var loadedSourceID:String?
     var pendingOpen:(String,ReaderDocumentTarget)?
+    #if os(macOS)
+    var loadedSnapshotID: String?
+
+    func selectionContext() async throws -> (anchor: String, text: String) {
+        guard let webView else { return ("", "") }
+        let value = try await webView.callAsyncJavaScript("""
+          const article = document.getElementById('article');
+          const selection = window.getSelection();
+          const node = selection?.anchorNode;
+          const selected = node && article?.contains(node);
+          const headings = Array.from(article?.querySelectorAll('h1[id],h2[id],h3[id],h4[id]') ?? []);
+          const heading = selected
+            ? headings.findLast(item => item.contains(node) || (item.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING))
+            : headings.findLast(item => item.getBoundingClientRect().top <= 88);
+          return { anchor: heading?.id ?? '', text: selected ? String(selection).slice(0, 4000) : '' };
+          """, arguments: [:], in: nil, contentWorld: .page)
+        let payload = value as? [String: String]
+        return (payload?["anchor"] ?? "", payload?["text"] ?? "")
+    }
+    #endif
+    #if os(iOS)
     var annotationData:(()->[[String:String]])?
     var onCheckpointMistake:((CheckpointLocation,String)->Void)?
+    var onChoiceRecords:((String,String,Data)->Void)?
     var onChoiceReview:(([String:Any])->Void)?
+    var onEmbedFullscreen:((Bool)->Void)?
     var onGlossary:(([String])->Void)?
     var glossaryMode:String = "once"
     var onAnnotationStatus:(([String])->Void)?
@@ -152,7 +174,6 @@ struct ReaderSurface: PlatformReaderView {
         configuration.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "readerAssessments")
         configuration.userContentController.addUserScript(WKUserScript(source:"document.body.classList.add('native-reader')",injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         let web = ExplainingWebView(frame: .zero, configuration: configuration)
-        controller.loadedSourceID=sourceID
         web.courseSelection = true
         web.onMark={ [weak controller] load,note in controller?.onMark?(load,note)}
         web.actions=controller.selectionActions
@@ -162,8 +183,12 @@ struct ReaderSurface: PlatformReaderView {
         }
         configuration.userContentController.addUserScript(WKUserScript(source:"window.READER_NATIVE_PANELS=true;",injectionTime:.atDocumentStart,forMainFrameOnly:true))
         #else
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: "document.body.classList.add('native-host', 'native-desktop')",
+            injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         let web = WKWebView(frame: .zero, configuration: configuration)
         #endif
+        controller.loadedSourceID = sourceID
         web.navigationDelegate = context.coordinator
         #if os(iOS)
         web.overrideUserInterfaceStyle = colorScheme == .dark ? .dark : .light
@@ -265,8 +290,18 @@ struct ReaderSurface: PlatformReaderView {
                     controller.onPinToggle?(sourceID, kind + ":" + path)
                     return
                 }
+                if body["type"] as? String == "choiceRecords", let path = body["path"] as? String,
+                   snapshot.course.documents.contains(where: { $0.kind == .exercise && $0.path == path }),
+                   let raw = body["records"], let data = try? JSONSerialization.data(withJSONObject: raw) {
+                    controller.onChoiceRecords?(sourceID, path, data)
+                    return
+                }
                 if body["type"] as? String == "choiceReview" {
                     controller.onChoiceReview?(body)
+                    return
+                }
+                if body["type"] as? String == "embedFullscreen", let active = body["active"] as? Bool {
+                    controller.onEmbedFullscreen?(active)
                     return
                 }
             }
@@ -293,6 +328,9 @@ struct ReaderSurface: PlatformReaderView {
                   let body = message.body as? [String: Any], body["type"] as? String == "state",
                   let raw = body["state"], let data = try? JSONSerialization.data(withJSONObject: raw),
                   let state = try? JSONDecoder().decode(ReaderWebState.self, from: data) else { return }
+            #if os(macOS)
+            if state.hasDocument { controller.loadedSnapshotID = snapshot.id }
+            #endif
             controller.state = state
             #if os(iOS)
             controller.refreshAnnotations()
@@ -300,6 +338,12 @@ struct ReaderSurface: PlatformReaderView {
             #if os(iOS)
             if let pending=controller.pendingOpen,pending.0==sourceID,state.hasDocument {
                 controller.pendingOpen=nil;controller.open(pending.1)
+            }
+            #else
+            if let pending = controller.pendingOpen, pending.0 == sourceID, state.hasDocument,
+               snapshot.course.documents.contains(where: { $0.path == pending.1.path && $0.kind == pending.1.kind }) {
+                controller.pendingOpen = nil
+                controller.open(pending.1)
             }
             #endif
         }

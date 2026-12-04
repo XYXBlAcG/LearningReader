@@ -4,6 +4,9 @@ import SwiftUI
 enum FocusAmbienceSound: String, CaseIterable, Identifiable {
     case none, brown, rain
 
+    static let soundKey = "focusAmbienceSound"
+    static let volumeKey = "focusAmbienceVolume"
+
     var id: String { rawValue }
 
     var title: String {
@@ -27,7 +30,6 @@ final class FocusAmbience: ObservableObject {
     private var player: AVAudioPlayerNode?
 
     func start(_ sound: FocusAmbienceSound, volume: Double? = nil) {
-        self.sound = sound
         if let volume { self.volume = volume }
         guard sound != .none else { stop(); return }
         stop()
@@ -52,6 +54,7 @@ final class FocusAmbience: ObservableObject {
             player.play()
             self.engine = engine
             self.player = player
+            self.sound = sound
             isPlaying = true
         } catch {
             engine.stop()
@@ -60,6 +63,7 @@ final class FocusAmbience: ObservableObject {
     }
 
     func stop() {
+        let wasPlaying = isPlaying
         player?.stop()
         engine?.stop()
         player = nil
@@ -67,7 +71,9 @@ final class FocusAmbience: ObservableObject {
         isPlaying = false
         sound = .none
         #if os(iOS)
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if wasPlaying {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
         #endif
     }
 

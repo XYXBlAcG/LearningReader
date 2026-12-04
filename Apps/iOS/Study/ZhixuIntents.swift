@@ -49,6 +49,7 @@ struct CreateAgentNoteIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try BetaConsent.requireAcceptance()
         let now = Date().timeIntervalSince1970
         var dates = (UserDefaults.standard.array(forKey: "agentIntentCreateDates") as? [Double] ?? []).filter { now - $0 < 60 }
         if dates.count >= 5 {
@@ -75,6 +76,7 @@ struct AppendAgentNoteIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try BetaConsent.requireAcceptance()
         guard let target = AgentNoteStore.shared.find(note) else {
             return .result(dialog: "没有找到笔记：\(note)")
         }
@@ -94,6 +96,7 @@ struct SearchAgentNotesIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try BetaConsent.requireAcceptance()
         let matches = AgentNoteStore.shared.search(query)
         guard !matches.isEmpty else { return .result(dialog: "没有匹配的笔记。") }
         let text = matches.prefix(10).map { "\($0.title)（\($0.id.uuidString)）" }.joined(separator: "\n")
@@ -111,6 +114,7 @@ struct RunAgentIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try BetaConsent.requireAcceptance()
         ZhixuIntentBridge.deliver(command)
         return .result(dialog: "已打开知序 Agent。")
     }
@@ -124,6 +128,7 @@ struct StartTodayReviewIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try BetaConsent.requireAcceptance()
         ZhixuIntentBridge.request(.review)
         return .result(dialog: "正在打开今日复习。")
     }
@@ -149,6 +154,7 @@ struct AskZhixuIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try BetaConsent.requireAcceptance()
         let workspace = ZhixuStudyServices.ai
         let value = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return .result(dialog: "请先填写问题。") }
@@ -180,6 +186,7 @@ struct OrganizeTodayClassroomIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try BetaConsent.requireAcceptance()
         ZhixuIntentBridge.request(.classroomOrganize)
         return .result(dialog: "已打开知序，开始整理今天的课堂资料。")
     }
@@ -235,6 +242,7 @@ struct RunScheduledStudyIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try BetaConsent.requireAcceptance()
         let message = try await WeeklyPracticeWorkspace.shared.runShortcut(schedule.id, model: ZhixuStudyServices.model,
                                                                             ai: ZhixuStudyServices.ai, journal: ZhixuStudyServices.journal)
         return .result(dialog: "\(message)")
@@ -248,6 +256,7 @@ struct OpenLatestGeneratedStudyIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try BetaConsent.requireAcceptance()
         let tasks = AssistantBackgroundTasks.shared
         guard let result = GeneratedStudyResult.latest(runs: WeeklyPracticeWorkspace.shared.runs, activities: tasks.activities) else {
             return .result(dialog: "还没有已完成的练习或试卷。")

@@ -1,5 +1,6 @@
 import Foundation
 import LearningCore
+import PracticeCore
 
 @MainActor
 enum EnglishPaperRepair {
@@ -21,7 +22,8 @@ enum EnglishPaperRepair {
     }
 
     static func prepare(id: UUID, mode: EnglishPaper.Mode, counts: [String: Int], previous: String?,
-                        excluded: Set<String> = [], store: AssistantResumeStore = .shared,
+                        excluded: Set<String> = [], organization: EnglishPaperOrganization? = nil,
+                        store: AssistantResumeStore = .shared,
                         request: (Correction?) async throws -> String) async throws -> EnglishPaper {
         var checkpoint: Checkpoint
         if let saved = try store.response(Checkpoint.self, id: id) {
@@ -41,7 +43,7 @@ enum EnglishPaperRepair {
         while true {
             try Task.checkCancellation()
             let issue: String
-            do { return try validate(checkpoint.markdown, mode: mode, counts: counts, excluded: excluded) }
+            do { return try validate(checkpoint.markdown, mode: mode, counts: counts, excluded: excluded, organization: organization) }
             catch { issue = error.localizedDescription }
 
             guard checkpoint.repairs < 2 else {
@@ -101,7 +103,7 @@ enum EnglishPaperRepair {
     }
 
     static func validate(_ markdown: String, mode: EnglishPaper.Mode, counts: [String: Int],
-                         excluded: Set<String> = []) throws -> EnglishPaper {
+                         excluded: Set<String> = [], organization: EnglishPaperOrganization? = nil) throws -> EnglishPaper {
         let paper = try EnglishPaperGeneration.validated(markdown)
         let actual = Dictionary(grouping: paper.questions, by: { $0.item.kind.rawValue }).mapValues(\.count)
         guard paper.contentMode == mode else { throw ReaderError.course("试卷模式应为 " + mode.rawValue) }
@@ -110,6 +112,8 @@ enum EnglishPaperRepair {
             let detail = differences.map { "\($0) 要求 \(counts[$0, default: 0]) 题，实际 \(actual[$0, default: 0]) 题" }.joined(separator: "；")
             throw ReaderError.course("题量不一致：" + detail)
         }
+        if let organization { try validateOrganization(paper, organization) }
+        try validateDistractors(paper)
         if let material = (paper.materials ?? []).first(where: { material in
             materialKey(material).map(excluded.contains) == true
         }) {
@@ -120,6 +124,38 @@ enum EnglishPaperRepair {
             throw ReaderError.course("题目 \(repeated.id) 与已有题干重复，请更换考查情境")
         }
         return paper
+    }
+
+    private static let extremeWords: Set<String> = ["always", "only", "never", "must", "all", "none", "entirely", "completely"]
+
+    private static func validateDistractors(_ paper: EnglishPaper) throws {
+        let materialText = (paper.materials ?? []).compactMap { material in
+            [material.markdown, material.imageAlt].compactMap { $0 }.joined(separator: " ")
+        }.joined(separator: " ").lowercased()
+        for question in paper.questions where question.item.kind == .singleChoice {
+            let choices = question.item.choices ?? []
+            for choice in choices where choice.id != question.item.correctChoiceID {
+                let text = (choice.text ?? "").lowercased()
+                guard !text.isEmpty else { continue }
+                let words = text.split { !$0.isLetter }.map(String.init)
+                let extreme = words.filter { extremeWords.contains($0) }
+                guard !extreme.isEmpty else { continue }
+                let allowed = extreme.allSatisfy { materialText.contains($0) }
+                guard !allowed else { continue }
+                throw ReaderError.course("题目 \(question.id) 的干扰项 \(choice.label) 使用了极端词「\(extreme.joined(separator: "、"))」，请改成表面合理、只交换一处限定的干扰项")
+            }
+        }
+    }
+
+    private static func validateOrganization(_ paper: EnglishPaper, _ organization: EnglishPaperOrganization) throws {
+        guard organization == .sharedReading else { return }
+        let materials = paper.materials ?? []
+        guard materials.count == 1, let material = materials.first else {
+            throw ReaderError.course("共用一套阅读时只能有一篇阅读材料，请把题目合并到同一材料下")
+        }
+        guard paper.sections.filter({ !$0.items.isEmpty }).allSatisfy({ $0.materialID == material.id }) else {
+            throw ReaderError.course("共用一套阅读时所有题目都必须引用同一篇材料")
+        }
     }
 
     nonisolated static func fingerprints(_ papers: [EnglishPaper]) -> Set<String> {

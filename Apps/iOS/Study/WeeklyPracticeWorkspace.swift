@@ -42,7 +42,7 @@ final class WeeklyPracticeWorkspace: ObservableObject {
     var homeRuns: [WeeklyPracticeRun] {
         let ids = Set(schedules.filter(\.enabled).map(\.id))
         var seen = Set<UUID>()
-        return Array(runs.filter { ids.contains($0.taskID) && $0.state != .skipped && seen.insert($0.taskID).inserted }.prefix(4))
+        return Array(runs.filter { ids.contains($0.taskID) && $0.state != .skipped && $0.dismissedAt == nil && seen.insert($0.taskID).inserted }.prefix(4))
     }
 
     var nextScheduled: Date? {
@@ -92,6 +92,14 @@ final class WeeklyPracticeWorkspace: ObservableObject {
             issue = error.localizedDescription
             return false
         }
+    }
+
+    func complete(_ run: WeeklyPracticeRun) {
+        guard let store else { return }
+        do {
+            try store.dismiss(run.id)
+            refresh()
+        } catch { issue = error.localizedDescription }
     }
 
     func pendingDay(_ schedule: StudySchedule, now: Date = .now) -> String? {
@@ -283,12 +291,15 @@ final class WeeklyPracticeWorkspace: ObservableObject {
                 }
                 do {
                     if schedule.kind.isEnglish {
-                        let evidence = EnglishReport(attempts: EnglishPaperWorkspace.shared.attempts.filter { $0.courseKey == course.learningKey })
-                            .skills.filter { $0.incorrect > 0 }.prefix(6).map { "\($0.id)：答错 \($0.incorrect) 题" }
+                        let evidence = (schedule.englishPersonalized ?? true)
+                            ? EnglishReport(attempts: EnglishPaperWorkspace.shared.attempts.filter { $0.courseKey == course.learningKey })
+                                .skills.filter { $0.incorrect > 0 }.prefix(6).map { "\($0.id) 答错 \($0.incorrect) 题" }
+                            : []
                         try await EnglishPaperGeneration.generate(id: run.id, source: course,
                             theme: schedule.scope.isEmpty ? EnglishPaperGeneration.adaptiveTheme : schedule.scope,
-                            difficulty: schedule.difficulty, counts: schedule.englishCounts, evidence: evidence,
-                            mode: schedule.kind == .englishPractice ? .practice : .exam, randomTheme: schedule.randomEnglishTheme == true, ai: ai, model: model)
+                            difficulty: schedule.normalizedEnglishDifficulty, counts: schedule.englishCounts, evidence: evidence,
+                            mode: schedule.kind == .englishPractice ? .practice : .exam, randomTheme: schedule.randomEnglishTheme == true,
+                            organization: schedule.englishOrganization ?? .byKind, ai: ai, model: model)
                         try Task.checkCancellation()
                         try store.finishEnglish(run.id)
                         success = true

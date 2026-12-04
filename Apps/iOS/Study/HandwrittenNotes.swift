@@ -629,7 +629,7 @@ struct HandwrittenNoteEditor: View {
                             .accessibilityLabel("导出 PDF")
                         Menu {
                             Button("删除笔记", systemImage: "trash", role: .destructive) { confirmDelete = true }
-                        } label: { Image(systemName: "ellipsis.circle") }
+                        } label: { Image(systemName: "ellipsis.circle").appMenuIcon() }
                     }
                 }
             } else {

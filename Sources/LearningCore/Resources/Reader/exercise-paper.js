@@ -212,5 +212,35 @@
   }
   return true;
  }
- root.ReaderPaper={compose,composeSections,prepare,mount,render};
+ function answerSheet(title,count){
+  const paper=document.createElement('article'),section=document.createElement('section');
+  paper.className='paper';section.className='paper-sheet';
+  const heading=document.createElement('h1');heading.textContent=(title||'练习试卷')+' · 答题卡';
+  const meta=document.createElement('p');meta.className='paper-sheet-meta';
+  meta.textContent='姓名 ____________　　日期 ____________　　得分 ____________';
+  section.append(heading,meta);
+  const tip=document.createElement('p');tip.className='paper-sheet-tip';
+  tip.textContent='选择题在对应字母上涂黑；解答题请在题目页作答。';
+  section.append(tip);
+  const table=document.createElement('table');table.className='paper-sheet-grid';
+  const columns=4;
+  let row=null;
+  for(let number=1;number<=count;number++){
+    if((number-1)%columns===0){row=document.createElement('tr');table.append(row);}
+    const cell=document.createElement('td');
+    const label=document.createElement('span');label.className='paper-sheet-number';label.textContent=String(number);
+    cell.append(label);
+    for(const letter of ['A','B','C','D']){
+      const bubble=document.createElement('span');bubble.className='paper-sheet-bubble';bubble.textContent=letter;cell.append(bubble);
+    }
+    row.append(cell);
+  }
+  table.querySelectorAll('tr').forEach(item=>{
+    while(item.children.length<columns){const empty=document.createElement('td');empty.className='paper-sheet-empty';item.append(empty);}
+  });
+  section.append(table);
+  paper.append(section);
+  return {title:paper.querySelector('h1').textContent,html:paper.outerHTML,questionCount:count,warnings:[]};
+ }
+ root.ReaderPaper={compose,composeSections,prepare,mount,render,answerSheet};
 })(window);

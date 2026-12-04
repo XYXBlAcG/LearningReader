@@ -74,7 +74,7 @@ struct StudyLibraryView:View {
                         }
                         Button("导入讲解备份",systemImage:"square.and.arrow.down"){importing=true}
                         if !selection.isEmpty {Button("删除所选讲解（\(selection.count)）",role:.destructive){library.delete(selection);selection=[]}}
-                    }label:{Image(systemName:"ellipsis.circle")}
+                    }label:{Image(systemName:"ellipsis.circle").appMenuIcon()}
                 }
             }
             .sheet(item:$renaming){record in
@@ -180,7 +180,7 @@ struct SavedStudyView:View {
             }
             Button("删除当前回答版本",role:.destructive){if let version {library.deleteVersion(record.id,version:version.id);versionID=nil;if !library.records.contains(where:{$0.id==record.id}) {dismiss()}}}
             Button("删除此条讲解",role:.destructive){library.delete([record.id]);dismiss()}
-        }label:{Image(systemName:"ellipsis.circle")}}}
+        }label:{Image(systemName:"ellipsis.circle").appMenuIcon()}}}
         .sheet(isPresented:$editingAnswer){
             NavigationStack {
                 TextEditor(text:$editedAnswer).padding().navigationTitle("编辑讲解")

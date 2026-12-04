@@ -2,6 +2,7 @@ import SwiftUI
 import WebKit
 import LearningCore
 import AICore
+import PracticeCore
 
 struct MarkdownScrollTarget:Equatable {
     let id=UUID()
@@ -26,12 +27,18 @@ struct MarkdownContentView: UIViewRepresentable {
     var linkBase:String?
     var scrollHeading:MarkdownScrollTarget?
     var onQuote: ((String) -> Void)?
+    var acceptsQuiz = false
+    var quizResponseComplete = true
+    var quizHistory: [String: [ChoicePracticeAttempt]] = [:]
+    var onQuizAnswer: ((ChoicePracticeRecord) -> Void)?
     func makeCoordinator() -> Coordinator { Coordinator(followsOutput:followsOutput,initialPosition:initialPosition,onPosition:onPosition,glossary:followsOutput ? nil : glossary) }
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.userContentController.add(context.coordinator,name:"studyPosition")
         configuration.userContentController.add(context.coordinator,name:"studyTerm")
+        configuration.userContentController.add(context.coordinator,name:"studyHeight")
+        configuration.userContentController.add(context.coordinator,name:"studyQuiz")
         let web: WKWebView
         if let onQuote {
             let quoting = ExplainingWebView(frame: .zero, configuration: configuration, installsReaderBridge: false)
@@ -42,6 +49,10 @@ struct MarkdownContentView: UIViewRepresentable {
         }
         web.navigationDelegate = context.coordinator
         context.coordinator.onHeight=onHeight
+        context.coordinator.acceptsQuiz = acceptsQuiz
+        context.coordinator.quizResponseComplete = quizResponseComplete
+        context.coordinator.quizHistory = quizHistory
+        context.coordinator.onQuizAnswer = onQuizAnswer
         context.coordinator.onPresentTerm=onPresentTerm
         web.scrollView.isScrollEnabled=onHeight==nil
         context.coordinator.onIssue = onIssue
@@ -69,6 +80,10 @@ struct MarkdownContentView: UIViewRepresentable {
         context.coordinator.scroll(web)
         web.overrideUserInterfaceStyle = colorScheme == .dark ? .dark : .light
         context.coordinator.onHeight=onHeight
+        context.coordinator.acceptsQuiz = acceptsQuiz
+        context.coordinator.quizResponseComplete = quizResponseComplete
+        context.coordinator.quizHistory = quizHistory
+        context.coordinator.onQuizAnswer = onQuizAnswer
         context.coordinator.onPresentTerm=onPresentTerm
         context.coordinator.onIssue = onIssue
         context.coordinator.onLink=onLink
@@ -87,6 +102,8 @@ struct MarkdownContentView: UIViewRepresentable {
         web.stopLoading();web.navigationDelegate=nil
         web.configuration.userContentController.removeScriptMessageHandler(forName:"studyPosition")
         web.configuration.userContentController.removeScriptMessageHandler(forName:"studyTerm")
+        web.configuration.userContentController.removeScriptMessageHandler(forName:"studyHeight")
+        web.configuration.userContentController.removeScriptMessageHandler(forName:"studyQuiz")
     }
     final class Coordinator:NSObject,WKNavigationDelegate,WKScriptMessageHandler {
         let followsOutput:Bool
@@ -97,6 +114,16 @@ struct MarkdownContentView: UIViewRepresentable {
         func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage) {
             guard message.frameInfo.isMainFrame,message.frameInfo.request.url?.lastPathComponent=="ai-answer.html" else {return}
             if message.name == "studyTerm",let ids=message.body as? [String] {onPresentTerm?(ids);return}
+            if message.frameInfo.isMainFrame, message.frameInfo.request.url?.lastPathComponent == "ai-answer.html" {
+                if message.name == "studyHeight", let value = message.body as? Double, value > 0, value != lastHeight {
+                    lastHeight = value
+                    onHeight?(value)
+                }
+                if message.name == "studyQuiz", let data = try? JSONSerialization.data(withJSONObject: message.body),
+                   let record = try? JSONDecoder().decode(ChoicePracticeRecord.self, from: data) {
+                    onQuizAnswer?(record)
+                }
+            }
             if message.name == "studyPosition",let value=message.body as? Double { onPosition?(value) }
         }
         var onLink:((URL)->Void)?
@@ -110,6 +137,10 @@ struct MarkdownContentView: UIViewRepresentable {
             web.callAsyncJavaScript("Array.from(document.querySelectorAll('h1,h2,h3,h4,p')).find(e=>e.textContent.trim()===heading || e.querySelector('strong')?.textContent.trim()===heading)?.scrollIntoView()",arguments:["heading":scrollHeading.title],in:nil,in:.page){_ in}
         }
         var markdown = ""
+        var acceptsQuiz = false
+        var quizResponseComplete = true
+        var quizHistory: [String: [ChoicePracticeAttempt]] = [:]
+        var onQuizAnswer: ((ChoicePracticeRecord) -> Void)?
         var turns: [AIChatTurn]?
         var streaming = false
         var jumpToLatest: UUID?
@@ -151,7 +182,27 @@ struct MarkdownContentView: UIViewRepresentable {
             guard ready, requested, !rendering else { return }
             requested = false
             rendering = true
-            let messages: Any = turns.map { $0.map { ["id": $0.id, "role": $0.role.rawValue, "text": $0.text] } as Any } ?? NSNull()
+            let messages: Any = turns.map { turns in
+                turns.enumerated().map { index, turn -> [String: Any] in
+                    var message: [String: Any] = ["id": turn.id, "role": turn.role.rawValue, "text": turn.text]
+                    if turn.role == .assistant, turn.text.contains("```z") {
+                        let parsed = AIQuiz.parse(turn.text, complete: (!streaming && quizResponseComplete) || index < turns.count - 1)
+                        message["text"] = parsed.body
+                        message["quizInvalid"] = parsed.invalid && acceptsQuiz
+                        if acceptsQuiz, let quiz = parsed.quiz, let data = try? JSONEncoder().encode(quiz),
+                           let value = try? JSONSerialization.jsonObject(with: data) {
+                            let key = turn.id + "-" + String(StudySource.hash(turn.text).prefix(16))
+                            message["quizKey"] = key
+                            message["quiz"] = value
+                            let history = quizHistory.filter { $0.key.hasPrefix(key + "-") }
+                            if let bytes = try? JSONEncoder().encode(history) {
+                                message["quizHistory"] = try? JSONSerialization.jsonObject(with: bytes)
+                            }
+                        }
+                    }
+                    return message
+                } as Any
+            } ?? NSNull()
             web.callAsyncJavaScript(
                 "await window.AIAnswer.update(source, follow, position, glossary, mode, streaming, messages); return measure ? document.getElementById('article').getBoundingClientRect().height + 32 : 0",
                 arguments: ["source": markdown, "follow": followsOutput, "position": initialPosition,

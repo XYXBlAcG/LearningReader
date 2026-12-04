@@ -6,13 +6,30 @@ struct AgentWorkspaceView:View {
     var initialNoteID:UUID?
     var showsClose:Bool=true
     var onClose:(()->Void)?
+    var hubTab:Binding<AssistantTab>?=nil
     @State private var seeded=false
     @StateObject private var sessions=AgentConversationStore.shared
     var body:some View {
         Group {
             if let selected=sessions.selected {
-                AgentConversationPanel(notes:notes,initialNoteID:initialNoteID,onClose:onClose,showsClose:showsClose,runner:sessions.runner(selected.id),sessions:sessions,conversationID:selected.id).id(selected.id)
-            }else{ContentUnavailableView("会话暂不可用",systemImage:"exclamationmark.triangle",description:Text(sessions.issue ?? "请重新打开 Agent。"))}
+                AgentConversationPanel(notes:notes,initialNoteID:initialNoteID,onClose:onClose,showsClose:showsClose,hubTab:hubTab,runner:sessions.runner(selected.id),sessions:sessions,conversationID:selected.id).id(selected.id)
+            }else{
+                ContentUnavailableView {
+                    Label("还没有 Agent 会话",systemImage:"exclamationmark.triangle")
+                } description: {
+                    Text(sessions.issue ?? "新建一个会话后开始。")
+                } actions: {
+                    Button("新建会话"){sessions.create()}.buttonStyle(.borderedProminent)
+                }
+                .toolbar(.hidden, for: .navigationBar)
+                .overlay(alignment: .topTrailing) {
+                    if showsClose, hubTab == nil, let onClose {
+                        Button("完成"){onClose()}
+                            .padding(.top, 8)
+                            .padding(.trailing, 16)
+                    }
+                }
+            }
         }
         .task{if !seeded,!initialCommand.isEmpty,let id=sessions.selectedID{sessions.updateDraft(id,initialCommand)};seeded=true}
     }

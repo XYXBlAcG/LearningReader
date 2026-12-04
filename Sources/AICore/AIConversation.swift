@@ -40,6 +40,7 @@ public final class AIConversation:ObservableObject,Identifiable {
     private var selectedVersionID:UUID?
     private var currentIndex:Int? {if let selectedVersionID {return record.versions.firstIndex{$0.id==selectedVersionID}};return record.versions.indices.last}
     private var current:StudyVersion? {currentIndex.map{record.versions[$0]}}
+    public var supportsInteractiveChoices = false
     public var onUpdate:((StudyRecord)->Void)?
     public var onUsage:((AIUsage,StudyVersion)->Void)?
     private let client:AIClient
@@ -104,7 +105,9 @@ public final class AIConversation:ObservableObject,Identifiable {
         }
         publish()
         let token=generation
-        let request=AIRequest(profile:profile,key:key,system:record.system,messages:[record.initial]+input,sessionID:id.uuidString)
+        let interactive = supportsInteractiveChoices
+        let system = record.system + (interactive ? "\n\n" + AIPracticePrompts.interactiveChoices : "")
+        let request=AIRequest(profile:profile,key:key,system:system,messages:[record.initial]+input,sessionID:id.uuidString)
         task=Task { [weak self,client] in
             do {
                 let usage = try await client.generate(request,onThinking:{ [weak self] in
@@ -122,6 +125,26 @@ public final class AIConversation:ObservableObject,Identifiable {
                     }
                 }
                 guard let self,self.generation==token else { return }
+                let original = self.record.versions[index].answer
+                let parsed = AIQuiz.parse(original, complete: true)
+                let question = input.last?.text ?? request.messages.first?.text ?? ""
+                let requested = question.contains(AIPracticePrompts.practiceQuestions) || question.contains(AIPracticePrompts.repairChoices)
+                if interactive, parsed.invalid || (requested && parsed.quiz == nil) {
+                    let messages = [AIMessage(role: .user, text: AIPracticePrompts.repairChoices + "\n\n" + original)]
+                    let repair = AIRequest(profile: self.profile, key: self.key, system: AIPracticePrompts.interactiveChoices,
+                                           messages: messages, sessionID: UUID().uuidString)
+                    let repaired = AIQuizRepairResponse()
+                    let repairUsage = try? await client.generate(repair, onText: { await repaired.replace($0) })
+                    guard self.generation == token else { return }
+                    if let repairUsage { self.onUsage?(repairUsage, self.record.versions[index]) }
+                    guard self.generation == token else { return }
+                    let result = await repaired.text
+                    if AIQuiz.parse(result, complete: true).quiz != nil {
+                        self.record.versions[index].answer = (parsed.invalid && !parsed.body.isEmpty ? parsed.body + "\n\n" : "") + result
+                    } else if requested && !parsed.invalid {
+                        self.record.versions[index].answer = original + "\n\n" + AIQuiz.fence + "\n{}\n```"
+                    }
+                }
                 self.record.versions[index].usage=usage
                 let cited=AICitationBuilder.cited(in:self.record.versions[index].answer,self.citationSources)
                 if !cited.isEmpty {self.record.versions[index].citations=cited}
@@ -165,4 +188,10 @@ public final class AIConversation:ObservableObject,Identifiable {
     }
     private func publish() { record.updatedAt=Date();onUpdate?(record) }
     deinit { task?.cancel() }
+}
+
+
+private actor AIQuizRepairResponse {
+    private(set) var text = ""
+    func replace(_ value: String) { text = value }
 }

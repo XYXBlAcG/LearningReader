@@ -82,15 +82,6 @@ struct AboutView: View {
                     }
                 }
 
-                Section("关于知序") {
-                    Text("知序是一个本地优先的学习阅读器：课程内容保存在本机，阅读、练习、复习和 AI 对话都围绕当前课程展开。")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    Text("阅读器使用 WKWebView 与 MathJax 排版公式；AI 功能需要自行配置模型服务。")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-
                 Section {
                     Text("© 2026 知序 · Build \(build)")
                         .font(.caption)

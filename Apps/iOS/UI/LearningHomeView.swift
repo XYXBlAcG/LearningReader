@@ -9,7 +9,7 @@ struct LearningHomeView: View {
     @ObservedObject var journal: LearningJournal
     @ObservedObject var weeklyPapers: WeeklyPracticeWorkspace
     var classroomDraftCount: Int = 0
-    var onFocusReading: ((LearningLocation, Int) -> Void) = { _, _ in }
+    var onFocus: () -> Void = {}
     @EnvironmentObject private var practice: PracticeWorkspace
     @EnvironmentObject private var focus: FocusStore
     @AppStorage(WeeklyPracticeWorkspace.homeVisibilityKey) private var showWeeklyPaper = true
@@ -29,40 +29,34 @@ struct LearningHomeView: View {
     @State private var reviewWork: Task<Void, Never>?
     @State private var readingWork: Task<Void, Never>?
     @State private var chapter: ChapterReview?
-    @State private var focusPreset: FocusPreset?
     @State private var recommendationMinutes: Int?
     @State private var recommendationRotation = 0
-    @State private var recommendationBored = false
+    @EnvironmentObject private var toast: ToastCenter
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var visibility = HomeVisibility()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ScrollView {
-            let weekly = showWeeklyPaper && (!weeklyPapers.homeRuns.isEmpty || weeklyPapers.nextScheduled != nil)
-                ? WeeklyPracticeRows(workspace: weeklyPapers, onOpen: onOpenWeeklyPaper, onRetry: onRetryWeeklyPaper)
-                : nil
+            let weekly = WeeklyPracticeRows(workspace: weeklyPapers, hidden: Set(visibility.hidden.keys),
+                                            onHide: hide, onOpen: onOpenWeeklyPaper, onRetry: onRetryWeeklyPaper)
             HomeCockpitLayout(dashboard: dashboard, actions: actions, issue: journal.issue,
-                              onAssistantTask: onAssistantTask, weekly: weekly, date: now,
-                              focusSummary: focus.summary(now: now),
+                              onAssistantTask: onAssistantTask, weekly: showWeeklyPaper && weekly.hasRows ? weekly : nil, date: now,
+                              focusSummary: focus.summary(now: now), visibility: visibility,
+                              onHide: hide, canResumeVocabulary: practice.englishSession?.current != nil,
                               recommendations: recommendations,
                               recommendationMinutes: recommendationMinutes,
-                              recommendationBored: recommendationBored,
-                              onFocus: { focusPreset = FocusPreset(kind: .free, minutes: 25, title: nil, autoStart: false) },
+                              onFocus: onFocus,
                               onRecommendation: openRecommendation,
                               onRecommendationMinutes: { value in
                                   recommendationMinutes = value
-                                  recommendationBored = false
                               },
                               onRefreshRecommendations: {
                                   recommendationRotation += 1
-                                  recommendationBored = false
-                              },
-                              onBoredRecommendations: {
-                                  recommendationRotation += 1
-                                  recommendationBored = true
                               })
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
-                .padding(.bottom, 110)
+                .padding(.bottom, 24)
                 .frame(maxWidth: 920)
                 .frame(maxWidth: .infinity)
         }
@@ -89,10 +83,6 @@ struct LearningHomeView: View {
         }
         .onDisappear { reviewWork?.cancel(); readingWork?.cancel() }
         .sheet(item: $chapter) { item in ChapterReviewEditor(source: item.source, existing: item, journal: journal, onRead: { onOpen(item.source) }) }
-        .fullScreenCover(item: $focusPreset) { preset in
-            FocusSessionView(initialKind: preset.kind, initialMinutes: preset.minutes,
-                             initialTitle: preset.title, autoStart: preset.autoStart)
-        }
     }
 
     private var recommendations: [StudyRecommendation] {
@@ -108,17 +98,19 @@ struct LearningHomeView: View {
         let chapters = journal.archive.chapters.filter { $0.due <= now }.map {
             StudyDocumentRef(courseID: $0.source.courseID, kind: $0.source.kind, path: $0.source.path, title: $0.source.title)
         }
-        let englishDue = practice.items.filter {
-            !$0.isRemoved && $0.subject == .english && $0.scheduled && !$0.reviews.isEmpty
-                && EnglishReviewPolicy.eligibleDate(for: $0) <= now
-        }.count
+        var excluded = Set(visibility.hidden.keys)
+        excluded.insert("english")
+        for item in dashboard.chapters {
+            let source = item.source
+            excluded.insert("chapter:" + [source.courseID, source.kind, source.path].joined(separator: ":"))
+        }
         let day = Int(now.timeIntervalSince1970 / 86_400)
-        let seed = UInt64(max(0, day * 97 + recommendationRotation * 31 + (recommendationBored ? 131 : 0)))
+        let seed = UInt64(max(0, day * 97 + recommendationRotation * 31))
         return StudyRecommendationEngine.make(.init(items: practice.items, documents: documents,
                                                    recentDocumentKeys: recent, chaptersDue: chapters,
-                                                   englishDue: englishDue, classroomDrafts: classroomDraftCount,
+                                                   classroomDrafts: classroomDraftCount,
                                                    availableMinutes: recommendationMinutes,
-                                                   bored: recommendationBored, seed: seed, now: now))
+                                                   seed: seed, now: now), excluding: excluded)
     }
 
     private func documentTitle(_ path: String) -> String {
@@ -128,9 +120,17 @@ struct LearningHomeView: View {
         return stripped.isEmpty ? stem : stripped
     }
 
+    private func hide(_ id: String, title: String) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+            visibility.hide(id, title: title)
+        }
+        toast.show("已从首页隐藏", icon: "eye.slash")
+    }
+
     private func openRecommendation(_ recommendation: StudyRecommendation) {
         switch recommendation.action {
         case .review(let id):
+            visibility.lastActivity = .review
             onReview(id)
         case .openDocument(let reference):
             guard let course = model.library.sources.first(where: { $0.id == reference.courseID }) else {
@@ -139,15 +139,10 @@ struct LearningHomeView: View {
             }
             onOpen(LearningLocation(course: course, kind: reference.kind, path: reference.path, title: reference.title))
         case .englishReview:
-            onDestination(.englishReview, nil)
+            visibility.lastActivity = .vocabulary
+            onDestination(.englishContinue, nil)
         case .classroom:
             onDestination(.classroom, nil)
-        case .focus(let reference, let minutes):
-            guard let course = model.library.sources.first(where: { $0.id == reference.courseID }) else {
-                onCourses()
-                return
-            }
-            onFocusReading(LearningLocation(course: course, kind: reference.kind, path: reference.path, title: reference.title), minutes)
         case .browseCourses:
             onCourses()
         }
@@ -160,14 +155,21 @@ struct LearningHomeView: View {
     @MainActor private var actions: HomeActions {
         HomeActions(
             onContinue: continueLearning,
-            onReview: onReview,
+            onReview: { id in
+                visibility.lastActivity = .review
+                onReview(id)
+            },
             onCourses: onCourses,
-            onDestination: { onDestination($0, $0 == .assistant ? dashboard.context(model: model, reader: reader) : nil) },
+            onDestination: { destination in
+                if destination == .englishContinue { visibility.lastActivity = .vocabulary }
+                onDestination(destination, destination == .assistant ? dashboard.context(model: model, reader: reader) : nil)
+            },
             onChapter: { chapter = $0 }
         )
     }
 
     @MainActor private func continueLearning() {
+        visibility.lastActivity = .reading
         if reader.state?.hasDocument == true, reader.loadedSourceID == model.selected?.id {
             onContinue()
         } else if let recent = dashboard.recentLocation {
@@ -250,12 +252,4 @@ struct ChapterReviewEditor: View {
             }
         }
     }
-}
-
-private struct FocusPreset: Identifiable {
-    let id = UUID()
-    let kind: FocusSession.Kind
-    let minutes: Int
-    let title: String?
-    let autoStart: Bool
 }

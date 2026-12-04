@@ -63,6 +63,7 @@ public struct WeeklyPracticeRun: Codable, Equatable, Identifiable, Sendable {
     public var plan: WeeklyPracticePlan?
     public var schedule: StudySchedule?
     public var completedAt: Date?
+    public var dismissedAt: Date?
     var scheduledDay: String?
 
     public var kind: StudySchedule.Kind { schedule?.kind ?? .mathPaper }
@@ -158,6 +159,16 @@ public final class WeeklyPracticeStore {
         }
         try save(updated)
         return true
+    }
+
+    public func dismiss(_ id: UUID, at date: Date = .now) throws {
+        guard let index = archive.runs.firstIndex(where: { $0.id == id && $0.state == .ready }) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        var updated = archive
+        updated.runs[index].dismissedAt = date
+        if updated.runs[index].completedAt == nil { updated.runs[index].completedAt = date }
+        try save(updated)
     }
 
     public func finishEnglish(_ id: UUID, at date: Date = .now) throws {

@@ -70,6 +70,8 @@ struct AIProgressRow: View {
 struct AssistantAutoFollow<Revision: Equatable>: ViewModifier {
     private struct ScrollState: Equatable {
         let height: CGFloat
+        let viewportHeight: CGFloat
+        let offset: CGFloat
         let nearBottom: Bool
     }
     let revision: Revision
@@ -82,11 +84,13 @@ struct AssistantAutoFollow<Revision: Equatable>: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onScrollGeometryChange(for: ScrollState.self) { geometry in
-                .init(height: geometry.contentSize.height, nearBottom: geometry.contentSize.height - geometry.visibleRect.maxY < 48)
+                .init(height: geometry.contentSize.height, viewportHeight: geometry.visibleRect.height,
+                      offset: geometry.visibleRect.minY, nearBottom: geometry.contentSize.height - geometry.visibleRect.maxY < 48)
             } action: { old, next in
                 nearBottom = next.nearBottom
-                if phase == .interacting || phase == .decelerating { follows = nearBottom }
-                else if follows && next.height != old.height && !nearBottom {
+                if phase == .interacting || phase == .decelerating {
+                    if next.nearBottom || next.offset < old.offset { follows = next.nearBottom }
+                } else if follows && !next.nearBottom && (next.height != old.height || next.viewportHeight != old.viewportHeight) {
                     proxy.scrollTo(bottomID, anchor: .bottom)
                 }
             }

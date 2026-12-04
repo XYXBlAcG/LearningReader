@@ -190,3 +190,28 @@ test('chat roles are distinct and streamed tail preserves already typeset formul
     assert.equal(article.querySelectorAll('[data-role=user] mjx-container').length, 1);
   } finally { dom.window.close(); }
 });
+
+test('a completed chat choice hides the answer until the local submission', async () => {
+  const dom = await reader();
+  try {
+    const w = dom.window;
+    w.scrollTo = () => {};
+    const results = [];
+    w.webkit = { messageHandlers: { studyQuiz: { postMessage: value => results.push(value) } } };
+    for (const file of ['code-blocks.js', 'study-choices.js', 'ai-answer.js']) w.eval(fs.readFileSync(path.join(root, file), 'utf8'));
+    const turns = [{ id: 'turn-0', role: 'assistant', text: '试试看。', quizKey: 'quiz-0',
+      quiz: { questions: [{ stem: '$x^2$ 的导数是？', options: ['$2x$', '$x$'], correct: [0], explanation: '幂函数求导' }] } }];
+    await w.AIAnswer.update('', true, 0, '', 'off', false, turns);
+    const quiz = w.document.querySelector('.chat-quiz-question');
+    assert.equal(quiz.querySelectorAll('input').length, 2);
+    assert.equal(quiz.textContent.includes('幂函数求导'), false);
+    const input = quiz.querySelector('input[value="B"]');
+    input.checked = true;
+    input.dispatchEvent(new w.Event('change', { bubbles: true }));
+    quiz.querySelector('button').click();
+    assert.equal(results.length, 1);
+    assert.equal(results[0].attempts[0].correct, false);
+    assert.equal(quiz.textContent.includes('幂函数求导'), true);
+    assert.equal(quiz.querySelector('.choice-full'), null);
+  } finally { dom.window.close(); }
+});

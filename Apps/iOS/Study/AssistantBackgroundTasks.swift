@@ -7,7 +7,7 @@ import UserNotifications
 
 struct AssistantTaskDestination: Codable, Equatable, Hashable, Sendable, Identifiable {
     enum Kind: String, Codable, Sendable {
-        case ask, agent, weeklyPaper, integralOCR, integralReview, englishReview, englishOCR, englishGeneration, explanation, classroom, classroomChat, studyItems, report
+        case ask, agent, weeklyPaper, integralOCR, integralReview, englishReview, englishOCR, englishGeneration, explanation, classroom, classroomChat, studyItems, report, learningMemory
         var title: String {
             switch self {
             case .ask: "问 AI"
@@ -23,6 +23,7 @@ struct AssistantTaskDestination: Codable, Equatable, Hashable, Sendable, Identif
             case .classroomChat: "课堂问答"
             case .studyItems: "生成复习材料"
             case .report: "学习报告"
+            case .learningMemory: "整理学习档案"
             }
         }
     }
@@ -65,6 +66,7 @@ final class AssistantBackgroundTasks: ObservableObject {
 
     private struct Lease {
         let attempt: UUID
+        let startedAt = Date()
         let identifier: String
         let expire: @MainActor () -> Void
         let cancel: (@MainActor () -> Void)?

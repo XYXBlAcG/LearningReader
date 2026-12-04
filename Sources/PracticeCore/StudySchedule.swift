@@ -34,15 +34,25 @@ public struct StudySchedule: Codable, Equatable, Identifiable, Sendable {
     public var activationDay: String? = nil
     public var scope = ""
     public var randomEnglishTheme: Bool?
-    public var difficulty = "适中"
+    public var difficulty = "四级"
     public var count = 5
     public var englishCounts: [String: Int] = ["singleChoice": 4]
+    public var englishOrganization: EnglishPaperOrganization?
+    public var englishPersonalized: Bool?
 
     public init(courseID: String, kind: Kind, timeZoneID: String, id: UUID = UUID()) {
         self.courseID = courseID
         self.kind = kind
         self.timeZoneID = timeZoneID
         self.id = id
+    }
+
+    public var normalizedEnglishDifficulty: String {
+        switch difficulty {
+        case "适中": "四级"
+        case "较难": "六级"
+        default: difficulty
+        }
     }
 
     public var isValid: Bool {

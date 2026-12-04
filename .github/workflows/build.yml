@@ -5,12 +5,6 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
-    inputs:
-      runner:
-        description: iOS 构建机
-        type: choice
-        default: macos-15
-        options: [macos-15, macos-15-intel]
 permissions:
   contents: read
 concurrency:
@@ -18,10 +12,10 @@ concurrency:
   cancel-in-progress: true
 jobs:
   clients:
-    runs-on: ${{ inputs.runner || 'macos-15' }}
+    runs-on: xcode-27
     timeout-minutes: 45
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain
@@ -46,7 +40,7 @@ jobs:
           node Tools/build_glossary.mjs --check
           node Tools/test_reader.mjs
       - name: Core checks
-        run: swift test --filter 'ToolboxRecallTests|RecallTests|ToolboxTests|CourseWorkspaceTests|CourseFileWriterTests|AgentStagingTests|AgentActionTests|AgentRepairTests|AgentContextTests|CourseTests|GitHubTests|WorkflowTests|HTMLImportTests|HTMLLibraryTests|ReviewSessionTests|WebPageTests|AITests|AITransportTests|AICitationTests|AISelectionTests|AIUsageTests|OpenCodeTests|StudySourceTests|CourseNavigationTests|CourseSearchTests|StudyRecordTests|StudyLibraryTests|CheckpointTests|CheckpointStoreTests|GlossaryTests|PracticeTests|QuestionAssessmentTests|WeeklyPracticePaperTests|LearningInsightTests|AnnotationTests|EnglishPaperTests|EnglishQuizReviewTests|CETPaperShapeTests|SnapshotCacheTests|EnglishMultiPassTests|EnglishReviewPolicyTests|ReviewRemovalTests|StudyRecommendationTests|AIPracticePromptsTests'
+        run: swift test --filter 'ToolboxRecallTests|RecallTests|ToolboxTests|CourseWorkspaceTests|CourseFileWriterTests|AgentStagingTests|AgentActionTests|AgentRepairTests|AgentContextTests|CourseTests|GitHubTests|WorkflowTests|HTMLImportTests|HTMLLibraryTests|ReviewSessionTests|WebPageTests|AITests|AITransportTests|AICitationTests|AISelectionTests|AIUsageTests|OpenCodeTests|StudySourceTests|CourseNavigationTests|CourseSearchTests|StudyRecordTests|StudyLibraryTests|CheckpointTests|CheckpointStoreTests|GlossaryTests|PracticeTests|QuestionAssessmentTests|WeeklyPracticePaperTests|LearningInsightTests|AnnotationTests|EnglishPaperTests|EnglishQuizReviewTests|CETPaperShapeTests|SnapshotCacheTests|EnglishMultiPassTests|EnglishReviewPolicyTests|ReviewRemovalTests|StudyRecommendationTests|AIPracticePromptsTests|AIQuizTests|ChoicePracticeTests|VocabularyImportTests|LearningMemoryTests|DesktopAgentTests'
       - name: Keyboard core checks
         run: swift test --package-path Apps/iOS/MathKeyboard
       - name: Course templates
@@ -74,8 +68,20 @@ jobs:
           xcodebuild -project Apps/iOS/LearningReader.xcodeproj -scheme LearningReader -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/iOS CODE_SIGNING_ALLOWED=NO build > build/ios-build.log 2>&1 || { tail -160 build/ios-build.log; exit 1; }
       - name: iOS native checks
         run: |
-          simulator_sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; suffix=".iOS-"+sys.argv[1].replace(".","-"); print(next(d["udid"] for runtime,items in devices.items() if runtime.endswith(suffix) for d in items if d["name"].startswith("iPhone")))' "$simulator_sdk")
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          candidates = []
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              _, marker, release = runtime.rpartition(".iOS-")
+              if not marker:
+                  continue
+              version = tuple(map(int, release.split("-")))
+              if version >= (26, 0):
+                  candidates.extend((version, device["udid"]) for device in devices if device["name"].startswith("iPhone"))
+          if not candidates:
+              sys.exit("No available iPhone simulator with iOS 26 or newer.")
+          print(max(candidates, key=lambda candidate: candidate[0])[1])
+          ')
           test_status=0
           extra=()
           if [ "${{ steps.validation.outputs.pdf }}" != "true" ]; then extra+=('-skip-testing:ReaderPDFTests/ReaderPDFTests'); fi

@@ -8,10 +8,13 @@ struct EnglishQuizReviewLibrary: View {
     let source: CourseSource
     @Binding var incoming: EnglishQuizIncoming?
     let open: (String) -> Void
+    var onStartVocabulary: (([RecallExercise]) -> Void)? = nil
     @EnvironmentObject private var model: ReaderModel
     @EnvironmentObject private var practice: PracticeWorkspace
     @EnvironmentObject private var toast: ToastCenter
+    @AppStorage("englishListSortNewest") private var sortNewest = true
     @State private var reviews: [String: EnglishQuizReview] = [:]
+    @State private var reviewDates: [String: Date] = [:]
     @State private var localFiles: [CourseLocalFile] = []
     @State private var pending: EnglishQuizImport?
     @State private var importing = false
@@ -21,6 +24,25 @@ struct EnglishQuizReviewLibrary: View {
     @State private var confirmation: CourseLocalFile?
     @State private var sharedEntries: [EnglishQuizShareInbox.Entry] = []
     @State private var previewingSharedEntry: EnglishQuizShareInbox.Entry?
+    @State private var startsAfterImport = false
+    @State private var studying = false
+
+    private var vocabularyRecalls: [RecallExercise] {
+        reviews.flatMap { path, review in review.entries.map { $0.recall(path: path, source: source) } }
+    }
+
+    private var orderedReviews: [(key: String, value: EnglishQuizReview)] {
+        let list = reviews.map { (key: $0.key, value: $0.value) }
+        guard sortNewest else {
+            return list.sorted { $0.value.title.localizedStandardCompare($1.value.title) == .orderedAscending }
+        }
+        return list.sorted { left, right in
+            let leftDate = reviewDates[left.key] ?? .distantPast
+            let rightDate = reviewDates[right.key] ?? .distantPast
+            if leftDate != rightDate { return leftDate > rightDate }
+            return left.value.title.localizedStandardCompare(right.value.title) == .orderedAscending
+        }
+    }
 
     var body: some View {
         List {
@@ -30,8 +52,10 @@ struct EnglishQuizReviewLibrary: View {
                 ContentUnavailableView("还没有课文", systemImage: "text.book.closed",
                                        description: Text("可导入 ChatGPT 生成的 Markdown 复习包。"))
             }
-            if !loading {
-                EnglishVocabularyActions(lessons: reviews, source: source)
+            if !loading, !reviews.isEmpty {
+                Section("词卡") {
+                    VocabularyPlanCard(recalls: vocabularyRecalls, onStart: onStartVocabulary)
+                }
             }
             if let issue { Text(issue).foregroundStyle(.red).textSelection(.enabled) }
             if !sharedEntries.isEmpty {
@@ -59,14 +83,21 @@ struct EnglishQuizReviewLibrary: View {
                     }
                 }
             }
-            ForEach(reviews.sorted { $0.value.title.localizedStandardCompare($1.value.title) == .orderedAscending }, id: \.key) { path, review in
-                Button {
-                    open(path)
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(review.title).font(.headline)
-                        Text("\(review.entries.count) 个词与搭配 · \(review.quizzes.count) 套 Quiz")
-                            .font(.caption).foregroundStyle(.secondary)
+            if !reviews.isEmpty {
+                Section("课文") {
+                    ForEach(orderedReviews, id: \.key) { path, review in
+                        Button {
+                            open(path)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(review.title).foregroundStyle(.primary)
+                                Text("\(review.entries.count) 个词与搭配 · \(review.quizzes.count) 套 Quiz")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -106,7 +137,9 @@ struct EnglishQuizReviewLibrary: View {
                 await preview(request.data, sharedEntry: request.sharedEntry)
             }
         }
-        .fullScreenCover(item: $pending) { input in
+        .fullScreenCover(item: $pending, onDismiss: {
+            if startsAfterImport { startsAfterImport = false; studying = true }
+        }) { input in
             NavigationStack {
                 List {
                     LabeledContent("课文", value: input.review.title)
@@ -127,14 +160,15 @@ struct EnglishQuizReviewLibrary: View {
                         Button("取消") { pending = nil }.disabled(working)
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(working ? "正在保存…" : "保存到课程") {
-                            Task { await save(input) }
+                        Button(working ? "正在保存…" : practice.englishSession?.current == nil ? "导入并开始" : "保存到课程") {
+                            Task { await save(input, start: practice.englishSession?.current == nil) }
                         }.disabled(working)
                     }
                 }
                 .interactiveDismissDisabled(working)
             }
         }
+        .fullScreenCover(isPresented: $studying) { EnglishVocabularySession() }
         .confirmationDialog("提交到 GitHub", isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }), titleVisibility: .visible, presenting: confirmation) { file in
             Button("提交复习包") {
                 Task {
@@ -156,13 +190,21 @@ struct EnglishQuizReviewLibrary: View {
             sharedEntries = try await BackgroundWork.run { try EnglishQuizShareInbox.appInbox.pending() }
             let snapshot = try await model.agentSnapshot(courseID: source.id)
             reviews = try await BackgroundWork.run { try EnglishQuizReview.catalog(in: snapshot.course) }
+            var dates: [String: Date] = [:]
+            for path in reviews.keys {
+                guard let file = try? snapshot.documentURL(path: path),
+                      let value = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { continue }
+                dates[path] = value
+            }
+            reviewDates = dates
             localFiles = try await model.localCourseFiles(source)
             let cards = practice.items.filter { $0.kind == "vocabulary" && $0.source?.courseKey == source.learningKey }
             let recalls = cards.compactMap { item -> RecallExercise? in
                 guard let origin = item.source,
                       let entry = reviews[origin.path]?.entries.first(where: { $0.id == origin.anchor }) else { return nil }
                 let recall = entry.recall(path: origin.path, source: source)
-                return recall.title == item.title && recall.question == item.question && recall.answer == item.answer ? nil : recall
+                return recall.title == item.title && recall.question == item.question && recall.answer == item.answer
+                    && recall.vocabulary == item.vocabulary ? nil : recall
             }
             practice.saveVocabulary(recalls, enroll: false)
         } catch { issue = error.localizedDescription }
@@ -179,7 +221,7 @@ struct EnglishQuizReviewLibrary: View {
         } catch { issue = error.localizedDescription }
     }
 
-    private func save(_ input: EnglishQuizImport) async {
+    private func save(_ input: EnglishQuizImport, start: Bool) async {
         working = true
         defer { working = false }
         do {
@@ -189,8 +231,17 @@ struct EnglishQuizReviewLibrary: View {
                 catch { toast.show("已保存课文，分享队列未能清理", icon: "exclamationmark.circle") }
             }
             previewingSharedEntry = nil
-            pending = nil
             await reload()
+            if start, practice.englishSession?.current == nil {
+                let recalls = input.review.entries.map { $0.recall(path: input.path, source: source) }
+                let deck = EnglishVocabularyDeck(recalls: recalls, items: practice.items, settings: practice.englishSettings)
+                let selection = deck.suggestedDue.isEmpty ? deck.fresh : deck.suggestedDue
+                if !selection.isEmpty {
+                    practice.beginVocabulary(selection)
+                    startsAfterImport = practice.issue == nil && practice.englishSession?.current != nil
+                }
+            }
+            pending = nil
             toast.show("已保存到课程")
         } catch { issue = error.localizedDescription }
     }
@@ -200,6 +251,7 @@ struct EnglishQuizLessonDestination: View {
     let path: String
     let source: CourseSource
     let open: (EnglishPaper, Bool) -> Void
+    var onStartVocabulary: (([RecallExercise]) -> Void)? = nil
     @EnvironmentObject private var model: ReaderModel
     @State private var review: EnglishQuizReview?
     @State private var issue: String?
@@ -208,7 +260,7 @@ struct EnglishQuizLessonDestination: View {
     var body: some View {
         Group {
             if let review {
-                EnglishQuizLesson(review: review, path: path, source: source, open: open)
+                EnglishQuizLesson(review: review, path: path, source: source, open: open, onStartVocabulary: onStartVocabulary)
             } else if let issue {
                 ContentUnavailableView {
                     Label("无法打开课文", systemImage: "exclamationmark.circle")
@@ -240,6 +292,7 @@ struct EnglishQuizLesson: View {
     let path: String
     let source: CourseSource
     let open: (EnglishPaper, Bool) -> Void
+    var onStartVocabulary: (([RecallExercise]) -> Void)? = nil
     @EnvironmentObject private var practice: PracticeWorkspace
     @EnvironmentObject private var toast: ToastCenter
     @ObservedObject private var workspace = EnglishPaperWorkspace.shared
@@ -255,7 +308,8 @@ struct EnglishQuizLesson: View {
 
     var body: some View {
         List {
-            EnglishVocabularyActions(lessons: [path: review], source: source)
+            VocabularyPlanCard(recalls: review.entries.map { $0.recall(path: path, source: source) },
+                               onStart: onStartVocabulary)
             Section("做 Quiz") {
                 ForEach(review.quizzes) { quiz in
                     HStack {
@@ -270,7 +324,7 @@ struct EnglishQuizLesson: View {
                         .buttonStyle(.borderless)
                         Menu {
                             Button("重新做一份") { open(quiz.paper, true) }
-                        } label: { Image(systemName: "ellipsis.circle") }
+                        } label: { Image(systemName: "ellipsis.circle").appMenuIcon() }
                         .buttonStyle(.borderless)
                         .accessibilityLabel("Quiz 操作")
                     }
@@ -303,6 +357,7 @@ struct EnglishQuizLesson: View {
 extension EnglishQuizReview.Entry {
     func recall(path: String, source: CourseSource) -> RecallExercise {
         let origin = StudySource(courseID: source.id, kind: "exercise", path: path, anchor: id, courseKey: source.learningKey)
-        return .init(title: term, question: term, answer: [meaning, paraphrase, example].joined(separator: "\n\n"), source: origin)
+        return .init(title: term, question: term, answer: [meaning, paraphrase, example].joined(separator: "\n\n"), source: origin,
+                     vocabulary: .init(paraphrase: paraphrase, example: example, forms: forms ?? [], sourceLabel: self.source))
     }
 }

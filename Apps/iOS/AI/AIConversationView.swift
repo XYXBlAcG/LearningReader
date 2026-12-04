@@ -12,7 +12,6 @@ struct AIHost: ViewModifier {
                 interaction.invocation=value
             })) { invocation in
                 AIInvocationView(invocation: invocation)
-                    .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }
             .modifier(AIPhotoHost(source: $interaction.media) { interaction.explain($0, workspace: workspace) })

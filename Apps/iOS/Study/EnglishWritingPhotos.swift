@@ -48,7 +48,7 @@ struct EnglishWritingPhotos: View {
                             Button("使用 AI 转写", systemImage: "sparkles") { aiPage = page }
                         }
                         Button("删除此页", systemImage: "trash", role: .destructive) { remove(page) }
-                    } label: { Image(systemName: "ellipsis.circle").padding(8) }
+                    } label: { Image(systemName: "ellipsis.circle").appMenuIcon().padding(8) }
                     .accessibilityLabel("第 \(index + 1) 页操作")
                     .disabled(workspace.photoJobs.contains(page.id))
                 }

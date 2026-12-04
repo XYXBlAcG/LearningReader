@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct AssistantTaskList: View {
+    @Environment(\.hubBottomInset) private var hubBottomInset
     @ObservedObject private var tasks = AssistantBackgroundTasks.shared
     @State private var opened: AssistantTaskDestination?
 
@@ -23,7 +24,9 @@ struct AssistantTaskList: View {
                     if !history.isEmpty {
                         Section("任务记录") { ForEach(history, content: row) }
                     }
-                }.listStyle(.insetGrouped)
+                }
+                .listStyle(.insetGrouped)
+                .contentMargins(.bottom, hubBottomInset, for: .scrollContent)
             }
         }
         .modifier(AssistantTaskPresentation(selection: $opened))
@@ -144,8 +147,6 @@ struct AssistantQuickLauncher: View {
 
 struct AssistantUnifiedSheet: View {
     @State private var tab: AssistantTab
-    @State private var presented = true
-    @State private var reader = ReaderController()
     @Environment(\.dismiss) private var dismiss
 
     init(initial: AssistantTab) {
@@ -153,12 +154,8 @@ struct AssistantUnifiedSheet: View {
     }
 
     var body: some View {
-        AssistantPanelView(tab: $tab, presented: $presented, snapshot: nil, reader: reader,
-                           agentNotes: .shared, aiContext: nil, agentCommand: "", agentNoteID: nil,
-                           courseID: nil, onOpen: { _ in })
-            .onChange(of: presented) { _, value in
-                if !value { dismiss() }
-            }
+        AssistantHubView(tab: $tab, agentNotes: .shared, aiContext: nil,
+                         agentCommand: "", agentNoteID: nil, onClose: { dismiss() })
     }
 }
 

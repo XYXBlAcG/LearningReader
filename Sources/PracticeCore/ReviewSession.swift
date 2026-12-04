@@ -27,6 +27,7 @@ public struct ReviewSession: Codable, Equatable, Sendable {
     public let ids: [UUID]
     public var position = 0
     public var revealed = false
+    public var choiceMeaning: String?
     public var lastGraded: UUID?
     public var evidence: ReviewEvidence?
     public var passes: Int?
@@ -115,6 +116,7 @@ public struct ReviewSession: Codable, Equatable, Sendable {
         reviewing = nil
         reviewingCursor = nil
         revealed = false
+        choiceMeaning = nil
         appendCurrentToHistory()
         return mastered
     }
@@ -125,6 +127,7 @@ public struct ReviewSession: Codable, Equatable, Sendable {
         reviewing = nil
         reviewingCursor = nil
         revealed = false
+        choiceMeaning = nil
         appendCurrentToHistory()
     }
 
@@ -143,19 +146,18 @@ public struct ReviewSession: Codable, Equatable, Sendable {
         let target = max(0, cursor - 1)
         reviewingCursor = target
         reviewing = values[target]
-        revealed = true
     }
 
     mutating func resumeQueue() {
         reviewing = nil
         reviewingCursor = nil
-        revealed = false
     }
 
     mutating func advance() {
         reached = max(reached ?? 0, step + 1)
         evidence = nil
         revealed = false
+        choiceMeaning = nil
         if position + 1 < ids.count {
             position += 1
             return

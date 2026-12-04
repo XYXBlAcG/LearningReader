@@ -66,7 +66,7 @@ struct EnglishPaperView: View {
                     }
                     Button("单独导出答案") { export(answerSpace: false, answers: true, solutionsOnly: true) }
                 } label: {
-                    if exporting { ProgressView() } else { Label("试卷操作", systemImage: "ellipsis.circle") }
+                    if exporting { ProgressView() } else { Label("试卷操作", systemImage: "ellipsis.circle").labelStyle(.iconOnly).appMenuIcon() }
                 }
                 .disabled(exporting)
             }
@@ -266,6 +266,7 @@ struct EnglishPaperView: View {
             }
             if let grade = attempt.grades[question.id]?.last {
                 Label("AI 练习批改 · \(grade.points) / \(question.item.points) 分", systemImage: "sparkles").font(.headline)
+                Text("评分依据与改法").font(.caption).foregroundStyle(.secondary)
                 ForEach(grade.dimensions, id: \.id) { rating in
                     let label = question.item.rubric?.first(where: { $0.id == rating.id })?.label ?? rating.id
                     VStack(alignment: .leading, spacing: 5) {
@@ -274,6 +275,8 @@ struct EnglishPaperView: View {
                         EnglishMarkdown(text: rating.feedback)
                     }
                 }
+                Label("下一步练习", systemImage: "arrow.right.circle")
+                    .font(.caption).foregroundStyle(.secondary)
                 EnglishMarkdown(text: grade.nextStep).font(.callout)
             }
             if let issue = task?.issue { Text(issue).font(.caption).foregroundStyle(.secondary) }
@@ -301,26 +304,42 @@ struct EnglishPaperView: View {
     }
 
     private func questionBar(_ attempt: EnglishAttempt, question: EnglishPaper.Question) -> some View {
-        HStack(spacing: 16) {
-            Button("上一题", systemImage: "chevron.left") { selectQuestion(selection - 1) }.labelStyle(.iconOnly).disabled(selection == 0)
-            Button("\(question.number) / \(attempt.paper.questions.count)") { browse = true }.font(.subheadline.monospacedDigit())
-            Button("下一题", systemImage: "chevron.right") { selectQuestion(selection + 1) }.labelStyle(.iconOnly).disabled(selection + 1 >= attempt.paper.questions.count)
-            Spacer()
+        HStack(spacing: 8) {
+            Button("上一题", systemImage: "chevron.left") { selectQuestion(selection - 1) }
+                .labelStyle(.iconOnly).disabled(selection == 0)
+            Button("\(question.number)/\(attempt.paper.questions.count)") { browse = true }
+                .font(.subheadline.monospacedDigit())
+                .lineLimit(1)
+                .fixedSize()
+            Button("下一题", systemImage: "chevron.right") { selectQuestion(selection + 1) }
+                .labelStyle(.iconOnly).disabled(selection + 1 >= attempt.paper.questions.count)
+            Spacer(minLength: 4)
             if !attempt.isComplete {
                 let remaining = attempt.unansweredQuestions
                 if let next = remaining.first {
-                    Button("余 \(remaining.count) 题") { selectQuestion(next.number - 1) }
-                        .accessibilityLabel("还有 \(remaining.count) 题未答，跳到第 \(next.number) 题")
+                    Button { selectQuestion(next.number - 1) } label: {
+                        Text("余 \(remaining.count) 题")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                    .accessibilityLabel("还有 \(remaining.count) 题未答，跳到第 \(next.number) 题")
                 }
-                Button("提交全部") { submission = .all }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!remaining.isEmpty)
+                Button { submission = .all } label: {
+                    Text("提交全部").lineLimit(1).minimumScaleFactor(0.85)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!remaining.isEmpty)
             } else {
-                NavigationLink(value: EnglishPaperRoute.report(attemptID)) { Text("报告") }.buttonStyle(.bordered)
+                NavigationLink(value: EnglishPaperRoute.report(attemptID)) {
+                    Text("报告").lineLimit(1)
+                }
+                .buttonStyle(.bordered)
             }
         }
         .buttonStyle(.bordered)
-        .padding(.horizontal, 20)
+        .controlSize(.regular)
+        .lineLimit(1)
+        .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(.regularMaterial)
     }

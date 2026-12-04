@@ -6,6 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src data:; connect-src 'none'">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="glossary.css">
+<link rel="stylesheet" href="choice.css">
 <link rel="stylesheet" href="vendor/highlight/styles/github.min.css">
 <style>
 @media(prefers-color-scheme:dark){.prose blockquote{background:var(--code-bg);border-left-color:var(--line);color:var(--ink)}}
@@ -18,6 +19,14 @@ html,body{height:auto;min-height:100%;overflow:auto;display:block;background:var
 .chat-turn[data-role="user"] .chat-turn-content{min-width:0}
 .chat-turn[data-role="assistant"] .chat-role-label{color:var(--accent)}
 .chat-markdown-block{display:contents}
+html.chat-transcript,html.chat-transcript body{background:transparent}
+@media(prefers-color-scheme:dark){
+  .chat-quiz-question{--danger:#ff8787}
+  .chat-quiz-question .choice-option.is-wrong .choice-letter{color:#321515}
+}
+.chat-quiz-question{margin:16px 0 22px;padding:14px;border:1px solid var(--line);border-radius:14px}
+.chat-quiz-number{font-size:.8em;color:var(--muted);font-weight:600}
+.chat-quiz-error{color:var(--muted)}
 </style>
 <script src="math-config.js"></script>
 <script src="vendor/marked.min.js"></script>
@@ -33,6 +42,7 @@ html,body{height:auto;min-height:100%;overflow:auto;display:block;background:var
 <script src="text-map.js"></script>
 <script src="glossary-core.js"></script>
 <script src="glossary-ui.js"></script>
+<script src="study-choices.js"></script>
 <script src="ai-answer.js" defer></script>
 </head>
 <body><main id="article" class="prose"></main></body>

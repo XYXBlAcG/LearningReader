@@ -3,147 +3,133 @@ import LearningCore
 
 @MainActor
 final class ReaderToolbar: NSObject, NSToolbarDelegate {
-    let toolbar = NSToolbar(identifier: "MathReaderToolbar")
-    var onAction: ((String, NSView?) -> Void)?
-    private var items: [String: NSToolbarItem] = [:]
-    private let title = NSTextField(labelWithString: "知序")
-    private let settings = NSPopUpButton(frame: .zero, pullsDown: true)
-    private let more = NSPopUpButton(frame: .zero, pullsDown: true)
-    private var ready = false
-    private var busy = false
-    private var projectReady = false
-    var workflowAvailable = false { didSet { rebuildMenus() } }
+    let toolbar = NSToolbar(identifier: "ZhixuWorkspaceToolbar")
+    var onAction: ((String) -> Void)?
+    private var historyItems: [String: NSToolbarItem] = [:]
+    private weak var overflow: NSMenuToolbarItem?
     private var state: ReaderWebState?
-    private let labels = ["courses": "课程仓库", "search": "搜索课程", "sidebar": "侧栏", "back": "返回", "forward": "前进", "history": "历史", "counterpart": "对应笔记或题目", "pin": "置顶", "settings": "阅读设置", "sync": "刷新课程"]
-    private let symbols = ["courses": "books.vertical", "search": "magnifyingglass", "sidebar": "sidebar.left", "back": "chevron.left", "forward": "chevron.right", "history": "clock", "counterpart": "arrow.left.arrow.right", "pin": "pin", "sync": "arrow.triangle.2.circlepath"]
+    private var area: DesktopPresentation.Area = .overview
+    private var project = false
+    private var busy = false
+    private var workflow = false
+    private let actions = [
+        "sidebar": (label: "显示或隐藏侧栏", icon: "sidebar.left"),
+        "back": (label: "返回", icon: "chevron.left"),
+        "forward": (label: "前进", icon: "chevron.right"),
+        "search": (label: "快速查找", icon: "magnifyingglass")
+    ]
 
     override init() {
         super.init()
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
-        title.lineBreakMode = .byTruncatingMiddle
-        title.font = .systemFont(ofSize: 13, weight: .medium)
-        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        title.translatesAutoresizingMaskIntoConstraints = false
-        title.widthAnchor.constraint(greaterThanOrEqualToConstant: 100).isActive = true
-        title.widthAnchor.constraint(lessThanOrEqualToConstant: 340).isActive = true
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        ["courses", "sidebar", "back", "forward", "history", "title", "search", "counterpart", "pin", "settings", "sync", "more"].map { NSToolbarItem.Identifier($0) }
+        [.init("sidebar"), .init("back"), .init("forward"), .flexibleSpace, .init("search"), .init("more")]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         toolbarDefaultItemIdentifiers(toolbar)
     }
 
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         let key = identifier.rawValue
-        let item = NSToolbarItem(itemIdentifier: identifier)
-        item.autovalidates = false
-        item.label = labels[key] ?? (key == "more" ? "更多" : "当前文档")
-        item.toolTip = item.label
-        if key == "title" {
-            item.view = title
-            item.visibilityPriority = .high
-        } else if key == "settings" || key == "more" {
-            let popup = key == "settings" ? settings : more
-            popup.bezelStyle = .texturedRounded
-            item.view = popup
-        } else {
-            item.image = NSImage(systemSymbolName: symbols[key] ?? "circle", accessibilityDescription: item.label)
-            item.target = self
-            item.action = #selector(activateItem(_:))
-            item.visibilityPriority = ["back", "forward", "sync"].contains(key) ? .high : .standard
+        if key == "more" {
+            let item = NSMenuToolbarItem(itemIdentifier: identifier)
+            item.label = "更多操作"
+            item.toolTip = item.label
+            item.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: item.label)
+            item.showsIndicator = false
+            overflow = item
+            updateItems()
+            return item
         }
-        items[key] = item
-        rebuildMenus()
-        updateEnabled()
+        guard let action = actions[key] else { return nil }
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.label = action.label
+        item.toolTip = key == "search" ? action.label + "（⌘K）" : action.label
+        item.image = NSImage(systemSymbolName: action.icon, accessibilityDescription: item.label)
+        item.target = self
+        item.action = #selector(activateItem(_:))
+        item.autovalidates = false
+        if key == "back" || key == "forward" { historyItems[key] = item }
+        updateItems()
         return item
     }
 
-    @objc private func activateItem(_ sender: NSToolbarItem) {
-        onAction?(sender.itemIdentifier.rawValue, sender.view)
-    }
-
-    @objc private func activateMenu(_ sender: NSMenuItem) {
-        guard let command = sender.representedObject as? String else { return }
-        onAction?(command, settings.superview)
-    }
-
-    func update(_ state: ReaderWebState) {
+    func update(state: ReaderWebState?, area: DesktopPresentation.Area, hasCourse: Bool, busy: Bool, workflow: Bool) {
         self.state = state
-        ready = true
-        title.stringValue = state.title
-        title.toolTip = state.path
-        items["counterpart"]?.toolTip = state.counterpart
-        items["pin"]?.image = NSImage(systemSymbolName: state.pinned ? "pin.fill" : "pin", accessibilityDescription: state.pinned ? "取消置顶" : "置顶")
-        rebuildMenus()
-        updateEnabled()
-    }
-
-    func setAvailability(project: Bool, busy: Bool, ready: Bool? = nil) {
-        projectReady = project
+        self.area = area
+        project = hasCourse
         self.busy = busy
-        if let ready { self.ready = ready }
-        updateEnabled()
+        self.workflow = workflow
+        updateItems()
     }
 
-    func setSyncStatus(_ message: String) {
-        items["sync"]?.toolTip = message
-    }
+    private func updateItems() {
+        let reading = area == .reader
+        historyItems["back"]?.isEnabled = reading && state?.canBack == true
+        historyItems["forward"]?.isEnabled = reading && state?.canForward == true
 
-    private func updateEnabled() {
-        for (key, item) in items {
-            switch key {
-            case "sync": item.isEnabled = projectReady && !busy
-            case "back": item.isEnabled = ready && state?.canBack == true
-            case "forward": item.isEnabled = ready && state?.canForward == true
-            case "counterpart": item.isEnabled = ready && !(state?.counterpart.isEmpty ?? true)
-            case "pin": item.isEnabled = ready && state?.hasDocument == true
-            case "title", "more", "courses": item.isEnabled = true
-            default: item.isEnabled = ready
-            }
-        }
-        more.isEnabled = true
-        settings.isEnabled = ready
-        rebuildMenus()
-    }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let available = reading && state?.hasDocument == true
+        menu.addItem(menuItem("历史记录", "history", enabled: state?.history.isEmpty == false))
+        menu.addItem(menuItem("对应笔记或题目", "counterpart", enabled: available && state?.counterpart.isEmpty == false))
+        let pinned = state?.pinned == true
+        menu.addItem(menuItem(pinned ? "取消置顶" : "置顶本文", "pin", enabled: available))
+        menu.addItem(.separator())
 
-    private func rebuildMenus() {
-        let reading = NSMenu()
-        reading.autoenablesItems = false
-        reading.addItem(withTitle: "阅读设置", action: nil, keyEquivalent: "")
-        let choices: [(String, String, Bool)] = [
-            ("本页目录", "outline", state?.outline == true),
-            ("知识关联", "graph", state?.panel == "graph" && state?.outline == true),
+        let readingMenu = NSMenu()
+        readingMenu.autoenablesItems = false
+        let options = [
+            ("本页目录", "outline", state?.outline == true && state?.panel != "graph"),
+            ("知识关联", "graph", state?.outline == true && state?.panel == "graph"),
             ("课程术语库", "glossary", false),
             ("三维预览", "previews", state?.previews == true),
             ("沉浸阅读", "immersive", state?.immersive == true),
             ("放大正文（\(Int((state?.zoom ?? 1) * 100))%）", "zoomIn", false),
             ("缩小正文", "zoomOut", false),
-            ("上一篇（[）", "previous", false), ("下一篇（]）", "next", false)
+            ("上一篇", "previous", false), ("下一篇", "next", false)
         ]
-        for (label, command, checked) in choices {
-            let item = NSMenuItem(title: label, action: #selector(activateMenu(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = command
-            item.state = checked ? .on : .off
-            item.isEnabled = ready
-            reading.addItem(item)
+        for (title, command, enabled) in options {
+            let item = menuItem(title, command, enabled: available)
+            item.state = enabled ? .on : .off
+            readingMenu.addItem(item)
         }
-        settings.menu = reading
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        menu.addItem(withTitle: "更多", action: nil, keyEquivalent: "")
-        for (label, command) in [("刷新课程", "sync"), ("课程仓库…", "courses"), ("添加课程…", "add"), ("打开本地课程…", "project"), ("GitHub 设置…", "connection"), ("运行本地课程工作流…", "workflow"), ("显示或隐藏日志", "logs")] {
-            let item = NSMenuItem(title: label, action: #selector(activateMenu(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = command
-            item.isEnabled = command == "workflow" ? workflowAvailable && !busy : (["logs", "courses", "add", "project", "connection"].contains(command) || (!busy && projectReady))
-            menu.addItem(item)
-        }
-        more.menu = menu
+        let readingItem = NSMenuItem(title: "阅读设置", action: nil, keyEquivalent: "")
+        readingItem.submenu = readingMenu
+        readingItem.isEnabled = available
+        menu.addItem(readingItem)
+        menu.addItem(menuItem(area == .tasks ? "返回课程阅读" : "打开课程任务", "agent"))
+        menu.addItem(.separator())
+        menu.addItem(menuItem("刷新课程", "sync", enabled: project && !busy))
+        menu.addItem(menuItem("课程仓库…", "courses"))
+        menu.addItem(menuItem("添加课程…", "add"))
+        menu.addItem(menuItem("打开本地课程…", "project"))
+        menu.addItem(.separator())
+        menu.addItem(menuItem("GitHub 设置…", "connection"))
+        menu.addItem(menuItem("运行本地课程工作流…", "workflow", enabled: workflow && !busy))
+        menu.addItem(menuItem("显示或隐藏日志", "logs"))
+        overflow?.menu = menu
+    }
+
+    private func menuItem(_ title: String, _ command: String, enabled: Bool = true) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: #selector(activateMenu(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = command
+        item.isEnabled = enabled
+        return item
+    }
+
+    @objc private func activateItem(_ sender: NSToolbarItem) {
+        onAction?(sender.itemIdentifier.rawValue)
+    }
+
+    @objc private func activateMenu(_ sender: NSMenuItem) {
+        if let command = sender.representedObject as? String { onAction?(command) }
     }
 }

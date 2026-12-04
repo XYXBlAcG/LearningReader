@@ -12,7 +12,11 @@ test("appearance preview renders actual reader Markdown, math, and tables withou
       const request = new URL(url);
       assert.equal(request.hostname, "reader.test");
       assert.ok(request.pathname.startsWith("/reader/"));
-      return fs.promises.readFile(path.join(root, request.pathname.slice("/reader/".length)));
+      const controller = new AbortController();
+      const data = fs.promises.readFile(path.join(root, request.pathname.slice("/reader/".length)), {
+        signal: controller.signal,
+      });
+      return Object.assign(data, { abort: () => controller.abort() });
     }
   }
   const issues = [];

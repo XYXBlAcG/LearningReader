@@ -119,6 +119,7 @@ struct AIQuotePreview: View {
 struct AIAttachmentPicker: ViewModifier {
     @Binding var draft: AIAttachmentDraft
     let disabled: Bool
+    var buttonSymbol = "paperclip"
     @State private var picking = false
     @State private var media: AIImageSource?
     @State private var issue: String?
@@ -147,7 +148,7 @@ struct AIAttachmentPicker: ViewModifier {
                     Button("添加文件", systemImage: "doc") { picking = true }
                         .disabled(draft.files.count >= AIAttachmentDraft.fileLimit)
                 } label: {
-                    Image(systemName: "paperclip").font(.title3).frame(width: 38, height: 44)
+                    Image(systemName: buttonSymbol).font(.title3).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("添加图片或文件")
                 .disabled(disabled || draft.loading)

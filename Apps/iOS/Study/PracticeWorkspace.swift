@@ -38,6 +38,21 @@ final class PracticeWorkspace:NSObject,ObservableObject,UNUserNotificationCenter
             saveToolboxRecalls(catalog.cards.flatMap{$0.recalls(courseID:courseID)},enroll:false)
         }catch is CancellationError{}catch{issue=error.localizedDescription}
     }
+    func saveChoices(_ records: [ChoicePracticeRecord], source: StudySource) {
+        do {
+            guard let store else { throw CocoaError(.fileReadUnknown) }
+            if try store.saveChoices(records, source: source, includeNewMistakes: settings.automaticMistakes) {
+                items = store.items
+            }
+        } catch { issue = error.localizedDescription }
+    }
+    func markChoicesDiscussed(_ ids: Set<UUID>) {
+        do {
+            guard let store else { throw CocoaError(.fileReadUnknown) }
+            try store.markChoicesDiscussed(ids)
+            items = store.items
+        } catch { issue = error.localizedDescription }
+    }
     func captureCheckpoint(_ location:CheckpointLocation,courseID:String) {
         guard settings.automaticMistakes else {return}
         perform {
@@ -125,12 +140,19 @@ final class PracticeWorkspace:NSObject,ObservableObject,UNUserNotificationCenter
                 return (origin.anchor, item.id)
             }, uniquingKeysWith: { first, _ in first })
             let ids = recalls.compactMap { byAnchor[$0.source.anchor] }
-            if let current = store.englishSession?.current, ids.contains(current),
-               let session = store.englishSession, Set(session.ids.dropFirst(session.position)).isSubset(of: Set(ids)) { return }
             if !ids.isEmpty { try store.startSession(ids: ids, passes: EnglishReviewPolicy.passesPerSession) }
         }
     }
+    func beginDueVocabulary(now: Date = .now) {
+        guard englishSession?.current == nil else { return }
+        let ids = store?.due(now: now, subject: .english).map(\.id) ?? []
+        guard !ids.isEmpty else { return }
+        perform { try store?.startSession(ids: ids, passes: EnglishReviewPolicy.passesPerSession) }
+    }
     func configureEnglish(_ settings: EnglishReviewSettings) { perform { try store?.configureEnglish(settings) } }
+    func chooseVocabularyMeaning(_ meaning: String, for id: UUID) {
+        perform { try store?.revealVocabularyChoice(meaning, for: id) }
+    }
     func reveal(_ visible: Bool, subject: PracticeSubject = .general) { perform { try store?.revealSession(visible, subject: subject) } }
     func deferCurrent(subject: PracticeSubject = .general) { perform { try store?.deferCurrent(subject: subject) } }
     func goBack(subject: PracticeSubject = .general) { perform { try store?.goBack(subject: subject) } }

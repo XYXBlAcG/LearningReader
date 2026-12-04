@@ -176,7 +176,7 @@ struct ClassroomChatView: View {
                     Menu {
                         Button("重新回答", systemImage: "arrow.clockwise") { session.retry() }.disabled(session.running)
                         Button("复制对话", systemImage: QuestionActionIcon.copy.symbol) { UIPasteboard.general.string = session.transcript;toast.show("已复制对话",icon:QuestionActionIcon.copy.symbol) }
-                    } label: { Image(systemName: "ellipsis.circle") }
+                    } label: { Image(systemName: "ellipsis.circle").appMenuIcon() }
                 }
             }
             .dismissKeyboardToolbar()

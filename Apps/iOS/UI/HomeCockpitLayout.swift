@@ -10,14 +10,15 @@ struct HomeCockpitLayout: View {
     let weekly: WeeklyPracticeRows?
     let date: Date
     let focusSummary: FocusSummary?
+    let visibility: HomeVisibility
+    let onHide: (String, String) -> Void
+    let canResumeVocabulary: Bool
     let recommendations: [StudyRecommendation]
     let recommendationMinutes: Int?
-    let recommendationBored: Bool
     let onFocus: () -> Void
     let onRecommendation: (StudyRecommendation) -> Void
     let onRecommendationMinutes: (Int?) -> Void
     let onRefreshRecommendations: () -> Void
-    let onBoredRecommendations: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -31,9 +32,15 @@ struct HomeCockpitLayout: View {
                     .foregroundStyle(.secondary)
             }
             .foregroundStyle(AppTheme.homeInk)
-            continueCard
-            focusTile
-            recommendationCard
+            if visibility.shows("continue") {
+                continueCard.homeHideAction { onHide("continue", "继续学习") }
+            }
+            if visibility.shows("focus") {
+                focusTile.homeHideAction { onHide("focus", "专注") }
+            }
+            if visibility.shows("recommendations"), !recommendations.isEmpty {
+                recommendationCard
+            }
             if hasSchedule && !dynamicTypeSize.isAccessibilitySize {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: 24) {
@@ -53,7 +60,17 @@ struct HomeCockpitLayout: View {
     }
 
     private var hasSchedule: Bool {
-        dashboard.reviewAction != nil || dashboard.review.englishDue > 0 || !dashboard.chapters.isEmpty || weekly != nil
+        scheduleShowsReview || scheduleShowsEnglish || !visibleChapters.isEmpty || weekly != nil
+    }
+
+    private var showsReview: Bool { dashboard.reviewAction != nil && visibility.shows("review") }
+    private var showsEnglish: Bool {
+        (dashboard.review.englishDue > 0 || canResumeVocabulary) && visibility.shows("english")
+    }
+    private var scheduleShowsReview: Bool { showsReview && !(visibility.shows("continue") && visibility.resume == .review) }
+    private var scheduleShowsEnglish: Bool { showsEnglish && !(visibility.shows("continue") && visibility.resume == .vocabulary) }
+    private var visibleChapters: [ChapterReview] {
+        dashboard.chapters.filter { visibility.shows("chapter:" + $0.id.uuidString) }
     }
 
     private var stacked: some View {
@@ -64,48 +81,68 @@ struct HomeCockpitLayout: View {
     }
 
     private var actionsPanel: some View {
-        HomeActionPanel(onOpen: actions.onDestination, onTask: onAssistantTask)
+        HomeActionPanel(onOpen: actions.onDestination, onTask: onAssistantTask,
+                        preference: Binding(get: { visibility.preference }, set: { visibility.preference = $0 }),
+                        hidden: visibility.hidden, hide: onHide, restore: visibility.restore)
     }
 
     private var schedule: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("今日安排").font(.headline).accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 12) {
-                if let id = dashboard.reviewAction {
+                if scheduleShowsReview, let id = dashboard.reviewAction {
                     CatalogRow(title: dashboard.sessionCurrent == nil ? "今日复习" : "继续复习",
                                subtitle: "\(dashboard.due.count) 项待复习", symbol: "star",
                                tint: AppTheme.review, action: { actions.onReview(id) })
+                        .homeHideAction { onHide("review", "题目复习") }
                 }
-                if dashboard.review.englishDue > 0 {
-                    CatalogRow(title: "英语复习", subtitle: "\(dashboard.review.englishDue) 个词条到期",
+                if scheduleShowsEnglish {
+                    CatalogRow(title: canResumeVocabulary ? "继续背词" : "英语复习",
+                               subtitle: canResumeVocabulary ? nil : "\(dashboard.review.englishDue) 个词条到期",
                                symbol: HomeDestination.englishReview.symbol, tint: AppTheme.review,
-                               action: { actions.onDestination(.englishReview) })
+                               action: { actions.onDestination(.englishContinue) })
+                        .homeHideAction { onHide("english", "英语复习") }
                 }
-                if !dashboard.chapters.isEmpty { chaptersGroup }
+                if !visibleChapters.isEmpty { chaptersGroup }
                 weekly
             }
-            .padding(14)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+            .background(AppTheme.homeSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(AppTheme.homeBorder, lineWidth: 1)
+            }
         }
     }
 
     private var continueCard: some View {
-        Button(action: dashboard.hasCourse ? actions.onContinue : actions.onCourses) {
+        let resume = visibility.resume
+        let review = resume == .review && showsReview
+        let english = resume == .vocabulary && showsEnglish
+        let ready = dashboard.hasCourse || review || english
+        let title = english ? "继续背词" : review ? "继续复习" : (dashboard.hasCourse ? "继续学习" : "添加课程")
+        let detail = english ? "英语词卡" : review ? "题目复习" : (dashboard.currentDocumentTitle ?? "开始学习")
+        return Button {
+            if english { actions.onDestination(.englishContinue) }
+            else if review, let id = dashboard.reviewAction { actions.onReview(id) }
+            else if dashboard.hasCourse { actions.onContinue() }
+            else { actions.onCourses() }
+        } label: {
             VStack(alignment: .leading, spacing: 16) {
-                Label(dashboard.hasCourse ? "继续学习" : "添加课程", systemImage: "book")
+                Label(title, systemImage: english ? "rectangle.stack" : review ? "star" : "book")
                     .font(.subheadline.weight(.semibold))
                 HStack(alignment: .center, spacing: 14) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(dashboard.hasCourse ? (dashboard.currentDocumentTitle ?? "打开课程") : "开始学习")
+                        Text(detail)
                             .font(.title2.weight(.bold))
                             .fixedSize(horizontal: false, vertical: true)
-                        if let course = dashboard.currentDocumentCourse {
+                        if !english, !review, let course = dashboard.currentDocumentCourse {
                             Text(course).font(.subheadline).foregroundStyle(AppTheme.homeInk.opacity(0.77))
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: dashboard.hasCourse ? "arrow.right" : "plus")
+                    Image(systemName: ready ? "arrow.right" : "plus")
                         .font(.body.weight(.semibold))
                         .frame(width: 44, height: 44)
                         .background(AppTheme.accent.opacity(0.18), in: Circle())
@@ -115,13 +152,12 @@ struct HomeCockpitLayout: View {
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
             .foregroundStyle(AppTheme.homeInk)
-            .background {
-                let shape = RoundedRectangle(cornerRadius: 28)
-                shape.fill(.regularMaterial)
-                shape.fill(LinearGradient(colors: [AppTheme.accent.opacity(0.24), AppTheme.accent.opacity(0.06)],
-                                          startPoint: .topLeading, endPoint: .bottomTrailing))
+            .background(AppTheme.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .strokeBorder(AppTheme.accent.opacity(0.16), lineWidth: 1)
             }
-            .contentShape(RoundedRectangle(cornerRadius: 28))
+            .contentShape(RoundedRectangle(cornerRadius: 26))
         }
         .buttonStyle(CatalogPressStyle())
         .accessibilityElement(children: .combine)
@@ -147,7 +183,11 @@ struct HomeCockpitLayout: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .catalogCard(radius: 22)
+            .background(AppTheme.homeSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(AppTheme.homeBorder, lineWidth: 1)
+            }
         }
         .buttonStyle(CatalogPressStyle())
     }
@@ -156,6 +196,7 @@ struct HomeCockpitLayout: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text("现在可以做什么").font(.headline).accessibilityAddTraits(.isHeader)
+                    .homeHideAction { onHide("recommendations", "现在可以做什么") }
                 Spacer(minLength: 8)
                 Button("换一批", systemImage: "arrow.triangle.2.circlepath") { onRefreshRecommendations() }
                     .font(.caption)
@@ -181,10 +222,6 @@ struct HomeCockpitLayout: View {
                     .foregroundStyle(recommendationMinutes == nil ? .white : Color.secondary)
                     .buttonStyle(.plain)
                 Spacer(minLength: 0)
-                Button("随便看看", systemImage: "shuffle") { onBoredRecommendations() }
-                    .font(.caption2.weight(.medium))
-                    .buttonStyle(.plain)
-                    .foregroundStyle(recommendationBored ? AppTheme.assistant : .secondary)
             }
             if let main = recommendations.first {
                 Button { onRecommendation(main) } label: {
@@ -212,8 +249,7 @@ struct HomeCockpitLayout: View {
                     .background(AppTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
                 .buttonStyle(CatalogPressStyle())
-            } else {
-                Text("暂时没有可推荐的内容。").font(.caption).foregroundStyle(.secondary)
+                .homeHideAction { onHide(main.id, main.title) }
             }
             ForEach(Array(recommendations.dropFirst().prefix(2))) { recommendation in
                 Button { onRecommendation(recommendation) } label: {
@@ -227,18 +263,24 @@ struct HomeCockpitLayout: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
+                .homeHideAction { onHide(recommendation.id, recommendation.title) }
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .catalogCard(radius: 24)
+        .background(AppTheme.homeSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(AppTheme.homeBorder, lineWidth: 1)
+        }
     }
 
     private var chaptersGroup: some View {
-        DisclosureGroup("待回顾章节 · \(dashboard.chapters.count) 项") {
-            ForEach(dashboard.chapters) { item in
+        DisclosureGroup("待回顾章节 · \(visibleChapters.count) 项") {
+            ForEach(visibleChapters) { item in
                 CatalogRow(title: item.source.title, subtitle: item.due.formatted(date: .abbreviated, time: .omitted),
                            symbol: "clock.arrow.circlepath", tint: AppTheme.assistant, action: { actions.onChapter(item) })
+                    .homeHideAction { onHide("chapter:" + item.id.uuidString, item.source.title) }
             }
         }
         .font(.subheadline)
@@ -246,7 +288,7 @@ struct HomeCockpitLayout: View {
 }
 
 enum HomeDestination: String, Identifiable, CaseIterable {
-    case assistant, courses, records, tools, english, englishReview, classroom, materials, glossary, toolbox
+    case assistant, courses, records, tools, english, englishReview, englishContinue, classroom, materials, glossary, toolbox
 
     var id: Self { self }
 
@@ -267,7 +309,8 @@ enum HomeDestination: String, Identifiable, CaseIterable {
         case .records: "学习记录"
         case .tools: "更多工具"
         case .english: "英语试卷"
-        case .englishReview: "英语复习"
+        case .englishReview: "英语词卡"
+        case .englishContinue: "继续背词"
         case .classroom: "课堂"
         case .materials: "本地资料"
         case .glossary: "课程术语库"
@@ -291,7 +334,7 @@ enum HomeDestination: String, Identifiable, CaseIterable {
         case .records: "clock.arrow.circlepath"
         case .tools: "square.grid.2x2"
         case .english: "doc.text"
-        case .englishReview: "rectangle.stack"
+        case .englishReview, .englishContinue: "rectangle.stack"
         case .classroom: "pencil.and.list.clipboard"
         case .materials: "folder"
         case .glossary: "text.book.closed"
@@ -309,7 +352,7 @@ struct HomeToolsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("学习") { buttons([.english, .classroom, .materials]) }
+                Section("学习") { buttons([.englishReview, .english, .classroom, .materials]) }
                 let tools = HomeDestination.courseTools(hasGlossary: hasGlossary, hasToolbox: hasToolbox)
                 if !tools.isEmpty {
                     Section("当前课程") { buttons(tools) }

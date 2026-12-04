@@ -72,8 +72,25 @@ public struct AIProfile: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+public enum ExplanationPromptMode: String, Codable, CaseIterable, Sendable {
+    case system, custom
+
+    public var title: String {
+        switch self {
+        case .system: "系统提示词"
+        case .custom: "自定义提示词"
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = ExplanationPromptMode(rawValue: raw) ?? .system
+    }
+}
+
 public struct AISettings: Codable, Equatable, Sendable {
     public var profiles: [AIProfile] = []
+    public var explanationMode: ExplanationPromptMode?
     public var textProfileID: UUID?
     public var imageProfileID: UUID?
     public var actions: [AISelectionAction] = [.explain]
@@ -87,7 +104,7 @@ public struct AISettings: Codable, Equatable, Sendable {
     public var updatedAt: Date?
     public init() { }
     private enum CodingKeys: String, CodingKey {
-        case autoSaveExplanations, socraticExplanations, profiles, textProfileID, imageProfileID, textPrompt, actions, askForContext, includeDocumentByDefault, imagePrompt, teachingRules, formulaRules, updatedAt
+        case autoSaveExplanations, socraticExplanations, profiles, textProfileID, imageProfileID, textPrompt, actions, askForContext, includeDocumentByDefault, imagePrompt, teachingRules, formulaRules, explanationMode, updatedAt
     }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -103,6 +120,7 @@ public struct AISettings: Codable, Equatable, Sendable {
         imagePrompt = try values.decode(String.self, forKey: .imagePrompt)
         teachingRules = try values.decodeIfPresent(String.self, forKey: .teachingRules) ?? AIPrompts.teaching
         formulaRules = try values.decodeIfPresent(String.self, forKey: .formulaRules) ?? AIPrompts.formulas
+        explanationMode = try values.decodeIfPresent(ExplanationPromptMode.self, forKey: .explanationMode)
     }
     public func encode(to encoder: Encoder) throws {
         var values=encoder.container(keyedBy:CodingKeys.self)
@@ -117,6 +135,7 @@ public struct AISettings: Codable, Equatable, Sendable {
         try values.encode(imagePrompt,forKey:.imagePrompt)
         try values.encode(teachingRules,forKey:.teachingRules)
         try values.encode(formulaRules,forKey:.formulaRules)
+        try values.encodeIfPresent(explanationMode,forKey:.explanationMode)
         try values.encodeIfPresent(updatedAt,forKey:.updatedAt)
     }
     public func profile(forImage image: Bool) -> AIProfile? {

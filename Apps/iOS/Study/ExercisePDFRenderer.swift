@@ -21,6 +21,7 @@ struct ExercisePrintStyle {
     var answerColumns=2
     var answerPagesPerSheet=1
     var blankPageWhenOdd=false
+    var answerSheet=false
     var inset:CGFloat {CGFloat(min(35,max(8,marginMM))*72/25.4)}
     var answerInset:CGFloat {CGFloat(min(35,max(8,answerMarginMM))*72/25.4)}
 }
@@ -46,6 +47,16 @@ final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
         }
         try Task.checkCancellation()
         guard let output=PDFDocument(data:questions),output.pageCount>0 else {throw ReaderError.course("试卷没有可打印的页面。")}
+        if style.answerSheet, paper.questionCount > 0,
+           let sheet = try await answerSheet(count: paper.questionCount, title: paper.title),
+           let rendered = try await renderSection(.questions, paper: sheet, header: header, footer: footer, inset: style.inset,
+                                                  fontSize: style.fontSize, columns: 1, tex: style.tex),
+           let sheetDocument = PDFDocument(data: rendered) {
+            try Task.checkCancellation()
+            for index in 0..<sheetDocument.pageCount {
+                if let page = sheetDocument.page(at: index) { output.insert(page, at: output.pageCount) }
+            }
+        }
         let hasAnswers = try await web.readerJavaScript("return ReaderPaperHasAnswers", world: .page) as? Bool == true
         if hasAnswers, let answers = try await renderSection(.answers, paper: paper, header: header, footer: footer, inset: style.answerInset, fontSize: style.answerFontSize, columns: style.answerColumns, tex: style.tex) {
             try Task.checkCancellation()
@@ -76,6 +87,14 @@ final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
             """#, arguments: ["source": source], world: .page)
         guard let result else { throw ReaderError.invalidIndex }
         return try JSONDecoder().decode([StudyQuestion].self, from: JSONSerialization.data(withJSONObject: result))
+    }
+
+    func answerSheet(count: Int, title: String) async throws -> ExercisePaper? {
+        try await loadPage()
+        let result = try await web.readerJavaScript("return ReaderPaper.answerSheet(title,count)",
+                                                    arguments: ["title": title, "count": count], world: .page)
+        guard let result else { return nil }
+        return try JSONDecoder().decode(ExercisePaper.self, from: JSONSerialization.data(withJSONObject: result))
     }
 
     func compose(_ questions: [WeeklyPracticeQuestion], title: String, answers: Bool) async throws -> ExercisePaper {

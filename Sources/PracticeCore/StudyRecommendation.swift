@@ -23,7 +23,6 @@ public struct StudyRecommendation: Identifiable, Equatable, Sendable {
         case openDocument(StudyDocumentRef)
         case englishReview
         case classroom
-        case focus(StudyDocumentRef, minutes: Int)
         case browseCourses
     }
 
@@ -42,14 +41,13 @@ public struct StudyRecommendationContext: Sendable {
     public var englishDue: Int
     public var classroomDrafts: Int
     public var availableMinutes: Int?
-    public var bored: Bool
     public var seed: UInt64
     public var now: Date
 
     public init(items: [PracticeItem] = [], documents: [StudyDocumentRef] = [],
                 recentDocumentKeys: Set<String> = [], chaptersDue: [StudyDocumentRef] = [],
                 englishDue: Int = 0, classroomDrafts: Int = 0, availableMinutes: Int? = nil,
-                bored: Bool = false, seed: UInt64 = 0, now: Date = Date()) {
+                seed: UInt64 = 0, now: Date = Date()) {
         self.items = items
         self.documents = documents
         self.recentDocumentKeys = recentDocumentKeys
@@ -57,14 +55,14 @@ public struct StudyRecommendationContext: Sendable {
         self.englishDue = englishDue
         self.classroomDrafts = classroomDrafts
         self.availableMinutes = availableMinutes
-        self.bored = bored
         self.seed = seed
         self.now = now
     }
 }
 
 public enum StudyRecommendationEngine {
-    public static func make(_ context: StudyRecommendationContext, limit: Int = 3) -> [StudyRecommendation] {
+    public static func make(_ context: StudyRecommendationContext, limit: Int = 3,
+                            excluding: Set<String> = []) -> [StudyRecommendation] {
         var candidates: [(recommendation: StudyRecommendation, score: Int)] = []
         let general = context.items.filter { $0.subject == .general }
 
@@ -120,20 +118,6 @@ public enum StudyRecommendationEngine {
                                      title: "继续读：\(next.title)",
                                      reason: "最近没读这一节，接着往下走一点",
                                      minutes: 20, action: .openDocument(next)), 42))
-            candidates.append((.init(id: "focus:" + next.key,
-                                     title: "专注读 25 分钟：\(next.title)",
-                                     reason: "开一个 25 分钟专注，读完再离开",
-                                     minutes: 25, action: .focus(next, minutes: 25)), 48))
-        }
-
-        let unexplored = notes.isEmpty ? context.documents : notes
-        if !unexplored.isEmpty {
-            let random = unexplored[Int(context.seed % UInt64(unexplored.count))]
-            candidates.append((.init(id: "random:" + random.key,
-                                     title: "随机翻一节：\(random.title)",
-                                     reason: "不知道做什么时，随机换一个主题",
-                                     minutes: 15, action: .openDocument(random)),
-                               context.bored ? 88 : 18))
         }
 
         if context.documents.isEmpty && due.isEmpty && weak.isEmpty {
@@ -144,10 +128,11 @@ public enum StudyRecommendationEngine {
         }
 
         let filtered = candidates.filter { candidate in
+            guard !excluding.contains(candidate.recommendation.id) else { return false }
             guard let available = context.availableMinutes else { return true }
             return candidate.recommendation.minutes <= available
         }
-        let pool = filtered.isEmpty ? fallback(context) : filtered
+        let pool = filtered.isEmpty ? fallback(context).filter { !excluding.contains($0.recommendation.id) } : filtered
         return pool.sorted { lhs, rhs in
             let left = lhs.score + jitter(lhs.recommendation.id, seed: context.seed)
             let right = rhs.score + jitter(rhs.recommendation.id, seed: context.seed)

@@ -3,6 +3,12 @@ import AICore
 @testable import PracticeCore
 
 final class StudyRecommendationTests: XCTestCase {
+    func testHiddenRecommendationsAreExcludedBeforeTakingLimit() {
+        let context = StudyRecommendationContext(englishDue: 8, classroomDrafts: 1)
+        let result = StudyRecommendationEngine.make(context, limit: 1, excluding: ["english"])
+        XCTAssertEqual(result.map(\.action), [.classroom])
+    }
+
     private func store() throws -> PracticeStore {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
         return try PracticeStore(url: url)
@@ -60,30 +66,6 @@ final class StudyRecommendationTests: XCTestCase {
         let actions = result.map(\.action)
         XCTAssertTrue(actions.contains(.englishReview))
         XCTAssertTrue(actions.contains(.classroom))
-    }
-
-    func testBoredModePrefersRandomExploration() {
-        let documents = [document("甲", path: "a.md"), document("乙", path: "b.md"), document("丙", path: "c.md")]
-        let result = StudyRecommendationEngine.make(.init(documents: documents, bored: true, seed: 1, now: Date()))
-        XCTAssertTrue(result.first?.id.hasPrefix("random:") == true)
-        XCTAssertTrue(result.first?.reason.contains("随机") == true)
-    }
-
-    func testRandomChoiceIsStableForSameSeedAndVariesAcrossSeeds() {
-        let documents = [document("甲", path: "a.md"), document("乙", path: "b.md"), document("丙", path: "c.md")]
-        let first = StudyRecommendationEngine.make(.init(documents: documents, bored: true, seed: 0, now: Date()))
-        let second = StudyRecommendationEngine.make(.init(documents: documents, bored: true, seed: 0, now: Date()))
-        XCTAssertEqual(first.map(\.id), second.map(\.id))
-        let other = StudyRecommendationEngine.make(.init(documents: documents, bored: true, seed: 1, now: Date()))
-        XCTAssertNotEqual(first.first?.id, other.first?.id)
-    }
-
-    func testFocusCandidateRespectsAvailableTime() {
-        let documents = [document("定积分", path: "note.md")]
-        let short = StudyRecommendationEngine.make(.init(documents: documents, availableMinutes: 15, now: Date()))
-        XCTAssertFalse(short.contains { if case .focus = $0.action { return true } else { return false } })
-        let long = StudyRecommendationEngine.make(.init(documents: documents, availableMinutes: 30, now: Date()))
-        XCTAssertTrue(long.contains { if case .focus = $0.action { return true } else { return false } })
     }
 
     func testEmptyContextSuggestsAddingACourse() {

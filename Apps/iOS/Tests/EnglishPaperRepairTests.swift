@@ -90,7 +90,7 @@ final class EnglishPaperRepairTests: XCTestCase {
         XCTAssertNotNil(try store.response(EnglishPaperRepair.Checkpoint.self, id: id))
         try store.removeResponse(id)
         XCTAssertNil(try store.response(EnglishPaperRepair.Checkpoint.self, id: id))
-        guard case .englishGeneration(let courseID, _, _, _, _, _, _) = try store.load(id) else {
+        guard case .englishGeneration(let courseID, _, _, _, _, _, _, _) = try store.load(id) else {
             return XCTFail("Expected the generation input to remain")
         }
         XCTAssertEqual(courseID, "english")

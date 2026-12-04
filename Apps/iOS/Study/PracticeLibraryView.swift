@@ -9,6 +9,9 @@ struct PracticeLibraryView:View {
     private let journal: LearningJournal
     private let classroom: ClassroomWorkspace
     let onReadingHistory: () -> Void
+    let onChoiceBatch: ([PracticeItem]) -> Void
+    let onChoiceSource: (StudySource) -> Void
+    @State private var showingChoiceMistakes = false
     @State private var report = false
     @State private var sourceLabels:[String:String]=[:]
     private var courseTitles: [String: String] {
@@ -23,11 +26,15 @@ struct PracticeLibraryView:View {
     @State private var course = ""
     @State private var kind = ""
     init(model: ReaderModel, journal: LearningJournal, classroom: ClassroomWorkspace,
-         onReadingHistory: @escaping () -> Void) {
+         onReadingHistory: @escaping () -> Void,
+         onChoiceBatch: @escaping ([PracticeItem]) -> Void,
+         onChoiceSource: @escaping (StudySource) -> Void) {
         self.model = model
         self.journal = journal
         self.classroom = classroom
         self.onReadingHistory = onReadingHistory
+        self.onChoiceBatch = onChoiceBatch
+        self.onChoiceSource = onChoiceSource
     }
     private var visible:[PracticeItem] {
         practice.items
@@ -35,7 +42,7 @@ struct PracticeLibraryView:View {
                 switch filter {
                 case 0: return !item.isRemoved && item.subject == .general && item.scheduled && item.card.due <= Date()
                 case 1: return !item.isRemoved && item.favorite
-                case 2: return !item.isRemoved && item.mistake
+                case 2: return !item.isRemoved && item.mistake && item.choice == nil
                 default: return item.isRemoved
                 }
             }
@@ -49,11 +56,24 @@ struct PracticeLibraryView:View {
                 Picker("范围",selection:$filter){Text("今日复习").tag(0);Text("收藏").tag(1);Text("错题集").tag(2);Text("已移除").tag(3)}.pickerStyle(.segmented)
                 Picker("来源课程", selection: $course) {
                     Text("全部课程").tag("")
-                    ForEach(Array(Set(practice.items.compactMap { $0.source?.courseID })).sorted(), id: \.self) { id in
-                        Text(courseTitles[id] ?? "课程 " + String(id.suffix(6))).tag(id)
+                    ForEach(model.library.sources) { source in
+                        Text(source.title).tag(source.id)
                     }
                 }
                 Picker("类型", selection: $kind) { Text("全部").tag(""); Text("题目").tag("question"); Text("知识点").tag("knowledge"); Text("工具卡").tag("toolbox") }
+                if filter == 2 {
+                    Button {
+                        showingChoiceMistakes = true
+                    } label: {
+                        LabeledContent("选择题错题", value: String(practice.items.filter {
+                            $0.choice != nil && $0.mistake && !$0.isRemoved && (course.isEmpty || $0.source?.courseID == course)
+                        }.count))
+                    }
+                    .navigationDestination(isPresented: $showingChoiceMistakes) {
+                        ChoiceMistakesView(courseTitles: courseTitles, initialCourse: course,
+                                            onBatch: onChoiceBatch, onSource: onChoiceSource)
+                    }
+                }
                 if filter == 0 {
                     Text("到期 \(visible.count) 题 · 每轮最多 \(practice.settings.dailyLimit) 题").foregroundStyle(.secondary)
                     if let id = practice.session?.current ?? visible.first?.id {
@@ -113,7 +133,7 @@ struct PracticeLibraryView:View {
                     }
                 }
             }
-            .sheet(isPresented: $report) { PersonalReportView(courses: model.library.sources, journal: journal, classroom: classroom) }
+            .sheet(isPresented: $report) { StudyReportHubView(model: model, journal: journal, classroom: classroom) }
             .fileExporter(isPresented:$exporting,document:StudyDataDocument(data:Data((practice.summary()+"\n\n## 已保存的 AI 讲解\n\n"+library.records.map{$0.title+" · "+$0.updatedAt.formatted()}.joined(separator:"\n")).utf8)),contentType:UTType(importedAs:"net.daringfireball.markdown"),defaultFilename:"知序学习摘要.md"){result in if case .failure(let error)=result {practice.issue=error.localizedDescription}}
             .alert("学习记录",isPresented:Binding(get:{practice.issue != nil},set:{if !$0 {practice.issue=nil}})){Button("知道了"){practice.issue=nil}}message:{Text(practice.issue ?? "")}
         }

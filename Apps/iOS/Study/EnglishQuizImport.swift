@@ -61,6 +61,33 @@ struct EnglishQuizImport: Sendable, Identifiable {
 }
 
 extension ReaderModel {
+    func vocabularyImportCourse(preferred: String?) async throws -> CourseSource {
+        await start()
+        if let preferred, let existing = library.sources.first(where: { $0.id == preferred }) { return existing }
+        return try await localVocabularyCourse()
+    }
+
+    private func localVocabularyCourse() async throws -> CourseSource {
+        let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                  appropriateFor: nil, create: true)
+        let root = support.appendingPathComponent("LearningReader/PersonalEnglish", isDirectory: true)
+        if let existing = library.sources.first(where: { $0.localPath == root.path }) { return existing }
+        guard !preparing, draft == nil else { throw ReaderError.course("请先完成当前课程导入。") }
+        try await BackgroundWork.run {
+            let lesson = root.appendingPathComponent("exercises", isDirectory: true)
+            try FileManager.default.createDirectory(at: lesson, withIntermediateDirectories: true)
+            let manifest = CourseManifest(schemaVersion: 1, title: "我的英语", entry: "exercises/README.md",
+                                          sections: [.init(kind: .exercise, path: "exercises", title: "课文练习")], assets: [])
+            try JSONEncoder().encode(manifest).write(to: root.appendingPathComponent("course.json"), options: .atomic)
+            try Data("# 我的英语\n".utf8).write(to: lesson.appendingPathComponent("README.md"), options: .atomic)
+        }
+        await previewLocal(root, markdown: false, excluding: [])
+        guard draft?.source.localPath == root.path, let course = await acceptDraft(selectAfterImport: false) else {
+            throw ReaderError.course(issue ?? "无法创建本地英语课程。")
+        }
+        return course
+    }
+
     func saveEnglishQuizReview(_ input: EnglishQuizImport, source: CourseSource) async throws {
         let target = try await agentCourseTarget(courseID: source.id, path: input.path)
         let snapshot = try await agentSnapshot(courseID: source.id)
@@ -68,7 +95,20 @@ extension ReaderModel {
         guard checked.path == input.path, checked.previous == input.previous else {
             throw ReaderError.course("课程文件已变动，请重新预览。")
         }
+        if input.previous == input.data { return }
         if let previous = input.previous {
+            if source.localPath != nil {
+                try await withLocalRepository(source) { root in
+                    let course = source.configuration.root.isEmpty ? root : try CoursePath.file(source.configuration.root, in: root)
+                    let file = try CoursePath.file(input.path, in: course)
+                    try await BackgroundWork.run {
+                        guard try Data(contentsOf: file) == previous else { throw ReaderError.course("课程文件已变动，请重新预览。") }
+                        try input.data.write(to: file, options: .atomic)
+                    }
+                }
+                if selected?.id == source.id { await refreshSelected() }
+                return
+            }
             let store = SnapshotStore(directory: sourceDirectory(source))
             let workspace = courseWorkspace(source)
             try await BackgroundWork.run {

@@ -17,6 +17,7 @@ struct ExerciseExportView:View {
     @AppStorage("paperAnswerColumns") private var answerColumns=2
     @AppStorage("paperAnswerPagesPerSheet") private var answerPagesPerSheet=1
     @AppStorage("paperBlankPageWhenOdd") private var blankPageWhenOdd=false
+    @AppStorage("paperAnswerSheet") private var answerSheet=false
     @State private var answers=false
     @State private var space="medium"
     @State private var generating=false
@@ -39,7 +40,8 @@ struct ExerciseExportView:View {
                     Stepper("页边距 \(Int(marginMM)) mm",value:$marginMM,in:8...35)
                     Toggle("保留完整正文",isOn:$fullBody)
                 }.disabled(generating)
-                Section("答案页") {
+                Section("答案与答题卡") {
+                    Toggle("附加答题卡",isOn:$answerSheet)
                     Toggle("答案另起页附后",isOn:$answers)
                     Stepper("字号 \(Int(answerFontSize)) pt",value:$answerFontSize,in:7...14)
                     Stepper("页边距 \(Int(answerMarginMM)) mm",value:$answerMarginMM,in:6...30)
@@ -81,7 +83,7 @@ struct ExerciseExportView:View {
                     guard let raw else {throw ReaderError.invalidIndex}
                     let prepared=try JSONDecoder().decode(ExercisePaper.self,from:JSONSerialization.data(withJSONObject:raw))
                     paper=prepared
-                    let data=try await renderer.export(prepared,header:header,footer:footer,style:ExercisePrintStyle(tex:tex,fontSize:fontSize,marginMM:marginMM,answerFontSize:answerFontSize,answerMarginMM:answerMarginMM,answerColumns:answerColumns,answerPagesPerSheet:answerPagesPerSheet,blankPageWhenOdd:blankPageWhenOdd))
+                    let data=try await renderer.export(prepared,header:header,footer:footer,style:ExercisePrintStyle(tex:tex,fontSize:fontSize,marginMM:marginMM,answerFontSize:answerFontSize,answerMarginMM:answerMarginMM,answerColumns:answerColumns,answerPagesPerSheet:answerPagesPerSheet,blankPageWhenOdd:blankPageWhenOdd,answerSheet:answerSheet))
                     try Task.checkCancellation()
                     let folder=FileManager.default.temporaryDirectory.appendingPathComponent("ExercisePDF/"+UUID().uuidString,isDirectory:true)
                     try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)

@@ -1,5 +1,7 @@
 # 知序 Agent 接口
 
+Mac 课程 Agent 的使用见[桌面工作区](使用指南.md#桌面工作区)，可用操作在[桌面工具注册表](../Apps/macOS/DesktopAgentTools.swift)定义。
+
 知序提供两种可由 Shortcuts、Siri、其他 App 或外部 AI 调用的入口：
 
 - URL Scheme：`zhixu://`

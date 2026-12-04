@@ -58,10 +58,29 @@ final class FocusStoreTests: XCTestCase {
     func testRestoringRunningSessionPausesAndCountsInterruption() throws {
         let first = FocusStore(root: root, now: day(0))
         first.start(kind: .review, title: "复习", plannedMinutes: 25, now: day(0))
+        first.checkpoint(now: day(0).addingTimeInterval(40))
         let restored = FocusStore(root: root, now: day(0).addingTimeInterval(120))
         XCTAssertEqual(restored.active?.interruptions, 1)
         XCTAssertNil(restored.active?.runningSince)
-        XCTAssertGreaterThanOrEqual(restored.active?.activeSeconds ?? 0, 120)
+        XCTAssertEqual(restored.active?.activeSeconds, 40)
+    }
+
+    func testInAppFocusSurvivesNavigationAndBackgroundPausesOnce() throws {
+        let focus = FocusStore(root: root, now: day(0))
+        focus.start(title: "学习", plannedMinutes: 1, mode: .inApp, now: day(0))
+        let id = focus.active?.id
+        focus.start(title: "另一个页面", plannedMinutes: 25, now: day(0))
+        XCTAssertEqual(focus.active?.id, id)
+        XCTAssertEqual(focus.active?.mode, .inApp)
+        focus.enterBackground(now: day(0).addingTimeInterval(20))
+        focus.enterBackground(now: day(0).addingTimeInterval(25))
+        XCTAssertEqual(focus.active?.interruptions, 1)
+        XCTAssertEqual(focus.elapsed(now: day(0).addingTimeInterval(100)), 20)
+        focus.resume(now: day(0).addingTimeInterval(100))
+        focus.finishIfDue(now: day(0).addingTimeInterval(140))
+        focus.finishIfDue(now: day(0).addingTimeInterval(141))
+        XCTAssertEqual(focus.sessions.map(\.activeSeconds), [60])
+        XCTAssertEqual(focus.latestResult?.id, id)
     }
 
     func testFinishingAutoCompletesWhenPlannedReached() throws {

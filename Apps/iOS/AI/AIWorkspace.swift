@@ -1,10 +1,17 @@
 import SwiftUI
 import AICore
 
+struct LearningMemoryImportResult: Codable, Equatable {
+    let changed: Int
+    let noteCount: Int
+}
+
 @MainActor
 final class AIWorkspace: ObservableObject {
     static let keyService = "chatgpt.nice114514.MathLearning.ai"
     @Published private(set) var settings = AISettings()
+    @Published private(set) var learningMemory = LearningMemory()
+    @Published private(set) var consolidatingMemory = false
     @Published private(set) var usage = AIUsageLedger()
     @Published var issue: String?
     let study=StudyWorkspace()
@@ -23,17 +30,167 @@ final class AIWorkspace: ObservableObject {
     private var homeIndex: HomeChatStore.Index?
     private var homePendingDrafts: [UUID: AIConversationDraft] = [:]
     private let store: AISettingsStore
+    private let legacyExplanationPreferencesURL: URL
+    private let memoryStore: LearningMemoryStore
+    private var consolidationTask: Task<Void, Never>?
     private let usageStore: AIUsageLedgerStore
 
     init() {
         let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("LearningReader/AI")
         homeChats = HomeChatStore(root: root)
         store = AISettingsStore(url: root.appendingPathComponent("settings.json"))
+        legacyExplanationPreferencesURL = root.appendingPathComponent("explanation-preferences.json")
+        memoryStore = LearningMemoryStore(url: root.appendingPathComponent("learning-memory.json"))
         usageStore = AIUsageLedgerStore(url: root.appendingPathComponent("usage.json"))
         do { settings = try store.load() }
         catch { issue = "无法读取 AI 设置：" + error.localizedDescription }
         do { usage = try usageStore.load() }
         catch { issue = "无法读取 AI 用量：" + error.localizedDescription }
+        do {
+            learningMemory = try memoryStore.load()
+            try migrateLegacyExplanationPreferences()
+        } catch { issue = "无法读取学习档案：" + error.localizedDescription }
+    }
+
+    private func migrateLegacyExplanationPreferences() throws {
+        guard FileManager.default.fileExists(atPath: legacyExplanationPreferencesURL.path) else { return }
+        struct Legacy: Decodable {
+            let instructions: String?
+            let contexts: [ExplanationContext]?
+        }
+        let data = try Data(contentsOf: legacyExplanationPreferencesURL)
+        let legacy = try JSONDecoder().decode(Legacy.self, from: data)
+        if learningMemory.contexts.isEmpty, let contexts = legacy.contexts {
+            learningMemory.contexts = contexts
+        }
+        if learningMemory.validatedInstructions == nil, let text = legacy.instructions, !text.isEmpty {
+            learningMemory.instructions = text
+        }
+        try memoryStore.save(learningMemory)
+        try FileManager.default.removeItem(at: legacyExplanationPreferencesURL)
+    }
+
+    func saveLearningMemory(_ memory: LearningMemory) {
+        do {
+            try memoryStore.save(memory)
+            learningMemory = memory
+            issue = nil
+        } catch { issue = "无法保存学习档案：" + error.localizedDescription }
+    }
+
+    func addLearnerNote(_ note: LearnerNote) {
+        var memory = learningMemory
+        memory.add(note)
+        saveLearningMemory(memory)
+    }
+
+    func updateLearnerNote(_ note: LearnerNote) {
+        var memory = learningMemory
+        memory.update(note)
+        saveLearningMemory(memory)
+    }
+
+    func deleteLearnerNote(_ id: UUID) {
+        var memory = learningMemory
+        memory.delete(id)
+        saveLearningMemory(memory)
+    }
+
+    func saveLearningContext(_ context: ExplanationContext) {
+        var memory = learningMemory
+        memory.saveContext(context)
+        saveLearningMemory(memory)
+    }
+
+    func deleteLearningContext(_ id: UUID) {
+        var memory = learningMemory
+        memory.deleteContext(id)
+        saveLearningMemory(memory)
+    }
+
+    func clearLearningMemory() {
+        var memory = learningMemory
+        memory.clear()
+        saveLearningMemory(memory)
+    }
+
+    func refineLearningText(_ text: String) async throws -> Int {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 12 else { throw AIError.generation("请多写几句学习情况，或导入一段文档。") }
+        struct Payload: Encodable {
+            let existing: [String]
+            let text: String
+        }
+        let payload = Payload(existing: learningMemory.activeNotes.map(\.summary), text: String(trimmed.prefix(30_000)))
+        let data = try JSONEncoder().encode(payload)
+        struct Reply: Decodable { let notes: [LearnerObservation] }
+        let response = try await structuredResponse(
+            system: AIPrompts.learningFromText,
+            message: .init(role: .user, text: String(decoding: data, as: UTF8.self)),
+            sessionID: UUID())
+        let reply = try JSONDecoder().decode(Reply.self, from: Data(response.utf8))
+        var memory = learningMemory
+        let merged = memory.merging(reply.notes)
+        memory = merged.profile
+        saveLearningMemory(memory)
+        return merged.changed
+    }
+
+    func runLearningImportTask(id: UUID, text: String) async throws {
+        if (try? AssistantResultStore.shared.load(LearningMemoryImportResult.self, id: id)) != nil { return }
+        let changed = try await refineLearningText(text)
+        try AssistantResultStore.shared.save(LearningMemoryImportResult(changed: changed,
+                                                                       noteCount: learningMemory.activeNotes.count), id: id)
+    }
+
+    func resumeLearningImportTask(_ destination: AssistantTaskDestination, text: String) -> Bool {
+        if (try? AssistantResultStore.shared.load(LearningMemoryImportResult.self, id: destination.id)) != nil { return true }
+        return AssistantBackgroundTasks.shared.start(destination, detail: "整理学习档案", input: .learningMemory(text: text)) { [weak self] in
+            guard let self else { return }
+            try await self.runLearningImportTask(id: destination.id, text: text)
+        }
+    }
+
+    func consolidateLearningMemory(force: Bool = false) async {
+        guard !consolidatingMemory else { return }
+        guard force || learningMemory.shouldConsolidate() else { return }
+        consolidatingMemory = true
+        defer { consolidatingMemory = false }
+        let evidence = LearningEvidenceBuilder.make(ai: self, memory: learningMemory)
+        guard force || evidence.hasContent else { return }
+        if !force, !learningMemory.shouldConsolidate(evidenceSignature: evidence.signature) { return }
+        struct Payload: Encodable {
+            let existing: [String]
+            let evidence: LearningEvidence
+        }
+        let payload = Payload(existing: learningMemory.activeNotes.sorted { $0.updatedAt > $1.updatedAt }.prefix(80).map(\.summary),
+                              evidence: evidence)
+        guard let data = try? JSONEncoder().encode(payload) else { return }
+        do {
+            struct Reply: Decodable { let notes: [LearnerObservation] }
+            let response = try await structuredResponse(
+                system: AIPrompts.learningConsolidation,
+                message: .init(role: .user, text: String(decoding: data, as: UTF8.self)),
+                sessionID: UUID())
+            let reply = try JSONDecoder().decode(Reply.self, from: Data(response.utf8))
+            var memory = learningMemory
+            let changed = memory.consolidate(reply.notes, evidenceSignature: evidence.signature)
+            saveLearningMemory(memory)
+            if force, changed == 0 { issue = "这次没有发现新的学习证据。" }
+        } catch is CancellationError {
+        } catch {
+            if force { issue = error.localizedDescription }
+        }
+    }
+
+    private func scheduleConsolidationIfNeeded() {
+        guard learningMemory.shouldConsolidate() else { return }
+        consolidationTask?.cancel()
+        consolidationTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            await self?.consolidateLearningMemory()
+        }
     }
 
     func beginHomeConversation(for material: AIMaterial, includeDocument: Bool) throws {
@@ -215,6 +372,16 @@ final class AIWorkspace: ObservableObject {
         catch { issue = error.localizedDescription }
     }
 
+    var explanationMode: ExplanationPromptMode {
+        settings.explanationMode ?? .system
+    }
+
+    func useExplanationMode(_ mode: ExplanationPromptMode) {
+        var updated = settings
+        updated.explanationMode = mode
+        update(updated)
+    }
+
     func remove(_ profile: AIProfile) {
         do {
             var updated = settings
@@ -234,8 +401,20 @@ final class AIWorkspace: ObservableObject {
             throw material.image == nil ? AIError.configuration : AIError.imageUnsupported
         }
         let citations = includeDocument ? AICitationBuilder.sources(for: material) : []
-        let system=AIPrompts.system(settings:settings,image:material.image != nil,action:action,socratic:settings.socraticExplanations)+(citations.isEmpty ? "":"\n\n"+AICitationBuilder.instruction(citations))
+        let courseID = material.source?.courseID ?? material.chapter?.source.courseID
+        let topicText = [material.title, material.chapter?.title, material.source?.path]
+            .compactMap { $0 }.joined(separator: " ")
+        let context = learningMemory.useInExplanations
+            ? learningMemory.matchingContext(courseID: courseID, topicText: topicText) : nil
+        let humanities = context?.humanitiesFocus != nil
+        let memory = learningMemory.learningSection(courseID: courseID, courseName: material.chapter?.title,
+                                                    topicText: topicText)
+        let system = AIPrompts.system(settings: settings, image: material.image != nil, action: action,
+                                      socratic: settings.socraticExplanations, humanities: humanities,
+                                      learningMemory: memory)
+            + (citations.isEmpty ? "" : "\n\n" + AICitationBuilder.instruction(citations))
         let session=AIConversation(title:material.title,profile:profile,key:try key(for:profile),system:system,initial:try material.message(includeDocument:includeDocument, comment: comment),actionTitle:action.title,material:material,action:action,socratic:settings.socraticExplanations,citationSources:citations)
+        session.supportsInteractiveChoices = true
         if !temporary { track(session,autoSave:autoSave) }
         return session
     }
@@ -245,6 +424,7 @@ final class AIWorkspace: ObservableObject {
         return session
     }
     private func track(_ session: AIConversation, autoSave: Bool = true, home: Bool = false) {
+        session.supportsInteractiveChoices = true
         var activeVersion: UUID?
         var attempt: UUID?
         session.onUpdate = { [weak self, weak session] record in
@@ -284,6 +464,7 @@ final class AIWorkspace: ObservableObject {
                     if version.status == .interrupted, saved { self.interruptedConversations[version.id] = session }
                     AssistantBackgroundTasks.shared.finish(version.id, attempt: attempt, success: saved && version.status == .complete,
                         cancelled: version.status == .stopped, issue: saved ? version.issue : self.issue, error: session.interruption)
+                    if version.status == .complete { self.scheduleConsolidationIfNeeded() }
                 }
             }
         }

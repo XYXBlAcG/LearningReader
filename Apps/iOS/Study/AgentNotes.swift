@@ -194,7 +194,7 @@ struct AgentNoteEditor: View {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Button("删除笔记", systemImage: "trash", role: .destructive) { confirmDelete = true }
-                } label: { Image(systemName: "ellipsis.circle") }
+                } label: { Image(systemName: "ellipsis.circle").appMenuIcon() }
             }
         }
         .onAppear {
@@ -235,7 +235,9 @@ struct AgentConversationPanel: View {
     @ObservedObject var notes: AgentNoteStore
     var showsClose = true
     var onClose: (() -> Void)? = nil
+    var hubTab: Binding<AssistantTab>? = nil
     @EnvironmentObject private var ai: AIWorkspace
+    @Environment(\.hubBottomInset) private var hubBottomInset
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var runner:AgentRunner
     @ObservedObject var sessions:AgentConversationStore
@@ -255,10 +257,11 @@ struct AgentConversationPanel: View {
     @State private var quickQuestion = ""
     @State private var quickAsked = ""
 
-    init(notes: AgentNoteStore, initialNoteID: UUID? = nil, onClose: (() -> Void)? = nil, showsClose: Bool = true, runner:AgentRunner,sessions:AgentConversationStore,conversationID:UUID) {
+    init(notes: AgentNoteStore, initialNoteID: UUID? = nil, onClose: (() -> Void)? = nil, showsClose: Bool = true, hubTab: Binding<AssistantTab>? = nil, runner:AgentRunner,sessions:AgentConversationStore,conversationID:UUID) {
         self.runner=runner;self.sessions=sessions;self.conversationID=conversationID
         self.notes = notes
         self.showsClose = showsClose
+        self.hubTab = hubTab
         self.onClose = onClose
         _command = Binding(get:{sessions.conversations.first{$0.id==conversationID}?.draft ?? ""},set:{sessions.updateDraft(conversationID,$0)})
         _path = State(initialValue: initialNoteID.map { [$0] } ?? [])
@@ -307,7 +310,7 @@ struct AgentConversationPanel: View {
                         .frame(maxWidth: 720, alignment: .leading)
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, 20)
-                        .padding(.top, 16)
+                        .padding(.top, hubTab == nil ? 16 : 52)
                         .padding(.bottom, 12)
                     }
                     .scrollDismissesKeyboard(.interactively)
@@ -316,21 +319,21 @@ struct AgentConversationPanel: View {
                 composer
             }
             .background(Color(uiColor:.systemBackground))
+            .overlay(alignment: .topTrailing) {
+                if hubTab != nil, path.isEmpty {
+                    agentActions.padding(.top, 8).padding(.trailing, 14)
+                }
+            }
             .navigationTitle(sessions.selected?.title ?? "知序 Agent")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Color(uiColor:.systemBackground), for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
+            .toolbar(hubTab == nil ? .visible : .hidden, for: .navigationBar)
             .toolbar {
-                if showsClose { ToolbarItem(placement: .cancellationAction) { Button("完成") { close() } } }
+                if showsClose, hubTab == nil { ToolbarItem(placement: .cancellationAction) { Button("完成") { close() } } }
                 ToolbarItemGroup(placement:.primaryAction) {
-                    Menu {
-                        Button("新建会话",systemImage:"square.and.pencil"){sessions.create()}
-                        Button("管理会话",systemImage:"bubble.left.and.bubble.right"){conversations=true}
-                        Button("任务历史",systemImage:"clock.arrow.circlepath"){history=true}
-                        Button("归档当前对话",systemImage:"archivebox"){sessions.archive(conversationID,true)}.disabled(runner.running)
-                        Button("清空当前对话",systemImage:"trash",role:.destructive){clearConversation=true}.disabled(runner.command.isEmpty)
-                    }label:{Image(systemName:"clock.arrow.circlepath")}.accessibilityLabel("对话管理")
-                    Button("习题草稿",systemImage:"doc.text"){exercises=true}
+                    managementMenu
+                    exercisesButton
                 }
             }
             .confirmationDialog("清空当前 Agent 对话？",isPresented:$clearConversation,titleVisibility:.visible){
@@ -493,6 +496,32 @@ struct AgentConversationPanel: View {
             }
         }
         .padding(.top, 8)
+    }
+
+    private var agentActions: some View {
+        HStack(spacing: 8) {
+            managementMenu
+                .padding(8)
+                .background(.regularMaterial, in: Circle())
+            exercisesButton
+                .labelStyle(.iconOnly)
+                .frame(width: 34, height: 34)
+                .background(.regularMaterial, in: Circle())
+        }
+    }
+
+    private var managementMenu: some View {
+        Menu {
+            Button("新建会话",systemImage:"square.and.pencil"){sessions.create()}
+            Button("管理会话",systemImage:"bubble.left.and.bubble.right"){conversations=true}
+            Button("任务历史",systemImage:"clock.arrow.circlepath"){history=true}
+            Button("归档当前对话",systemImage:"archivebox"){sessions.archive(conversationID,true)}.disabled(runner.running)
+            Button("清空当前对话",systemImage:"trash",role:.destructive){clearConversation=true}.disabled(runner.command.isEmpty)
+        }label:{Image(systemName:"clock.arrow.circlepath")}.accessibilityLabel("对话管理")
+    }
+
+    private var exercisesButton: some View {
+        Button("习题草稿",systemImage:"doc.text"){exercises=true}
     }
 
     private var composer: some View {

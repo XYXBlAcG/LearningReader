@@ -46,6 +46,12 @@ struct AISettingsView: View {
                     NavigationLink("讲解提示词") { AIPromptEditor() }
                 }
                 Section("讲解方式") {
+                    NavigationLink {
+                        LearningMemoryView()
+                    } label: {
+                        LabeledContent("学习档案与讲解偏好",
+                                       value: workspace.learningMemory.isEmpty ? "未建立" : "\(workspace.learningMemory.activeNotes.count) 条观察")
+                    }
                     Toggle("先提示后答案",isOn:Binding(get:{workspace.settings.socraticExplanations},set:{value in var settings=workspace.settings;settings.socraticExplanations=value;workspace.update(settings)}))
                 }
                 Section("本地讲解") {
@@ -162,29 +168,65 @@ struct AIProfileEditor: View {
 struct AIPromptEditor: View {
     @EnvironmentObject private var workspace: AIWorkspace
     @Environment(\.dismiss) private var dismiss
+    @State private var section: SectionKind = .teaching
     @State private var image = ""
     @State private var teaching = ""
     @State private var formulas = ""
+
+    private enum SectionKind: String, CaseIterable {
+        case teaching = "教学", formulas = "公式", image = "图片"
+    }
+
+    private var draft: Binding<String> {
+        switch section {
+        case .teaching: $teaching
+        case .formulas: $formulas
+        case .image: $image
+        }
+    }
+
     var body: some View {
-        Form {
-            Section { NavigationLink("编辑长按菜单任务") { AIActionSettingsView() } }
-            Section("图片讲题") { TextEditor(text: $image).frame(minHeight: 130) }
-            Section("教学规范") { TextEditor(text: $teaching).frame(minHeight: 240) }
-            Section("公式规范") { TextEditor(text: $formulas).frame(minHeight: 200) }
-            Section {
-                Button("恢复默认规范与图片提示词") { image = AIPrompts.image; teaching = AIPrompts.teaching; formulas = AIPrompts.formulas }
+        VStack(spacing: 14) {
+            Picker("提示词", selection: $section) {
+                ForEach(SectionKind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            TextEditor(text: draft)
+                .accessibilityLabel(section.rawValue + "提示词")
+                .scrollContentBackground(.hidden)
+                .padding(10)
+                .background(.background, in: .rect(cornerRadius: 16))
+        }
+        .padding(16)
+        .background(AppTheme.pageBackground)
+        .navigationTitle("编辑提示词")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("保存") {
+                    var settings = workspace.settings
+                    settings.teachingRules = teaching
+                    settings.formulaRules = formulas
+                    settings.imagePrompt = image
+                    workspace.update(settings)
+                    if workspace.issue == nil { dismiss() }
+                }
+            }
+            ToolbarItem(placement: .secondaryAction) {
+                Button("填入系统模板", systemImage: "arrow.counterclockwise") {
+                    switch section {
+                    case .teaching: teaching = AIPrompts.teaching
+                    case .formulas: formulas = AIPrompts.formulas
+                    case .image: image = AIPrompts.image
+                    }
+                }
             }
         }
-        .navigationTitle("讲解提示词")
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("保存") {
-            var settings = workspace.settings; settings.imagePrompt = image
-            settings.teachingRules = teaching; settings.formulaRules = formulas
-            workspace.update(settings)
-            if workspace.issue == nil { dismiss() }
-        } } }
-        .task {
+        .onAppear {
             image = workspace.settings.imagePrompt
-            teaching = workspace.settings.teachingRules; formulas = workspace.settings.formulaRules
+            teaching = workspace.settings.teachingRules
+            formulas = workspace.settings.formulaRules
         }
+        .dismissKeyboardToolbar()
     }
 }

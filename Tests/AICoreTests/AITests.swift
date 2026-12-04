@@ -106,6 +106,7 @@ final class AITests: XCTestCase {
 
     func testCustomTeachingAndFormulaRulesReplaceDefaultsInEveryProtocol() throws {
         var settings = AISettings()
+        settings.explanationMode = .custom
         settings.teachingRules = "只提供启发式问题"
         settings.formulaRules = "使用自定义公式风格"
         settings.actions[0].prompt = "自定义文字任务"
@@ -124,6 +125,16 @@ final class AITests: XCTestCase {
         }
         settings.teachingRules = ""; settings.formulaRules = ""
         XCTAssertFalse(AIPrompts.system(settings: settings, image: false).contains("\\frac"))
+    }
+
+    func testStandardPromptModeIgnoresStoredCustomRules() {
+        var settings = AISettings()
+        settings.explanationMode = .system
+        settings.teachingRules = "不应出现的自定义规范"
+        settings.formulaRules = "不应出现的自定义公式"
+        let prompt = AIPrompts.system(settings: settings, image: false)
+        XCTAssertFalse(prompt.contains("不应出现"))
+        XCTAssertTrue(prompt.contains("先“直觉”"))
     }
 
     func testExistingSettingsGainEditableDefaultsWithoutLosingServicesOrPrompts() throws {

@@ -2,153 +2,111 @@ import SwiftUI
 import UIKit
 import Combine
 
-struct ReaderFocusTimerBar: View {
+struct FocusTimerBar: View {
     @EnvironmentObject private var focus: FocusStore
-    let onEnd: () -> Void
-    @State private var now = Date()
-    @State private var showsTime = false
-    @State private var hideTimeTask: Task<Void, Never>?
-    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    let onOpen: () -> Void
 
     var body: some View {
-        if let session = focus.active {
-            let remaining = max(0, session.plannedSeconds - focus.elapsed(now: now))
-            HStack(spacing: 12) {
-                Image(systemName: "timer").font(.callout).foregroundStyle(AppTheme.assistant)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(showsTime ? "专注阅读 · \(timeText(remaining))" : "专注阅读").font(.caption.weight(.semibold))
-                    Text(session.title).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Button {
-                    if showsTime {
-                        showsTime = false
-                    } else {
-                        revealTime()
+        if let session = focus.active, session.mode == .inApp {
+            TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                HStack(spacing: 12) {
+                    Button(action: onOpen) {
+                        Label {
+                            Text(session.runningSince == nil ? "专注已暂停" : "专注进行中")
+                                .fontWeight(.semibold)
+                            Text(focusTime(session.plannedSeconds - focus.elapsed(now: timeline.date)))
+                                .monospacedDigit()
+                        } icon: { Image(systemName: "timer") }
                     }
-                } label: {
-                    Image(systemName: showsTime ? "eye.slash" : "clock")
-                        .font(.caption)
+                    .buttonStyle(.plain)
+                    .accessibilityHint("打开计时页")
+                    Spacer(minLength: 0)
+                    Button(session.runningSince == nil ? "继续" : "暂停",
+                           systemImage: session.runningSince == nil ? "play.fill" : "pause.fill") {
+                        if session.runningSince == nil { focus.resume() } else { focus.pause() }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .frame(minWidth: 44, minHeight: 44)
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel(showsTime ? "隐藏时间" : "显示时间")
-                Spacer(minLength: 0)
-                Button(session.runningSince == nil ? "继续" : "暂停") {
-                    if session.runningSince == nil { focus.resume(now: Date()) } else { focus.pause(now: Date()) }
-                }
-                .font(.caption.weight(.medium))
-                Button("结束") { onEnd() }
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(AppTheme.review)
+                .padding(.horizontal, 16)
+                .font(.footnote)
+                .background(.regularMaterial, in: Capsule())
+                .frame(maxWidth: 380)
+                .padding(.horizontal, 16)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(.ultraThinMaterial, in: Capsule())
-            .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
-            .padding(.horizontal, 20)
-            .onReceive(timer) { value in
-                now = value
-                if focus.elapsed(now: value) >= session.plannedSeconds {
-                    focus.finish(completed: true, now: value)
-                    onEnd()
-                }
+        } else if let result = focus.latestResult, result.mode == .inApp {
+            Button(action: onOpen) {
+                Label(result.completed ? "查看专注小结" : "查看专注记录", systemImage: "checkmark.circle")
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 44)
+                    .background(.regularMaterial, in: Capsule())
             }
-            .onDisappear { hideTimeTask?.cancel() }
+            .buttonStyle(.plain)
         }
     }
+}
 
-    private func revealTime() {
-        showsTime = true
-        hideTimeTask?.cancel()
-        hideTimeTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
-            guard !Task.isCancelled else { return }
-            showsTime = false
-        }
-    }
-
-    private func timeText(_ seconds: Int) -> String {
-        String(format: "%02d:%02d", seconds / 60, seconds % 60)
-    }
+private func focusTime(_ seconds: Int) -> String {
+    let value = max(0, seconds)
+    return String(format: "%02d:%02d", value / 60, value % 60)
 }
 
 struct FocusSessionView: View {
     @EnvironmentObject private var focus: FocusStore
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var scenePhase
     @State private var customMinutes = 45
     @State private var durationTag = 25
     @State private var kind = FocusSession.Kind.free
     @State private var now = Date()
-    @State private var finished = false
+    @State private var exitConfirmation = false
     @State private var endConfirmation = false
     @State private var timeRevealed = false
     @State private var hideTimeTask: Task<Void, Never>?
-    @State private var restRemaining: Int?
-    @StateObject private var ambience = FocusAmbience()
-    @AppStorage("focusAmbienceSound") private var ambienceSoundRaw = FocusAmbienceSound.none.rawValue
-    @AppStorage("focusAmbienceVolume") private var ambienceVolume = 0.35
+    @State private var skippedRest = false
+    @AppStorage(FocusAmbienceSound.soundKey) private var ambienceSoundRaw = FocusAmbienceSound.none.rawValue
+    @AppStorage(FocusAmbienceSound.volumeKey) private var ambienceVolume = 0.35
     @AppStorage("focusCustomMinutes") private var storedCustomMinutes = 45
+    @AppStorage("focusMode") private var mode: FocusSession.Mode = .timer
 
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-    private let initialTitle: String?
-    private let autoStart: Bool
-    @State private var autoStarted = false
-
-    init(initialKind: FocusSession.Kind = .free, initialMinutes: Int = 25,
-         initialTitle: String? = nil, autoStart: Bool = false) {
-        _kind = State(initialValue: initialKind)
-        _durationTag = State(initialValue: [15, 25, 50].contains(initialMinutes) ? initialMinutes : 0)
-        _customMinutes = State(initialValue: initialMinutes)
-        self.initialTitle = initialTitle
-        self.autoStart = autoStart
-    }
-
     var body: some View {
-        ZStack {
-            ReviewSessionBackground(tint: AppTheme.assistant)
-            if finished, let session = focus.sessions.last {
-                summary(session)
-            } else if let session = focus.active {
-                running(session)
-            } else {
-                setup
+        GeometryReader { geometry in
+            ScrollView {
+                Group {
+                    if let session = focus.active {
+                        running(session)
+                    } else if let result = focus.latestResult {
+                        summary(result)
+                    } else {
+                        setup
+                    }
+                }
+                .frame(minHeight: geometry.size.height)
+                .frame(maxWidth: .infinity)
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .background { ReviewSessionBackground(tint: AppTheme.assistant) }
         }
-        .onReceive(timer) { value in
-            now = value
-            if let session = focus.active, focus.elapsed(now: value) >= session.plannedSeconds {
-                focus.finish(completed: true, now: value)
-                ambience.stop()
-                finished = true
-                beginRest()
-            } else if finished, let rest = restRemaining, rest > 0 {
-                restRemaining = rest - 1
-            }
-        }
-        .onAppear {
-            UIApplication.shared.isIdleTimerDisabled = true
-            if focus.active?.runningSince != nil {
-                startAmbienceIfNeeded()
-            } else if autoStart, !autoStarted {
-                autoStarted = true
-                startSession()
-            }
-        }
+        .onReceive(timer) { now = $0 }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             hideTimeTask?.cancel()
-            ambience.stop()
         }
         .onChange(of: durationTag) { _, value in
             if value == 0 { customMinutes = max(5, storedCustomMinutes) }
         }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                if focus.active?.runningSince != nil { startAmbienceIfNeeded() }
-            } else {
-                ambience.stop()
+        .onChange(of: focus.active?.runningSince, initial: true) { _, running in
+            UIApplication.shared.isIdleTimerDisabled = running != nil
+        }
+        .confirmationDialog("离开计时页？", isPresented: $exitConfirmation, titleVisibility: .visible) {
+            Button("暂停并返回") {
+                focus.pause()
+                dismiss()
             }
+            Button("结束并记录", role: .destructive) { focus.finish(completed: false) }
+            Button("留在计时页", role: .cancel) {}
         }
     }
 
@@ -164,6 +122,12 @@ struct FocusSessionView: View {
             Text("离开 App 会暂停并记录一次中断。")
                 .font(.subheadline).foregroundStyle(.secondary)
             VStack(spacing: 14) {
+                Picker("专注方式", selection: $mode) {
+                    ForEach(FocusSession.Mode.allCases, id: \.self) { item in
+                        Text(item.title).tag(item)
+                    }
+                }
+                .pickerStyle(.segmented)
                 Picker("时长", selection: $durationTag) {
                     Text("15 分钟").tag(15)
                     Text("25 分钟").tag(25)
@@ -239,14 +203,14 @@ struct FocusSessionView: View {
                     .animation(.linear(duration: 0.4), value: progress)
                 VStack(spacing: 4) {
                     if timeRevealed {
-                        Text(timeText(remaining))
+                        Text(focusTime(remaining))
                             .font(.system(size: 48, weight: .bold, design: .rounded).monospacedDigit())
                         Text(session.runningSince == nil ? "已暂停" : "剩余时间")
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
                         Text(session.runningSince == nil ? "已暂停" : "专注中")
                             .font(.title3.weight(.semibold))
-                        Text(session.runningSince == nil ? "轻点继续" : "轻点显示时间")
+                        Text("轻点显示时间")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -274,10 +238,8 @@ struct FocusSessionView: View {
                 Button(session.runningSince == nil ? "继续" : "暂停") {
                     if session.runningSince == nil {
                         focus.resume(now: Date())
-                        startAmbienceIfNeeded()
                     } else {
                         focus.pause(now: Date())
-                        ambience.stop()
                     }
                 }
                 .buttonStyle(.borderedProminent)
@@ -285,14 +247,17 @@ struct FocusSessionView: View {
                 Button("结束专注") { endConfirmation = true }
                     .buttonStyle(.bordered)
             }
+            FocusMusicControls()
+            Button(session.mode == .inApp ? "继续在知序学习" : "返回") {
+                if session.mode == .inApp { dismiss() } else { exitConfirmation = true }
+            }
+            .font(.subheadline)
             Spacer(minLength: 0)
         }
         .padding(24)
         .confirmationDialog("结束本次专注？", isPresented: $endConfirmation, titleVisibility: .visible) {
             Button("结束并记录", role: .destructive) {
                 focus.finish(completed: false, now: Date())
-                ambience.stop()
-                finished = true
             }
             Button("继续专注", role: .cancel) {}
         }
@@ -306,24 +271,25 @@ struct FocusSessionView: View {
                 .foregroundStyle(AppTheme.assistant)
                 .frame(width: 96, height: 96)
                 .background(AppTheme.assistant.opacity(0.12), in: Circle())
-            Text("专注完成").font(.title.bold())
+            Text(session.completed ? "专注完成" : "专注已记录").font(.title.bold())
             Text("本次 \(session.activeSeconds / 60) 分钟 · 中断 \(session.interruptions) 次")
                 .font(.subheadline).foregroundStyle(.secondary)
             let summary = focus.summary(now: Date())
             Text("本周累计 \(summary.weekMinutes) 分钟 · 连续 \(summary.streakDays) 天")
                 .font(.caption).foregroundStyle(.secondary)
-            if let rest = restRemaining {
+            if session.completed, !skippedRest, let endedAt = session.endedAt {
+                let rest = max(0, 300 - Int(now.timeIntervalSince(endedAt)))
                 VStack(spacing: 8) {
                     Label("休息一下", systemImage: "cup.and.saucer")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(AppTheme.assistant)
                     if rest > 0 {
-                        Text(timeText(rest))
+                        Text(focusTime(rest))
                             .font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
                         ProgressView(value: Double(300 - rest), total: 300)
                             .tint(AppTheme.assistant)
                             .frame(maxWidth: 220)
-                        Button("跳过休息") { restRemaining = nil }
+                        Button("跳过休息") { skippedRest = true }
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
@@ -334,7 +300,10 @@ struct FocusSessionView: View {
                 .frame(maxWidth: 300)
                 .catalogCard(radius: 20)
             }
-            Button("完成") { dismiss() }
+            Button("完成") {
+                focus.dismissResult()
+                dismiss()
+            }
                 .buttonStyle(.borderedProminent)
                 .tint(AppTheme.assistant)
                 .controlSize(.large)
@@ -357,27 +326,15 @@ struct FocusSessionView: View {
         }
     }
 
-    private func beginRest() {
-        restRemaining = 300
-    }
-
     private func startSession() {
         if durationTag == 0 { storedCustomMinutes = customMinutes }
-        focus.start(kind: kind, title: initialTitle ?? kind.title, plannedMinutes: effectiveMinutes)
+        focus.start(kind: kind, title: kind.title, plannedMinutes: effectiveMinutes, mode: mode)
         now = Date()
-        startAmbienceIfNeeded()
+        if mode == .inApp { dismiss() }
     }
 
     private var storedAmbience: FocusAmbienceSound {
         FocusAmbienceSound(rawValue: ambienceSoundRaw) ?? .none
     }
 
-    private func startAmbienceIfNeeded() {
-        ambience.volume = ambienceVolume
-        if storedAmbience != .none { ambience.start(storedAmbience, volume: ambienceVolume) }
-    }
-
-    private func timeText(_ seconds: Int) -> String {
-        String(format: "%02d:%02d", seconds / 60, seconds % 60)
-    }
 }

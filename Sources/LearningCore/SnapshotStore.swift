@@ -9,6 +9,11 @@ public struct CourseSnapshot: Identifiable, Sendable {
     public let derived: URL
     public var id: String { root.path + ":" + revision }
 
+    public func documentURL(path: String) throws -> URL {
+        guard CoursePath.valid(path), course.documents.contains(where: { $0.path == path }) else { throw ReaderError.invalidPath }
+        return try CoursePath.file(path, in: course.root)
+    }
+
     public func resource(path: String) throws -> URL {
         guard let decoded = path.removingPercentEncoding else { throw ReaderError.invalidPath }
         let relative = decoded.hasPrefix("/") ? String(decoded.dropFirst()) : decoded
@@ -38,6 +43,7 @@ public final class SnapshotStore: @unchecked Sendable {
     private static let installationLock = NSLock()
     private static let cacheFile = "IndexCache.plist"
     private static let localCacheFile = "IndexCache-local.plist"
+    private static let derivedFiles = ["index.json", "graph.json", "search-index.json", "checkpoints.json", "glossary.json", "document-paths.json", "config.js"]
     public let directory: URL
     public init(directory: URL) { self.directory = directory }
 
@@ -130,6 +136,16 @@ public final class SnapshotStore: @unchecked Sendable {
         return .init(revision: UUID().uuidString, root: root, course: course, derived: derived)
     }
 
+    public func cachedLocal(root: URL, configuration: ImportConfiguration) -> CourseSnapshot? {
+        let derived = directory.appendingPathComponent("local-derived")
+        guard let cache = try? Self.readCache(directory.appendingPathComponent(Self.localCacheFile)),
+              cache.configuration == configuration,
+              let fingerprint = cache.fingerprint,
+              Self.derivedFiles.allSatisfy({ FileManager.default.fileExists(atPath: derived.appendingPathComponent($0).path) })
+        else { return nil }
+        return .init(revision: fingerprint, root: root, course: Self.rebase(cache.course, root: root), derived: derived)
+    }
+
     private struct CourseIndexCache: Codable {
         let revision: String
         let configuration: ImportConfiguration
@@ -178,8 +194,7 @@ public final class SnapshotStore: @unchecked Sendable {
     }
 
     private static func ensureDerived(course: IndexedCourse, to directory: URL, force: Bool) throws {
-        let required = ["index.json", "graph.json", "search-index.json", "checkpoints.json", "glossary.json", "document-paths.json", "config.js"]
-        if !force && required.allSatisfy({ FileManager.default.fileExists(atPath: directory.appendingPathComponent($0).path) }) { return }
+        if !force && derivedFiles.allSatisfy({ FileManager.default.fileExists(atPath: directory.appendingPathComponent($0).path) }) { return }
         try writeDerived(course: course, to: directory)
     }
 

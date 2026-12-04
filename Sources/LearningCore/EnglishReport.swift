@@ -77,11 +77,32 @@ public struct EnglishReport: Sendable {
         let applicable = scores.reduce(0) { $0 + $1.possible }
         let pending = results.filter { $0.status == .pending }
         let guesses = results.filter { $0.guessed && [.correct, .incorrect].contains($0.status) }
-        return [
-            "已评分 \(scored) / \(applicable) 分",
-            "猜对 \(guesses.count { $0.status == .correct }) 题 · 猜错 \(guesses.count { $0.status == .incorrect }) 题",
-            "未答 \(results.count { $0.status == .unanswered }) 题 · 未交 \(results.count { $0.status == .draft }) 题 · 待批 \(pending.count) 题（\(pending.reduce(0) { $0 + $1.possible }) 分）"
-        ]
+        let correct = results.count { $0.status == .correct }
+        let incorrect = results.count { $0.status == .incorrect }
+        var lines: [String] = []
+        if applicable > 0 {
+            lines.append("得分 \(scored) / \(applicable)，正确率 \(Int((Double(scored) / Double(applicable) * 100).rounded()))%")
+        } else {
+            lines.append("已评分 \(scored) 分")
+        }
+        if correct + incorrect > 0 { lines.append("客观题：答对 \(correct) 题，答错 \(incorrect) 题") }
+        if !guesses.isEmpty {
+            lines.append("其中猜答 \(guesses.count) 题：猜对 \(guesses.count { $0.status == .correct }) 题 · 猜错 \(guesses.count { $0.status == .incorrect }) 题")
+        }
+        if pending.isEmpty {
+            lines.append("未答 \(results.count { $0.status == .unanswered }) 题 · 未交 \(results.count { $0.status == .draft }) 题")
+        } else {
+            lines.append("待批 \(pending.count) 题（\(pending.reduce(0) { $0 + $1.possible }) 分）· 未答 \(results.count { $0.status == .unanswered }) 题")
+        }
+        let bySkill = Dictionary(grouping: results.compactMap { result in
+            attempt.paper.questions.first { $0.id == result.questionID }.map { (result, $0) }
+        }, by: { $0.1.item.skills.first ?? "" })
+        if let weakest = bySkill
+            .filter({ !$0.key.isEmpty && $0.value.contains { $0.0.status == .incorrect } })
+            .max(by: { $0.value.count < $1.value.count }) {
+            lines.append("优先回看：\(Self.skillTitle(weakest.key))")
+        }
+        return lines
     }
 
     public var markdown: String { markdown(includeWritingDetails: true) }

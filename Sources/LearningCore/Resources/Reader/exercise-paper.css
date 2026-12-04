@@ -1,13 +1,14 @@
 * { box-sizing:border-box; }
 html,body { margin:0; padding:0; background:white; color:black; }
-body { font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif; font-size:11pt; line-height:1.65; }
-h1 { font-size:19pt; margin:0 0 16pt; }
-h2 { font-size:15pt; margin:16pt 0 8pt; }
-h3,h4,h5,h6 { font-size:12pt; margin:12pt 0 6pt; }
+body { font-family:"Songti SC",STSong,-apple-system,BlinkMacSystemFont,"PingFang SC",serif; font-size:11pt; line-height:1.72; font-variant-numeric:lining-nums; }
+h1 { font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif; font-size:20pt; font-weight:700; letter-spacing:0.4pt; margin:0 0 18pt; text-align:center; }
+h2 { font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif; font-size:14pt; font-weight:600; margin:18pt 0 8pt; padding-bottom:3pt; border-bottom:0.5pt solid #bbb; }
+h3,h4,h5,h6 { font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif; font-size:12pt; font-weight:600; margin:13pt 0 6pt; }
 h1,h2,h3,h4,h5,h6 { break-after:avoid; page-break-after:avoid; }
-p { margin:6pt 0; orphans:2; widows:2; }
-ol,ul { padding-left:24pt; }
-li { margin:8pt 0; }
+p { margin:5pt 0; orphans:2; widows:2; }
+li > p { margin:2pt 0; }
+ol,ul { padding-left:22pt; }
+li { margin:9pt 0; }
 li:has(>.paper-question) { break-inside:avoid; page-break-inside:avoid; }
 li::marker { font-weight:600; }
 .paper-question { break-inside:avoid; page-break-inside:avoid; }
@@ -49,3 +50,19 @@ body[data-section="answers"] .paper-answers { break-before:auto; page-break-befo
 body[data-section="answers"] .paper-answers h3 { font-size:1.05em; margin:6pt 0 3pt; }
 body[data-section="answers"] .paper-answers p { margin:3pt 0; }
 body[data-section="answers"] .paper-answers .math-source { break-inside:avoid; }
+
+/* ---------- 答题卡 ---------- */
+.paper-sheet h1 { font-size:17pt; letter-spacing:0.5pt; margin-bottom:10pt; }
+.paper-sheet-meta { font-size:11pt; margin:0 0 6pt; }
+.paper-sheet-tip { font-size:9pt; color:#555; margin:0 0 12pt; }
+.paper-sheet-grid { width:100%; border-collapse:separate; border-spacing:4pt; table-layout:fixed; }
+.paper-sheet-grid td { border:0.5pt solid #888; border-radius:3pt; padding:7pt 6pt; vertical-align:middle; }
+.paper-sheet-grid td.paper-sheet-empty { border:0; }
+.paper-sheet-number { display:inline-block; min-width:16pt; font-weight:600; font-size:10pt; }
+.paper-sheet-bubble {
+  display:inline-flex; align-items:center; justify-content:center;
+  width:15pt; height:15pt; margin-left:3pt;
+  border:0.5pt solid #666; border-radius:50%;
+  font-size:8pt; color:#333;
+}
+body[data-section="answers"] .paper-sheet { break-before:auto; page-break-before:auto; }

@@ -11,6 +11,17 @@ struct AppRelease: Identifiable {
 
 enum ReleaseNotes {
     static let all: [AppRelease] = [
+        .init(version: "2.24", date: "2026-12-04", title: "记忆、全屏助手与英语精读",
+              notes: [
+                "学习档案成为本地长期记忆：每天整理一次，纳入练习、英语作答与题目自评证据；按课程与主题保存讲解偏好，可编辑、暂缓或限定采集范围。",
+                "可以描述自己的学习情况或导入一段文档，由后台任务提炼成带适用条件的观察，再用于后续讲解。",
+                "问 AI、Agent 与任务合并为全屏助手：顶部三个切换、右上关闭，三页与全屏对话列表支持左右滑动。",
+                "阅读页「本页」工具保持独立抽屉，不再与 AI 混在一起。",
+                "英语阅读出题按六级难度重做：跨句推理、对抗性干扰项与极端词校验；试卷、课文与作答记录可按最新在前排序，词卡入口合并。",
+                "试卷导出改为衬线排版并可选附加答题卡。",
+                "首页可以关闭「继续学习」「开始专注」与「现在可以做什么」；推荐不再包含随机翻页与专注时长建议。",
+                "专注阅读隐藏系统状态栏与标签栏；移除测试反馈入口，隐私设置精简。"
+              ]),
         .init(version: "2.23", date: "2026-12-01", title: "专注、复盘与目录",
               notes: [
                 "首页专注支持自定义时长、环境音、休息倒计时；专注中默认隐藏时间，轻点或点「查看时间」短暂显示。",
@@ -99,12 +110,7 @@ struct ReleaseNotesView: View {
         .background(AppTheme.pageBackground)
         .navigationTitle("更新日志")
         .navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .bottom) {
-            Link("更早版本见 GitHub Tags", destination: URL(string: "https://github.com/XYXBlAcG/LearningReader/tags")!)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.vertical, 8)
-        }
+
     }
 }
 

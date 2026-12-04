@@ -171,8 +171,8 @@ public struct AgentToolDefinition:Encodable,Sendable {
         .init("read_conversation_turn","分页读取本会话之前一轮的用户请求、结果和工具记录，使用 previousTaskID；不能读取其他会话",["taskID","offset","limit"],required:["taskID"],scope:.context),
         .init("read_tool_result","重读本次任务的完整工具结果，不调用外部资源",["id","offset","limit"],required:["id"],scope:.context)
     ]
-    public static func validate(name:String,arguments:[String:String])throws {
-        guard let tool=all.first(where:{$0.name==name}) else{throw AIError.generation("未知工具："+name)}
+    public static func validate(name:String,arguments:[String:String],using definitions:[Self] = all)throws {
+        guard let tool=definitions.first(where:{$0.name==name}) else{throw AIError.generation("未知工具："+name)}
         let unknown = Set(arguments.keys).subtracting(tool.parameters).sorted()
         let missing = tool.required.filter { arguments[$0]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true }
         if !unknown.isEmpty { throw AIError.generation("\(name) 不支持参数：\(unknown.joined(separator: ", "))") }

@@ -1,5 +1,6 @@
 import AICore
 import LearningCore
+import PracticeCore
 
 @MainActor
 struct AssistantTaskRecovery {
@@ -36,14 +37,17 @@ struct AssistantTaskRecovery {
         case .englishReadingGrade(let materialID, let answers):
             return try EnglishPaperWorkspace.shared.gradeReading(materialID, in: destination.id, ai: ai,
                                                                  id: id, originalAnswers: answers)
-        case .englishGeneration(let courseID, let theme, let difficulty, let counts, let evidence, let mode, let randomTheme):
+        case .englishGeneration(let courseID, let theme, let difficulty, let counts, let evidence, let mode, let randomTheme, let organization):
             guard let source = model.library.sources.first(where: { $0.id == courseID }) else {
                 throw AIError.generation("英语课程已移除，请在课程仓库重新导入。")
             }
             return EnglishPaperGeneration.start(id: id, source: source, theme: theme, difficulty: difficulty,
-                                                counts: counts, evidence: evidence, mode: mode ?? .exam, randomTheme: randomTheme == true, ai: ai, model: model)
+                                                counts: counts, evidence: evidence, mode: mode ?? .exam, randomTheme: randomTheme == true,
+                                                organization: organization ?? .byKind, ai: ai, model: model)
         case .integral(let revision):
             return try ai.integralVerification.resumeTask(destination, revision: revision, ai: ai)
+        case .learningMemory(let text):
+            return ai.resumeLearningImportTask(destination, text: text)
         case nil:
             switch destination.kind {
             case .ask, .explanation:

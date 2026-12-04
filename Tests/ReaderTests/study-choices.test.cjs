@@ -231,3 +231,19 @@ test("leaves non-choice questions unchanged", () => {
     dom.window.close();
   }
 });
+
+test("collects all prior attempts matching a course question before mounting controls", () => {
+  const dom = reader();
+  try {
+    const { root, questions } = prepare(dom.window, choiceFixture);
+    const history = {
+      [questions[0].id]: [{ selected: ["A"], correct: false, at: 10 }, { selected: ["D"], correct: true, at: 20 }],
+      [questions[1].id]: [{ selected: ["A"], correct: false, at: 12 }],
+    };
+    const records = dom.window.ReaderStudyChoices.records(root, questions, { load: () => history });
+    assert.equal(records.length, 1);
+    assert.equal(records[0].attempts.length, 2);
+    assert.equal(records[0].correct.join(""), "D");
+    assert.equal(records[0].attempts[0].correct, false);
+  } finally { dom.window.close(); }
+});

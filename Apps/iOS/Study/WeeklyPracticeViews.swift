@@ -64,7 +64,7 @@ struct ScheduledStudySettingsView: View {
                                 if updated.enabled { updated.activationDay = updated.dayKey(.now) }
                                 if workspace.configure(updated) { toast.show(updated.enabled ? "排程已启用" : "排程已暂停") }
                             }
-                        } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("任务操作") }
+                        } label: { Image(systemName: "ellipsis.circle").appMenuIcon().accessibilityLabel("任务操作") }
                         .buttonStyle(.borderless)
                     }
                 }
@@ -153,15 +153,24 @@ private struct ScheduledStudyEditor: View {
                         TextField("范围或话题，留空按近期学习", text: $value.scope)
                     }
                     Picker("难度", selection: $value.difficulty) {
-                        ForEach(["基础", "适中", "较难"], id: \.self) { Text($0) }
+                        ForEach(["基础", "四级", "六级", "提高"], id: \.self) { Text($0) }
                     }
                     if value.kind.isEnglish {
                         ForEach(EnglishPaper.Item.Kind.allCases, id: \.self) { kind in
                             Stepper("\(kind.title) · \(value.englishCounts[kind.rawValue] ?? 0) 题",
                                     value: Binding(get: { value.englishCounts[kind.rawValue] ?? 0 }, set: { count in
                                         value.englishCounts[kind.rawValue] = count > 0 ? count : nil
-                                    }), in: 0...12)
+                                    }), in: 0...(kind.extended ? 3 : 12))
                         }
+                        Picker("题目关系", selection: Binding(get: { value.englishOrganization ?? .byKind },
+                                                              set: { value.englishOrganization = $0 })) {
+                            ForEach(EnglishPaperOrganization.allCases, id: \.self) { organization in
+                                Text(organization.title).tag(organization)
+                            }
+                        }
+                        Text((value.englishOrganization ?? .byKind).detail).font(.caption).foregroundStyle(.secondary)
+                        Toggle("参考本课程的答题薄弱点", isOn: Binding(get: { value.englishPersonalized ?? true },
+                                                                 set: { value.englishPersonalized = $0 }))
                     } else {
                         Stepper("题量 · \(value.count) 题", value: $value.count, in: value.kind.mathCountRange)
                     }
@@ -183,8 +192,12 @@ private struct ScheduledStudyEditor: View {
             }
             .navigationTitle("定时任务")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                if value.kind.isEnglish { value.difficulty = value.normalizedEnglishDifficulty }
+            }
             .onChange(of: value.kind) { _, kind in
                 if !kind.isEnglish { value.count = max(value.count, kind.mathCountRange.lowerBound) }
+                else { value.difficulty = value.normalizedEnglishDifficulty }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
@@ -199,16 +212,36 @@ private struct ScheduledStudyEditor: View {
 
 struct WeeklyPracticeRows: View {
     @ObservedObject var workspace: WeeklyPracticeWorkspace
+    let hidden: Set<String>
+    let onHide: (String, String) -> Void
     let onOpen: (WeeklyPracticeRun) -> Void
     let onRetry: (WeeklyPracticeRun) -> Void
 
+    private var next: Date? {
+        guard workspace.homeRuns.isEmpty, !hidden.contains("weekly-next") else { return nil }
+        return workspace.nextScheduled
+    }
+
+    private var runs: [WeeklyPracticeRun] {
+        workspace.homeRuns.filter { !hidden.contains("weekly:" + $0.id.uuidString) }
+    }
+
+    var hasRows: Bool { next != nil || !runs.isEmpty }
+
     var body: some View {
-        if workspace.homeRuns.isEmpty, let next = workspace.nextScheduled {
+        if let next {
             LabeledContent("下次定时任务", value: next.formatted(date: .abbreviated, time: .shortened))
                 .font(.subheadline).foregroundStyle(.secondary)
+                .homeHideAction { onHide("weekly-next", "下次定时任务") }
         }
-        ForEach(workspace.homeRuns) { run in
+        ForEach(runs) { run in
             ScheduledStudyRow(run: run, workspace: workspace, onOpen: onOpen) { onRetry(run) }
+                .homeHideAction { onHide("weekly:" + run.id.uuidString, run.kind.title + " · " + run.day) }
+                .contextMenu {
+                    if run.state == .ready {
+                        Button("标记完成并移出首页", systemImage: "checkmark.circle") { workspace.complete(run) }
+                    }
+                }
         }
     }
 }
@@ -316,12 +349,22 @@ struct WeeklyPracticePaperView: View {
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("完成") {
+                            WeeklyPracticeWorkspace.shared.complete(run)
+                            dismiss()
+                        }
+                    }
                     ToolbarItem(placement: .primaryAction) { AssistantQuickLauncher() }
                     ToolbarItem(placement: .primaryAction) {
                         Menu {
                             Button("导出题目 PDF") { includeAnswers = false; export = true }
                             Button("导出题目与答案 PDF") { includeAnswers = true; export = true }
+                            Divider()
+                            Button("标记完成并移出首页", systemImage: "checkmark.circle") {
+                                WeeklyPracticeWorkspace.shared.complete(run)
+                                dismiss()
+                            }
                         } label: {
                             if export { ProgressView() }
                             else { Label("导出试卷", systemImage: "square.and.arrow.up") }

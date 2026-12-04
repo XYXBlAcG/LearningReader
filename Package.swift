@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "LearningReader",
-    platforms: [.macOS(.v13), .iOS(.v18)],
+    platforms: [.macOS(.v13), .iOS("26.0")],
     products: [
         .library(name: "LearningCore", targets: ["LearningCore"]),
         .library(name: "WebContent", targets: ["WebContent"]),
@@ -21,13 +21,13 @@ let package = Package(
         .target(name:"PracticeCore",dependencies:["AICore",.product(name:"FSRS",package:"swift-fsrs")]),
         .testTarget(name:"PracticeCoreTests",dependencies:["PracticeCore","AICore"]),
         .target(name:"StudyLibrary",dependencies:["AICore","ZIPFoundation"]),
-        .executableTarget(name: "LearningReader", dependencies: ["LearningCore"], path: "Apps", exclude: ["iOS"], sources: ["Shared", "macOS"]),
+        .executableTarget(name: "LearningReader", dependencies: ["LearningCore", "AICore"], path: "Apps", exclude: ["iOS"], sources: ["Shared", "macOS"]),
         .executableTarget(name: "CourseTool", dependencies: ["LearningCore"]),
         .testTarget(name: "WebContentTests", dependencies: ["WebContent"]),
         .testTarget(name: "AICoreTests", dependencies: ["AICore"]),
         .testTarget(name:"StudyLibraryTests",dependencies:["StudyLibrary","AICore"]),
         .testTarget(name: "LearningCoreTests", dependencies: ["LearningCore", "ZIPFoundation"]),
-        .testTarget(name: "WorkflowTests", dependencies: ["LearningReader", "LearningCore"])
+        .testTarget(name: "WorkflowTests", dependencies: ["LearningReader", "LearningCore", "AICore"])
     ],
     swiftLanguageModes: [.v5]
 )

@@ -12,28 +12,59 @@ struct LearningReaderApp: App {
     @StateObject private var personalSync = PersonalSyncCoordinator()
     @StateObject private var journal = ZhixuStudyServices.journal
     @StateObject private var classroom = ClassroomWorkspace()
+    @StateObject private var focus = FocusStore()
+    @StateObject private var focusAmbience = FocusAmbience()
+    @Environment(\.scenePhase) private var appPhase
+    @AppStorage(FocusAmbienceSound.soundKey) private var focusSound = FocusAmbienceSound.none.rawValue
+    @AppStorage(FocusAmbienceSound.volumeKey) private var focusVolume = 0.35
     @AppStorage("appearance") private var appearance = AppearancePreference.system
+    @AppStorage(BetaConsent.storageKey) private var acceptedBetaRevision = ""
 
-    init() { _ = ZhixuStudyServices.ai }
+    init() { if BetaConsent.isAccepted() { _ = ZhixuStudyServices.ai } }
 
     var body: some Scene {
         WindowGroup {
-            LearningView(model: model, journal: journal, classroom: classroom)
-                .environmentObject(ai)
-                .environmentObject(ai.study)
-                .environmentObject(ai.practice)
-                .environmentObject(ai.annotations)
-                .environmentObject(toast)
-                .environmentObject(personalSync)
-                .environmentObject(journal)
-                .frame(minWidth: 320, minHeight: 420)
-                .preferredColorScheme(appearance.scheme)
+            Group {
+                if acceptedBetaRevision == BetaConsent.revision {
+                    LearningView(model: model, journal: journal, classroom: classroom)
+                        .environmentObject(ai)
+                        .environmentObject(ai.study)
+                        .environmentObject(ai.practice)
+                        .environmentObject(ai.annotations)
+                        .environmentObject(toast)
+                        .environmentObject(personalSync)
+                        .environmentObject(journal)
+                        .environmentObject(focus)
+                } else {
+                    BetaConsentView { acceptedBetaRevision = BetaConsent.revision }
+                }
+            }
+            .frame(minWidth: 320, minHeight: 420)
+            .preferredColorScheme(appearance.scheme)
         }
+        .onChange(of: appPhase) { _, phase in
+            if phase == .background { focus.enterBackground() }
+            updateFocusAmbience()
+        }
+        .onChange(of: focus.active?.runningSince) { updateFocusAmbience() }
+        .onChange(of: focusSound) { updateFocusAmbience() }
+        .onChange(of: focusVolume) { _, volume in focusAmbience.volume = volume }
         .backgroundTask(.appRefresh(WeeklyPracticeWorkspace.refreshID)) {
+            guard BetaConsent.isAccepted() else { return }
             await ai.weeklyPapers.background(model: model, ai: ai, journal: journal)
         }
         .backgroundTask(.appRefresh(PersonalSyncCoordinator.refreshID)) {
+            guard BetaConsent.isAccepted() else { return }
             await personalSync.sync(model: model, ai: ai, journal: journal, classroom: classroom, automatic: true, background: true)
+        }
+    }
+
+    private func updateFocusAmbience() {
+        let sound = FocusAmbienceSound(rawValue: focusSound) ?? .none
+        if !BetaConsent.isAccepted() || focus.active?.runningSince == nil || appPhase == .background || sound == .none {
+            focusAmbience.stop()
+        } else if appPhase == .active, focusAmbience.sound != sound {
+            focusAmbience.start(sound, volume: focusVolume)
         }
     }
 }
@@ -67,13 +98,21 @@ struct LearningView: View {
     @StateObject private var interaction = AIInteraction()
     @StateObject private var assistantTasks = AssistantBackgroundTasks.shared
     @StateObject private var agentSessions = AgentConversationStore.shared
-    @StateObject private var focus = FocusStore()
+    @EnvironmentObject private var focus: FocusStore
+    @State private var showsFocus = false
     @EnvironmentObject private var ai: AIWorkspace
     @EnvironmentObject private var personalSync: PersonalSyncCoordinator
     @Environment(\.scenePhase) private var scenePhase
     @State private var courses = false
     @State private var englishCatalog: (snapshot: String, papers: [String: EnglishPaper], reviews: [String: EnglishQuizReview])?
+    @AppStorage("selectedEnglishCourse") private var selectedEnglishCourse = ""
     @State private var englishPresentation: EnglishPaperPresentation?
+    @State private var vocabularyPresentation: VocabularyPresentation?
+    @State private var courseLibraryAfterVocabulary: EnglishPaperPresentation?
+    private enum VocabularyPresentation: String, Identifiable {
+        case home, session
+        var id: Self { self }
+    }
     @State private var seenSharedQuizzes: Set<UUID> = []
     @State private var settings = false
     @State private var weeklyPaperAfterSettings: WeeklyPracticeRun?
@@ -95,7 +134,8 @@ struct LearningView: View {
     @State private var assistantResult: AssistantTaskDestination?
     @State private var weeklyPaper:WeeklyPracticeRun?
     @State private var assistantPanel=false
-    @State private var assistantTab:AssistantTab = .tools
+    @State private var assistantHub=false
+    @State private var assistantTab:AssistantTab = .ask
     @State private var homeAIContext:HomeAIContext?
     @State private var globalSearch=false
     @State private var localMaterials = false
@@ -109,9 +149,10 @@ struct LearningView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     @State private var studyPresented=false
-    @State private var readerFocusStarted=false
-    @State private var readerFocusRequest:(path:String,minutes:Int)?
+    @State private var assistantAfterRecords = false
+    @State private var choiceSourceAfterRecords: StudySource?
     @State private var choiceReviewRequest:ChoiceReviewRequest?
+    @State private var embedFullscreen=false
     private var pageBackground:Color {AppTheme.pageBackground}
     var body:some View {
         lifecycleContent
@@ -136,7 +177,10 @@ struct LearningView: View {
                 }
                 handlePendingBridgeRoute()
             }
-            .environmentObject(focus)
+            .safeAreaInset(edge: .bottom, spacing: 6) {
+                FocusTimerBar { showsFocus = true }
+            }
+            .fullScreenCover(isPresented: $showsFocus) { FocusSessionView() }
             .confirmationDialog("AI 复盘这套选择题？",
                                 isPresented: Binding(get: { choiceReviewRequest != nil },
                                                      set: { if !$0 { choiceReviewRequest = nil } }),
@@ -156,7 +200,7 @@ struct LearningView: View {
             QuestionToolboxHost(presenter:toolboxPresenter,snapshot:{model.snapshot},courseID:{model.selected?.id},onOpen:open,onDismiss:{reader.refreshViewport()})
         }
         .overlay {
-            if studyPresented && !assistantPanel && reader.state?.immersive != true {
+            if studyPresented && !assistantPanel && !assistantHub && reader.state?.immersive != true && !embedFullscreen {
                 AssistantFloatingEntry { openAssistant($0) }
             }
         }
@@ -196,7 +240,12 @@ struct LearningView: View {
         .onChange(of:agentNotes.issue){_,value in if let value{toast.show(value)}}
         .modifier(WebWorkspaceHost(model: webWorkspace, enabled: !localMaterials))
         .onChange(of:currentLocation){_,_ in
-            if let location=currentLocation {journal.record(location)}
+            if let location=currentLocation {
+                journal.record(location)
+                if studyPresented && reviewID == nil {
+                    UserDefaults.standard.set(HomeResumePreference.reading.rawValue, forKey: HomeVisibility.lastActivityKey)
+                }
+            }
         }
     }
     private var englishPapers: [String: EnglishPaper] {
@@ -236,16 +285,28 @@ struct LearningView: View {
         }
         .task(id: scenePhase == .active) {
             guard scenePhase == .active else { return }
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-openAssistantHub") {
+                assistantTab = .ask
+                assistantHub = true
+            }
+            #endif
             await personalSync.sync(model: model, ai: ai, journal: journal, classroom: classroom, automatic: true)
+            await ai.consolidateLearningMemory()
         }
         .onChange(of: model.selected.map { pins.keys(for: $0.id) }) { _, keys in
             if reader.loadedSourceID == model.selected?.id { reader.refreshPinnedKeys(keys ?? []) }
         }
         .onReceive(ai.assessments.$archive) { _ in reader.refreshAssessmentStates() }
         .onChange(of:assistantPanel){_,open in
-            if !open {pendingAgentCommand="";pendingAgentNoteID=nil;homeAIContext=nil}
+            if !open {clearAssistantContext()}
+        }
+        .onChange(of:assistantHub){_,open in
+            if !open {clearAssistantContext()}
+            updateAssistantVisibility()
         }
         .onChange(of: assistantPanel, initial: true) { updateAssistantVisibility() }
+        .onChange(of: assistantHub, initial: true) { updateAssistantVisibility() }
         .onChange(of: assistantTab) { updateAssistantVisibility() }
         .onChange(of: ai.homeConversation?.id) { updateAssistantVisibility() }
         .onChange(of: agentSessions.selectedID) { updateAssistantVisibility() }
@@ -321,15 +382,8 @@ struct LearningView: View {
         NavigationStack {
             LearningHomeView(model: model, reader: reader, journal: journal, weeklyPapers: ai.weeklyPapers,
                              classroomDraftCount: classroom.lessons.reduce(0) { $0 + $1.drafts.filter { !$0.confirmed }.count },
-                             onFocusReading: { location, minutes in
-                                 readerFocusRequest = (location.path, minutes)
-                                 openLocation(location)
-                                 openStudy()
-                                 Task { @MainActor in
-                                     try? await Task.sleep(nanoseconds: 400_000_000)
-                                     applyReaderFocusRequest()
-                                 }
-                             },
+                             onFocus: { showsFocus = true },
+
                              onContinue: { openStudy() }, onReview: startReview, onOpen: openLocation,
                              onSettings: { settings = true }, onCourses: { courses = true },
                              onSearch: { globalSearch = true }, onDestination: openHomeDestination,
@@ -364,17 +418,12 @@ struct LearningView: View {
                 PracticeDetailView(id:reviewID)
                     .toolbar { ToolbarItem(placement:.topBarLeading){Button("回到正文"){self.reviewID=nil}} }
             }
-            if reader.state?.immersive == true, readerFocusStarted, focus.active != nil {
-                VStack {
-                    Spacer()
-                    ReaderFocusTimerBar(onEnd: endReaderFocus)
-                }
-                .padding(.bottom, 22)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
         }
         .toolbar(.hidden, for:.tabBar)
-        .toolbar(reader.state?.immersive == true ? .hidden : .visible, for: .navigationBar)
+        .toolbar(reader.state?.immersive == true || embedFullscreen ? .hidden : .visible, for: .navigationBar)
+        .statusBarHidden(reader.state?.immersive == true)
+        .persistentSystemOverlays(reader.state?.immersive == true ? .hidden : .automatic)
+        .onDisappear { embedFullscreen = false }
     }
     @ViewBuilder private var courseSidebar:some View {
         if let snapshot=model.snapshot {
@@ -422,43 +471,12 @@ struct LearningView: View {
     }
 
     private func toggleReaderFocus() {
-        if reader.state?.immersive == true {
-            finishReaderFocusSession()
-            reader.send("immersive")
-        } else {
-            if focus.active == nil {
-                focus.start(kind: .reading, title: reader.state?.title ?? "阅读", plannedMinutes: 25)
-                readerFocusStarted = true
-            }
-            reader.send("immersive")
+        if reader.state?.immersive != true, focus.active == nil {
+            focus.start(kind: .reading, title: reader.state?.title ?? "阅读", plannedMinutes: 25, mode: .inApp)
         }
+        reader.send("immersive")
     }
 
-    private func endReaderFocus() {
-        finishReaderFocusSession()
-        if reader.state?.immersive == true { reader.send("immersive") }
-    }
-
-    private func applyReaderFocusRequest() {
-        guard let request = readerFocusRequest,
-              reader.state?.hasDocument == true,
-              reader.state?.path == request.path else { return }
-        readerFocusRequest = nil
-        if focus.active == nil {
-            focus.start(kind: .reading, title: reader.state?.title ?? "阅读", plannedMinutes: request.minutes)
-            readerFocusStarted = true
-        } else {
-            readerFocusStarted = false
-        }
-        if reader.state?.immersive != true { reader.send("immersive") }
-    }
-
-    private func finishReaderFocusSession() {
-        if readerFocusStarted {
-            focus.finish(completed: false)
-            readerFocusStarted = false
-        }
-    }
     private var readerContent:some View {
         Group {
             if let snapshot = model.snapshot, let source = model.selected {
@@ -513,7 +531,7 @@ struct LearningView: View {
                         .accessibilityLabel("右侧助手面板")
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Menu { readerMenu } label: { Image(systemName: "ellipsis.circle") }.help("阅读与同步设置")
+                    Menu { readerMenu } label: { Image(systemName: "ellipsis.circle").appMenuIcon() }.help("阅读与同步设置")
                 }
             }
         }
@@ -524,7 +542,23 @@ struct LearningView: View {
             .sheet(item:$integralVerification){IntegralVerificationView(context:$0)}
             .modifier(AssistantTaskPresentation(selection: $assistantResult))
             .fullScreenCover(item: $englishPresentation) { presentation in
-                EnglishPaperLibraryView(presentation: presentation)
+                EnglishPaperLibraryView(presentation: presentation, onStartVocabulary: startVocabularyFromPaper)
+            }
+            .fullScreenCover(item: $vocabularyPresentation, onDismiss: {
+                if let next = courseLibraryAfterVocabulary {
+                    courseLibraryAfterVocabulary = nil
+                    englishPresentation = next
+                }
+            }) { presentation in
+                switch presentation {
+                case .home:
+                    EnglishVocabularyHome { courseID, data in
+                        courseLibraryAfterVocabulary = .init(courseID: courseID, incomingQuiz: data.map { .init(data: $0) }, openReviews: true)
+                        vocabularyPresentation = nil
+                    }
+                case .session:
+                    EnglishVocabularySession()
+                }
             }
             .confirmationDialog("题目操作", isPresented: Binding(
                 get: { questionOperations != nil }, set: { if !$0 { questionOperations = nil } }
@@ -559,16 +593,27 @@ struct LearningView: View {
             .sheet(isPresented:$exportPaper){ExerciseExportView(reader:reader)}
             .sheet(item:$annotationRecord){record in NavigationStack{SavedStudyView(initial:record,onSource:{source in annotationRecord=nil;ai.study.onOpenSource?(source)})}}
             .sheet(isPresented: $practiceLibrary, onDismiss: {
+                if assistantAfterRecords {
+                    assistantAfterRecords = false
+                    openAssistant(.ask)
+                }
+                if let source = choiceSourceAfterRecords {
+                    choiceSourceAfterRecords = nil
+                    ai.study.onOpenSource?(source)
+                }
                 if historyAfterRecords {
                     historyAfterRecords = false
                     openStudy()
                     showReadingHistory = true
                 }
             }) {
-                PracticeLibraryView(model: model, journal: journal, classroom: classroom) {
+                PracticeLibraryView(model: model, journal: journal, classroom: classroom, onReadingHistory: {
                     historyAfterRecords = true
                     practiceLibrary = false
-                }
+                }, onChoiceBatch: startChoiceMistakeBatch, onChoiceSource: { source in
+                    choiceSourceAfterRecords = source
+                    practiceLibrary = false
+                })
             }
             .sheet(isPresented: $showReadingHistory) {
                 ReadingHistoryView(reader: reader, courseID: model.selected?.id)
@@ -591,18 +636,30 @@ struct LearningView: View {
             }
     }
     @ViewBuilder private var assistantHost:some View {
-        if sizeClass == .regular {
-            readerDetail.inspector(isPresented:$assistantPanel) {
-                assistantContents
+        Group {
+            if sizeClass == .regular {
+                readerDetail.inspector(isPresented:$assistantPanel) {
+                    assistantContents
+                }
+            } else {
+                readerDetail.sheet(isPresented:$assistantPanel) {
+                    assistantContents.presentationDetents([.large])
+                }
             }
-        } else {
-            readerDetail.sheet(isPresented:$assistantPanel) {
-                assistantContents.presentationDetents([.large])
-            }
+        }
+        .fullScreenCover(isPresented:$assistantHub) {
+            assistantHubContents
         }
     }
     private var assistantContents: some View {
-        AssistantPanelView(tab:$assistantTab,presented:$assistantPanel,snapshot:model.snapshot,reader:reader,agentNotes:agentNotes,aiContext: currentLocation.flatMap { HomeAIContext(snapshot: model.snapshot, location: $0) } ?? homeAIContext, agentCommand:pendingAgentCommand,agentNoteID:pendingAgentNoteID,courseID:model.selected?.id,onOpen:open)
+        ReaderToolsPanel(presented:$assistantPanel, snapshot:model.snapshot, reader:reader,
+                         courseID:model.selected?.id, onOpen:open)
+    }
+    private var assistantHubContents: some View {
+        AssistantHubView(tab:$assistantTab, agentNotes:agentNotes,
+                         aiContext: currentLocation.flatMap { HomeAIContext(snapshot: model.snapshot, location: $0) } ?? homeAIContext,
+                         agentCommand:pendingAgentCommand, agentNoteID:pendingAgentNoteID,
+                         onClose: { assistantHub=false })
     }
     private var readerDetail:some View {
         personalPresentations
@@ -652,7 +709,7 @@ struct LearningView: View {
                 AgentToolWorkspace.shared.connect(model:model,ai:ai,classroom:classroom,journal:journal,pdfs:pdfLibrary)
                 ai.practice.onOpenQuestion=startReview
                 ai.study.onOpenSource={source in
-                    reference=nil;assistantPanel=false
+                    reference=nil;assistantPanel=false;assistantHub=false
                     Task {
                         guard let course=model.library.sources.first(where:{$0.id==source.courseID}),let kind=DocumentKind(rawValue:source.kind) else {model.issue="原课程已移除，保存的题目和讲解仍可离线阅读。";return}
                         if model.selected?.id != course.id {await model.select(course)}
@@ -728,6 +785,11 @@ struct LearningView: View {
                     }
                 }
                 reader.onSelection = { interaction.begin($0, workspace: ai) }
+                reader.onEmbedFullscreen = { active in embedFullscreen = active }
+                reader.onChoiceRecords = { courseID, path, data in
+                    guard let records = try? JSONDecoder().decode([ChoicePracticeRecord].self, from: data) else { return }
+                    ai.practice.saveChoices(records, source: StudySource(courseID: courseID, kind: "exercise", path: path))
+                }
                 reader.onChoiceReview = { body in
                     guard let total = body["total"] as? Int, total > 0 else { return }
                     let wrong = (body["wrong"] as? [[String: Any]] ?? []).map { item in
@@ -767,14 +829,11 @@ struct LearningView: View {
                     model.sync(automatic: true)
                 } else {
                     ai.study.flush()
-                    focus.recordInterruption()
                 }
             }
-            .onChange(of: reader.state?.immersive) { _, immersive in
-                if immersive != true { endReaderFocus() }
+            .onChange(of: reader.state?.path) { _, _ in
+                embedFullscreen = false
             }
-            .onChange(of: reader.state?.path) { _, _ in applyReaderFocusRequest() }
-            .onChange(of: reader.state?.hasDocument) { _, _ in applyReaderFocusRequest() }
     }
     private var currentLocation:LearningLocation? {
         guard let course=model.selected,reader.loadedSourceID == course.id,let state=reader.state,state.hasDocument,let kind=state.documentKind,kind=="note" || kind=="exercise" else{return nil}
@@ -806,8 +865,10 @@ struct LearningView: View {
     }
     private func startReview(_ id: UUID) {
         if let item = ai.practice.items.first(where: { $0.id == id }), item.kind == "vocabulary" {
-            englishPresentation = .init(courseID: item.source?.courseID, openReviews: true)
+            if ai.practice.englishSession?.current == id { vocabularyPresentation = .session }
+            else { vocabularyPresentation = .home }
         } else {
+            UserDefaults.standard.set(HomeResumePreference.review.rawValue, forKey: HomeVisibility.lastActivityKey)
             openStudy(reviewID: id)
         }
     }
@@ -826,7 +887,7 @@ struct LearningView: View {
         }
     }
     private func openSharedQuiz() async {
-        guard englishPresentation == nil else { return }
+        guard englishPresentation == nil, vocabularyPresentation == nil else { return }
         do {
             let seen = seenSharedQuizzes
             let next = try await BackgroundWork.run { () -> EnglishQuizIncoming? in
@@ -836,8 +897,10 @@ struct LearningView: View {
             }
             try Task.checkCancellation()
             guard let next, let entry = next.sharedEntry, englishPresentation == nil else { return }
+            let course = try await model.vocabularyImportCourse(preferred: selectedEnglishCourse)
+            guard englishPresentation == nil, vocabularyPresentation == nil else { return }
             seenSharedQuizzes.insert(entry.id)
-            englishPresentation = .init(incomingQuiz: next)
+            englishPresentation = .init(courseID: course.id, incomingQuiz: next, openReviews: true)
         } catch is CancellationError {
         } catch { model.issue = error.localizedDescription }
     }
@@ -851,7 +914,14 @@ struct LearningView: View {
                           try EnglishQuizReview.read(markdown: markdown) != nil else {
                         throw ReaderError.course("这份 Markdown 没有 quiz-review 复习包。")
                     }
-                    englishPresentation = .init(incomingQuiz: .init(data: data))
+                    let course = try await model.vocabularyImportCourse(preferred: selectedEnglishCourse)
+                    let request = EnglishPaperPresentation(courseID: course.id, incomingQuiz: .init(data: data), openReviews: true)
+                    if vocabularyPresentation != nil {
+                        courseLibraryAfterVocabulary = request
+                        vocabularyPresentation = nil
+                    } else {
+                        englishPresentation = request
+                    }
                 } catch { model.issue = error.localizedDescription }
             }
             return
@@ -904,13 +974,14 @@ struct LearningView: View {
         }
     }
     private func updateAssistantVisibility() {
-        assistantTasks.visibleKind = assistantPanel ? (assistantTab == .ask ? .ask : assistantTab == .agent ? .agent : nil) : nil
+        assistantTasks.visibleKind = assistantHub ? (assistantTab == .ask ? .ask : assistantTab == .agent ? .agent : nil) : nil
         assistantTasks.visibleAgentID = assistantTasks.visibleKind == .agent ? agentSessions.selectedID : nil
         assistantTasks.visibleAskID = assistantTasks.visibleKind == .ask ? ai.homeConversation?.id : nil
         ApprovalCenter.shared.showPendingAgentApproval()
     }
 
     private func openAssistantTask(_ destination: AssistantTaskDestination) {
+        assistantHub = false
         switch destination.kind {
         case .ask:
             ai.restoreHomeConversation()
@@ -930,7 +1001,7 @@ struct LearningView: View {
                run.state == .ready || !run.visibleQuestions.isEmpty {
                 openScheduledResult(run)
             } else { assistantResult = destination }
-        case .integralOCR, .integralReview, .englishReview, .englishOCR, .englishGeneration, .explanation, .classroom, .classroomChat, .studyItems, .report:
+        case .integralOCR, .integralReview, .englishReview, .englishOCR, .englishGeneration, .explanation, .classroom, .classroomChat, .studyItems, .report, .learningMemory:
             assistantResult = destination
         }
         assistantTasks.acknowledge(destination)
@@ -945,7 +1016,10 @@ struct LearningView: View {
         case .records: practiceLibrary = true
         case .tools: homeTools = true
         case .english: englishPresentation = .init()
-        case .englishReview: englishPresentation = .init(openReviews: true)
+        case .englishReview:
+            vocabularyPresentation = .home
+        case .englishContinue:
+            vocabularyPresentation = .home
         case .classroom: classrooms = true
         case .materials: localMaterials = true
         case .glossary: openGlossary()
@@ -953,9 +1027,58 @@ struct LearningView: View {
         }
     }
 
+    private func startVocabularyFromPaper(_ recalls: [RecallExercise]) {
+        englishPresentation = nil
+        ai.practice.beginVocabulary(recalls)
+        guard ai.practice.issue == nil, ai.practice.englishSession?.current != nil else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            vocabularyPresentation = .session
+        }
+    }
+
     private func openAssistant(_ tab:AssistantTab) {
-        assistantTab=tab
-        assistantPanel=true
+        if tab == .tools {
+            assistantPanel=true
+        } else {
+            assistantTab=tab
+            assistantHub=true
+        }
+    }
+
+    private func clearAssistantContext() {
+        pendingAgentCommand=""
+        pendingAgentNoteID=nil
+        homeAIContext=nil
+    }
+
+    private func startChoiceMistakeBatch(_ items: [PracticeItem]) {
+        let items = Array(items.prefix(10))
+        guard !items.isEmpty else { return }
+        let courses = model.library.sources
+        var lines = ["请按题复盘这 \(items.count) 道选择题。指出我所选的错误项为何容易混淆，解释正确选项和考点。最后出两道可在对话中直接作答的变式选择题。"]
+        for (index, item) in items.enumerated() {
+            guard let choice = item.choice, let wrong = choice.attempts.last(where: { !$0.correct }) else { continue }
+            let course = courses.first { $0.id == item.source?.courseID }?.title ?? "问 AI"
+            let file = item.source?.kind == "exercise" ? item.source?.path ?? "" : ""
+            lines.append("""
+            ### 第 \(index + 1) 道 · \(course) \(file) \(item.title)
+
+            \(item.question)
+
+            我选了：\(wrong.selected.joined(separator: "、"))。正确选项：\(choice.correct.joined(separator: "、"))。
+            参考解析：\(item.answer)
+            """)
+        }
+        let courseIDs = Set(items.compactMap { $0.source?.courseID })
+        let source = courseIDs.count == 1 ? StudySource(courseID: courseIDs.first ?? "", kind: "choiceReview") : nil
+        let material = AIMaterial(title: "选择题错题复盘", text: lines.joined(separator: "\n\n"), document: "", source: source)
+        do {
+            try ai.beginHomeConversation(for: material, includeDocument: false)
+            ai.practice.markChoicesDiscussed(Set(items.map(\.id)))
+            assistantAfterRecords = true
+            practiceLibrary = false
+        } catch { toast.show("AI 复盘：" + error.localizedDescription) }
     }
 
     private func startChoiceReview() {

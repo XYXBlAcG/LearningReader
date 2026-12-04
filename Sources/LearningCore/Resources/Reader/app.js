@@ -129,20 +129,37 @@ function typeset(nodes = [$("article"), $("outline")]) {
   return Promise.resolve();
 }
 
-function choiceStoreKey(){
-  return "reader_choices:" + (window.READER_SOURCE_ID || "") + ":" + (active?.kind || "") + ":" + (active?.path || "");
+function choiceStore(path = active?.path) {
+  const key = "reader_choices:" + (window.READER_SOURCE_ID || "") + ":exercise:" + (path || "");
+  return {
+    load(){try{return JSON.parse(readerStorage.getItem(key) || "{}") || {}}catch{return {};}},
+    save(value){try{readerStorage.setItem(key, JSON.stringify(value));}catch{}}
+  };
 }
 
-function choiceStore(){
-  const key=choiceStoreKey();
-  return {
-    load(){
-      try{return JSON.parse(readerStorage.getItem(key) || "{}") || {}}catch{return {};}
-    },
-    save(value){
-      try{readerStorage.setItem(key, JSON.stringify(value));}catch{}
+function postChoiceRecords(path, records) {
+  if (window.READER_NATIVE_PANELS && records.length) {
+    window.webkit?.messageHandlers?.mathReader?.postMessage({type:"choiceRecords", path, records});
+  }
+}
+
+async function importChoiceHistory(paths) {
+  const renamedPaths = Object.entries(paths.exercise || {});
+  for (const file of FILES.exercises || []) {
+    const previous = renamedPaths.filter(([, current]) => current === file.path).map(([old]) => old);
+    const saved = [...new Set([file.path, ...previous])].map(path => choiceStore(path).load());
+    if (!saved.some(records => Object.keys(records).length)) continue;
+    try {
+      const response = await fetch(DATA_SOURCE.fileUrl("exercise", file.path));
+      if (!response.ok) continue;
+      const article = document.createElement("div");
+      article.innerHTML = ReaderMarkdown.render(ReaderKnowledgeGraph.renderWikiLinks(await response.text()), ReaderExerciseCopy.formatSubquestions);
+      const items = ReaderStudyQuestions.build(article, {includeUnanswered:true});
+      postChoiceRecords(file.path, saved.flatMap(records => ReaderStudyChoices.records(article, items, {load:()=>records})));
+    } catch (error) {
+      console.warn("无法读取选择题记录", file.path, error);
     }
-  };
+  }
 }
 
 function afterChoiceAnswered(){
@@ -186,7 +203,15 @@ function postChoiceReview(force){
   });
 }
 
+function closeEmbedFullscreen() {
+  document.querySelectorAll("dialog.interactive-panel[open]").forEach((panel) => {
+    if (panel.matches(":modal")) panel.close();
+  });
+  try { window.webkit?.messageHandlers?.mathReader?.postMessage({ type: "embedFullscreen", active: false }); } catch {}
+}
+
 async function renderMarkdown(md, anchor = "", snapshot = null) {
+  closeEmbedFullscreen();
   const linkedSource = ReaderKnowledgeGraph.renderWikiLinks(md);
   const isExercise = active && active.kind === "exercise";
   const html = ReaderMarkdown.render(linkedSource, source => isExercise ? ReaderExerciseCopy.formatSubquestions(source) : source);
@@ -212,13 +237,20 @@ async function renderMarkdown(md, anchor = "", snapshot = null) {
   choiceReviewPosted=false;
   if(isExercise&&studyQuestions.length){
     try{
-      choiceView=ReaderStudyChoices.mount($("article").firstElementChild, studyQuestions, {
+      const history = choiceStore(owner.path);
+      const records = ReaderStudyChoices.records(article, studyQuestions, history);
+      choiceView=ReaderStudyChoices.mount(article, studyQuestions, {
         render: value=>ReaderMarkdown.render(value),
         typeset: nodes=>typeset(nodes),
         openAnswer: id=>{const button=document.createElement('button');openReferenceStudy(button,id);},
-        store: choiceStore(),
-        onAnswered: ()=>afterChoiceAnswered()
+        store: history,
+        onAnswered: (item, attempts) => {
+          const result = choiceView.summary().results.find(result => result.id === item.id);
+          if (result) postChoiceRecords(owner.path, [{id:item.id, label:item.label, question:item.question, answer:item.answer, correct:result.correct, attempts}]);
+          afterChoiceAnswered();
+        }
       });
+      postChoiceRecords(owner.path, records);
     }catch(error){console.warn("选择题渲染失败：",error);}
   }
   if(window.READER_NATIVE_PANELS)for(const item of studyQuestions){
@@ -325,6 +357,7 @@ function localMediaPath(src,owner=active) {
 function interactiveEmbed(img, path) {
   const box = document.createElement("figure");
   box.className = "interactive-embed";
+  if (/\/visualizations\/demos\//.test(path)) box.classList.add("psl-visualization");
   const caption = document.createElement("figcaption");
   const label = img.alt || "交互可视化";
   const panel = document.createElement("dialog");
@@ -344,22 +377,6 @@ function interactiveEmbed(img, path) {
   fullButton.className = "embed-fullscreen";
   fullButton.textContent = "全屏";
   fullButton.setAttribute("aria-label", "全屏查看交互图");
-  fullButton.addEventListener("click", () => {
-    if (panel.matches(":modal")) panel.close();
-    else {
-      panel.close();
-      panel.showModal();
-      fullButton.textContent = "退出全屏";
-      fullButton.setAttribute("aria-label", "退出交互图全屏");
-    }
-  });
-  panel.addEventListener("close", () => {
-    if (panel.open) return;
-    panel.show();
-    fullButton.textContent = "全屏";
-    fullButton.setAttribute("aria-label", "全屏查看交互图");
-  });
-  caption.append(fullButton);
   const frame = document.createElement("iframe");
   if (isGeometryPreview) frame.dataset.previewSrc = url;
   else frame.src = url;
@@ -370,10 +387,50 @@ function interactiveEmbed(img, path) {
   const viewport = document.createElement("div");
   viewport.className = "interactive-viewport";
   viewport.title = "拖动右下角调整图的显示高度";
-  viewport.append(frame);
+  const status = document.createElement("div");
+  status.className = "interactive-status";
+  status.textContent = "正在加载交互图…";
+  viewport.append(frame, status);
+  caption.append(fullButton);
   panel.append(caption, viewport);
   box.append(panel);
   img.replaceWith(box);
+
+  let modal = false;
+  let suppressClose = false;
+  const setNativeFullscreen = (active) => {
+    try { window.webkit?.messageHandlers?.mathReader?.postMessage({ type: "embedFullscreen", active: active }); } catch {}
+  };
+  const enterFullscreen = () => {
+    if (modal) return;
+    if (panel.open) {
+      suppressClose = true;
+      panel.close();
+    }
+    panel.showModal();
+    modal = true;
+    fullButton.textContent = "退出全屏";
+    fullButton.setAttribute("aria-label", "退出交互图全屏");
+    setNativeFullscreen(true);
+  };
+  const exitFullscreen = () => {
+    if (modal) panel.close();
+  };
+  fullButton.addEventListener("click", () => {
+    if (modal) exitFullscreen();
+    else enterFullscreen();
+  });
+  panel.addEventListener("close", () => {
+    if (suppressClose) { suppressClose = false; return; }
+    if (!modal) return;
+    modal = false;
+    panel.show();
+    fullButton.textContent = "全屏";
+    fullButton.setAttribute("aria-label", "全屏查看交互图");
+    setNativeFullscreen(false);
+  });
+  frame.addEventListener("load", () => status.remove());
+  frame.addEventListener("error", () => { status.textContent = "交互图加载失败，可尝试新窗口打开。"; });
 }
 
 function enhanceLocalMedia(root) {
@@ -1343,6 +1400,7 @@ Promise.all([fetch(DATA_SOURCE.filesUrl()).then(r=>r.json()), fetch('/reader/doc
     FILES = data;
     if (window.READER_NATIVE_PANELS) {
       window.webkit.messageHandlers.mathReader.postMessage({type:'legacyPins',keys:migratedPins});
+      void importChoiceHistory(paths);
     } else {
       pinnedFiles = migratedPins;
       readerStorage.setItem('reader_pinned_files', JSON.stringify(pinnedFiles));

@@ -2,594 +2,289 @@ import SwiftUI
 import LearningCore
 import PracticeCore
 import AVFoundation
+import AICore
 
-private struct EnglishVocabularyTarget: Identifiable {
-    let entry: EnglishQuizReview.Entry
-    let path: String
-    var id: String { entry.id }
+struct EnglishVocabularyDeck {
+    let recalls: [RecallExercise]
+    let items: [PracticeItem]
+    let settings: EnglishReviewSettings
+    var now = Date()
+
+    var cards: [PracticeItem] {
+        let keys = Set(recalls.map { $0.source.anchor })
+        guard let course = recalls.first?.source.courseKey else { return [] }
+        return items.filter { $0.subject == .english && $0.source?.courseKey == course && keys.contains($0.source?.anchor ?? "") }
+    }
+
+    var due: [RecallExercise] {
+        let byAnchor = Dictionary(uniqueKeysWithValues: recalls.map { ($0.source.anchor, $0) })
+        return cards.filter { !$0.isRemoved && $0.scheduled && !$0.reviews.isEmpty && EnglishReviewPolicy.eligibleDate(for: $0) <= now }
+            .sorted { EnglishReviewPolicy.eligibleDate(for: $0) < EnglishReviewPolicy.eligibleDate(for: $1) }
+            .compactMap { byAnchor[$0.source?.anchor ?? ""] }
+    }
+
+    var fresh: [RecallExercise] {
+        let course = recalls.first?.source.courseKey
+        let studied = items.count { $0.subject == .english && $0.source?.courseKey == course && EnglishReviewPolicy.studiedOnDay($0, now: now) }
+        let excluded = Set(cards.filter { $0.isRemoved || !$0.reviews.isEmpty }.compactMap { $0.source?.anchor })
+        return Array(recalls.lazy.filter { !excluded.contains($0.source.anchor) }.prefix(max(0, settings.newLimit - studied)))
+    }
+
+    var suggestedDue: [RecallExercise] { Array(due.prefix(settings.dueLimit)) }
 }
 
-struct EnglishVocabularyActions: View {
-    private struct Queue: Identifiable {
-        let id = UUID()
-        let targets: [EnglishVocabularyTarget]
-    }
+enum VocabularyAppearance {
+    static let action = AppTheme.accent
+    static let actionText = Color.white
+    static let paper = AppTheme.pageBackground
+}
 
-    let lessons: [String: EnglishQuizReview]
-    let source: CourseSource
-    @EnvironmentObject private var practice: PracticeWorkspace
-    @State private var queue: Queue?
+private struct VocabularyText {
+    let term: String
+    let meaning: String
+    let details: VocabularyDetails?
 
-    private var cards: [PracticeItem] {
-        practice.items.filter { $0.subject == .english && $0.source?.courseKey == source.learningKey }
-    }
-
-    private var byAnchor: [String: PracticeItem] {
-        Dictionary(cards.compactMap { item in item.source.map { ($0.anchor, item) } },
-                   uniquingKeysWith: { first, _ in first })
-    }
-
-    private var targets: [EnglishVocabularyTarget] {
-        var seen = Set<String>()
-        return lessons.keys.sorted().flatMap { path in
-            (lessons[path]?.entries ?? []).map { EnglishVocabularyTarget(entry: $0, path: path) }
-        }.filter { target in
-            if byAnchor[target.id]?.isRemoved == true { return false }
-            if let original = byAnchor[target.id]?.source?.path,
-               lessons[original]?.entries.contains(where: { $0.id == target.id }) == true,
-               target.path != original { return false }
-            return seen.insert(target.id).inserted
+    init(_ item: PracticeItem) {
+        term = item.title
+        if item.source?.kind == VocabularyImport.sourceKind {
+            meaning = item.answer
+            details = nil
+        } else {
+            let parts = item.answer.components(separatedBy: "\n\n")
+            meaning = parts.first ?? item.answer
+            details = item.vocabulary ?? (parts.count >= 3
+                ? .init(paraphrase: parts[1], example: parts.dropFirst(2).joined(separator: "\n\n"), forms: [], sourceLabel: nil)
+                : nil)
         }
-    }
-
-    private var due: [EnglishVocabularyTarget] {
-        let now = Date()
-        return targets.compactMap { target -> (EnglishVocabularyTarget, Date)? in
-            guard let item = byAnchor[target.id], item.scheduled, !item.reviews.isEmpty else { return nil }
-            let date = EnglishReviewPolicy.eligibleDate(for: item)
-            return date <= now ? (target, date) : nil
-        }.sorted { $0.1 < $1.1 }.map(\.0)
-    }
-
-    private var learnedToday: Int {
-        let now = Date()
-        return cards.filter { EnglishReviewPolicy.studiedOnDay($0, now: now) }.count
-    }
-
-    private var streak: Int {
-        EnglishReviewPolicy.dailyStreak(items: cards, now: Date())
-    }
-
-    private var fresh: [EnglishVocabularyTarget] {
-        Array(targets.filter { byAnchor[$0.id]?.reviews.isEmpty != false }
-            .prefix(max(0, practice.englishSettings.newLimit - learnedToday)))
-    }
-
-    private var suggested: [EnglishVocabularyTarget] {
-        Array(due.prefix(practice.englishSettings.dueLimit))
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                CatalogIcon(symbol: "rectangle.stack.fill", tint: AppTheme.accent, size: 42)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("英语词卡").font(.headline)
-                    Text("今日已学 \(learnedToday) 个词 · 连续 \(streak) 天")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                if streak > 1 {
-                    Label("\(streak) 天", systemImage: "flame.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppTheme.review)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(AppTheme.review.opacity(0.12), in: Capsule())
-                }
-            }
-            HStack(spacing: 8) {
-                statChip(title: "到期", value: due.count, symbol: "clock")
-                statChip(title: "新词", value: fresh.count, symbol: "sparkles")
-                Text("每轮答对 3 次过关")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-            if suggested.isEmpty && fresh.isEmpty {
-                Label("今天已完成，明天见", systemImage: "checkmark.circle.fill")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(AppTheme.accent)
-                    .padding(.vertical, 4)
-            } else {
-                if !suggested.isEmpty {
-                    Button {
-                        queue = Queue(targets: suggested)
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "clock.arrow.circlepath")
-                            Text("复习到期")
-                            Spacer(minLength: 0)
-                            Text("\(suggested.count) 词")
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 14)
-                        .background {
-                            let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            shape.fill(AppTheme.accent.gradient)
-                            shape.fill(LinearGradient(colors: [Color.white.opacity(0.16), Color.clear],
-                                                      startPoint: .top, endPoint: .bottom))
-                        }
-                    }
-                    .buttonStyle(CatalogPressStyle())
-                    if due.count > suggested.count {
-                        Button("复习全部到期 · \(due.count) 词") {
-                            queue = Queue(targets: due)
-                        }
-                        .font(.caption)
-                        .foregroundStyle(AppTheme.accent)
-                    }
-                }
-                if !fresh.isEmpty {
-                    Button {
-                        queue = Queue(targets: fresh)
-                    } label: {
-                        Label("学习新词 · \(fresh.count) 词", systemImage: "rectangle.stack")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(AppTheme.accent)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                            .background(AppTheme.accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    }
-                    .buttonStyle(CatalogPressStyle())
-                }
-            }
-        }
-        .padding(18)
-        .catalogCard()
-        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
-        .fullScreenCover(item: $queue) { value in
-            NavigationStack {
-                EnglishVocabularySession(targets: value.targets, source: source)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("完成") { queue = nil }
-                        }
-                    }
-            }
-        }
-    }
-
-    private func statChip(title: String, value: Int, symbol: String) -> some View {
-        Label("\(title) \(value)", systemImage: symbol)
-            .font(.caption.weight(.medium))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Color.primary.opacity(0.05), in: Capsule())
     }
 }
 
-private struct EnglishVocabularySession: View {
-    let targets: [EnglishVocabularyTarget]
-    let source: CourseSource
+struct EnglishVocabularySession: View {
+    var onClose: (() -> Void)?
     @EnvironmentObject private var practice: PracticeWorkspace
     @Environment(\.dismiss) private var dismiss
-    @State private var started = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var voice = AVSpeechSynthesizer()
     @State private var tally: [ReviewConfidence: Int] = [:]
-    @State private var choiceSelection: String?
-
-    private var cards: [PracticeItem] {
-        practice.items.filter { $0.subject == .english && $0.source?.courseKey == source.learningKey }
-    }
-
-    private var learnedToday: Int {
-        let now = Date()
-        return cards.filter { EnglishReviewPolicy.studiedOnDay($0, now: now) }.count
-    }
-
-    private var streak: Int {
-        EnglishReviewPolicy.dailyStreak(items: cards, now: Date())
-    }
+    @State private var ratingFeedback = 0
+    @State private var scrollPosition = ScrollPosition(edge: .top)
+    @ScaledMetric(relativeTo: .largeTitle) private var wordSize = 42
 
     var body: some View {
         ZStack {
             ReviewSessionBackground(tint: AppTheme.accent)
-            if !started {
-                ProgressView("正在准备词卡")
-            } else if let session = practice.englishSession, let id = session.current,
-                      let item = practice.items.first(where: { $0.id == id }),
-                      let target = targets.first(where: { $0.id == item.source?.anchor }) {
-                card(session: session, item: item, target: target)
-            } else {
-                completion
+            VStack(spacing: 0) {
+                if let session = practice.englishSession {
+                    header(session)
+                    if let id = session.current, let item = practice.items.first(where: { $0.id == id }) {
+                        card(item, session: session)
+                    } else if session.completed {
+                        ReviewCompletionView(tint: AppTheme.accent, title: "本轮完成",
+                                             message: "已处理 \(session.ids.count - session.remainingCount) 个词条",
+                                             subject: .english, tally: tally) {
+                            Button("完成", action: close).buttonStyle(.bordered)
+                        }
+                    } else {
+                        ContentUnavailableView("找不到当前词条", systemImage: "text.book.closed")
+                    }
+                } else {
+                    Button("返回", action: close).buttonStyle(.bordered)
+                }
             }
+            .frame(maxWidth: 660)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .navigationTitle("英语复习")
-        .task {
-            guard !started else { return }
-            practice.beginVocabulary(targets.map { $0.entry.recall(path: $0.path, source: source) })
-            started = true
-        }
-        .onChange(of: practice.englishSession?.current) {
-            voice.stopSpeaking(at: .immediate)
-            choiceSelection = nil
-        }
+        .onChange(of: practice.englishSession?.history) { voice.stopSpeaking(at: .immediate) }
+        .onChange(of: practice.englishSession?.current) { voice.stopSpeaking(at: .immediate) }
         .onDisappear { voice.stopSpeaking(at: .immediate) }
+        .sensoryFeedback(.selection, trigger: ratingFeedback)
+        .onAppear { UserDefaults.standard.set(HomeResumePreference.vocabulary.rawValue, forKey: HomeVisibility.lastActivityKey) }
     }
 
-    private func card(session: ReviewSession, item: PracticeItem, target: EnglishVocabularyTarget) -> some View {
-        let entry = target.entry
-        let learning = item.reviews.isEmpty
+    private func close() { if let onClose { onClose() } else { dismiss() } }
+
+    private func header(_ session: ReviewSession) -> some View {
+        HStack {
+            Button("退出本轮", systemImage: "chevron.backward", action: close)
+                .labelStyle(.iconOnly).frame(width: 44, height: 44)
+            Spacer()
+            Text("\(session.masteredCount) / \(session.ids.count)")
+                .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                .accessibilityLabel("已处理 \(session.masteredCount) 个词，共 \(session.ids.count) 个")
+            Spacer()
+            Menu("词卡操作", systemImage: "ellipsis") {
+                if (session.history?.count ?? 0) > 1, !session.completed {
+                    Button("回看上一词", systemImage: "arrow.uturn.backward") { practice.goBack(subject: .english) }
+                }
+                if !session.isReviewingPrevious, session.current != nil {
+                    Button("稍后处理", systemImage: "clock") { practice.deferCurrent(subject: .english) }
+                }
+                if let id = session.lastGraded, let item = practice.items.first(where: { $0.id == id }) {
+                    Button("撤销上次评分", systemImage: "arrow.uturn.backward") { practice.undo(item); tally = [:] }
+                }
+            }
+            .labelStyle(.iconOnly).frame(width: 44, height: 44)
+        }
+        .foregroundStyle(.primary).buttonStyle(.plain)
+        .padding(.horizontal, 14)
+    }
+
+    private func card(_ item: PracticeItem, session: ReviewSession) -> some View {
+        let word = VocabularyText(item)
         let reviewing = session.isReviewingPrevious
-        let reverse = session.shouldUseReverseRecall(for: item.id)
-        let options = (!reverse && !reviewing && (session.history?.count ?? 0) % 5 == 0) ? choiceOptions(for: entry) : nil
+        let reverse = session.shouldUseReverseRecall(for: item.id) && !reviewing
         let revealed = reviewing || session.revealed
-        let attemptCount = session.attemptCount(for: item.id)
-        let required = session.requiredAttempts(for: item.id)
-        let tint = reverse ? AppTheme.assistant : AppTheme.accent
-        let action: (() -> Void)? = {
-            if reviewing { return nil }
-            if options != nil, choiceSelection == nil { return nil }
-            return { practice.reveal(true, subject: .english) }
-        }()
-        return VStack(spacing: 14) {
-            ReviewProgressHeader(label: reviewing ? "回看词条" : (reverse ? "中文回忆英文" : (learning ? "学习新词" : "回忆词义")),
-                                 symbol: reviewing ? "arrow.uturn.backward" : (reverse ? "character.book.closed.fill" : (learning ? "sparkles" : "text.book.closed.fill")),
-                                 tint: tint,
-                                 current: session.masteredCount,
-                                 total: session.ids.count,
-                                 revealed: revealed,
-                                 detail: "已掌握 \(session.masteredCount)/\(session.ids.count) · 这个词已过 \(attemptCount) 遍，还需 \(session.remainingPasses(for: item.id)) 遍 · 连续 \(streak) 天",
-                                 step: session.step,
-                                 totalSteps: session.totalSteps,
-                                 isReviewingPrevious: reviewing,
-                                 onBack: !reviewing && (session.history?.count ?? 0) > 1 ? { practice.goBack(subject: .english) } : nil)
-            ScrollView {
-                ReviewFlipCard(revealed: revealed, tint: tint,
-                               hint: hint(learning: learning, attempts: attemptCount, required: required,
-                                          reverse: reverse, hasChoices: options != nil),
-                               revealedHint: reverse ? "英文" : "释义",
-                               action: action,
-                               front: {
-                                   if reverse {
-                                       reverseFront(entry)
-                                   } else if let options {
-                                       choiceFront(entry, options: options)
-                                   } else {
-                                       front(entry)
-                                   }
-                               },
-                               back: {
-                                   if reverse { reverseBack(entry) } else { back(entry) }
-                               })
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 4)
-                    .animation(.snappy(duration: 0.24), value: revealed)
-                    .animation(.snappy(duration: 0.2), value: choiceSelection)
-            }
-            .id(item.id)
-            footer(item, session: session, reviewing: reviewing, revealed: revealed, needsChoice: options != nil)
-        }
-        .animation(.snappy(duration: 0.26), value: session.current)
-    }
-
-    private func hint(learning: Bool, attempts: Int, required: Int, reverse: Bool, hasChoices: Bool) -> String {
-        if reverse {
-            return "看中文，回忆对应的英文单词或短语"
-        }
-        if hasChoices {
-            return choiceSelection == nil ? "从下面选出正确的中文释义" : "已选择，点「查看释义」继续"
-        }
-        if attempts > 0 {
-            return "这个词要过 \(required) 遍，已过 \(attempts) 遍；还剩 \(max(0, required - attempts)) 遍"
-        }
-        return learning ? "新词：先读一读，再翻面看释义" : "看这个词或短语，回忆它的意思"
-    }
-
-    private func front(_ entry: EnglishQuizReview.Entry) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 10) {
-                Text(entry.kind == .word ? "单词" : "短语")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.accent)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(AppTheme.accent.opacity(0.12), in: Capsule())
-                Spacer(minLength: 0)
-                speakButton(entry.term)
-            }
-            Text(entry.term)
-                .font(.system(size: 42, weight: .bold, design: .serif))
-                .minimumScaleFactor(0.55)
-                .lineLimit(3)
-                .textSelection(.enabled)
-            Text(highlighted(entry.example, term: entry.term))
-                .font(.title3)
-                .foregroundStyle(.primary.opacity(0.82))
-                .lineSpacing(4)
-        }
-    }
-
-    private func choiceFront(_ entry: EnglishQuizReview.Entry, options: [EnglishChoiceOption]) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                Text(entry.kind == .word ? "单词" : "短语")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.accent)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(AppTheme.accent.opacity(0.12), in: Capsule())
-                Spacer(minLength: 0)
-                Text("选择正确的中文释义")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Text(entry.term)
-                .font(.system(size: 38, weight: .bold, design: .serif))
-                .minimumScaleFactor(0.6)
-                .lineLimit(3)
-                .textSelection(.enabled)
-            VStack(spacing: 8) {
-                ForEach(options) { option in
-                    choiceRow(option, entry: entry)
+        let position = WordPresentation(id: item.id, attempt: session.attemptCount(for: item.id))
+        let options = !reverse && !reviewing && (session.history?.count ?? 0).isMultiple(of: 5)
+            ? choiceOptions(item, meaning: word.meaning, session: session) : []
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 12) {
+                    if reverse {
+                        Text(word.meaning).font(.largeTitle.bold())
+                        if revealed {
+                            wordHeading(word.term).transition(.opacity)
+                        } else {
+                            Text("回想对应英文").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    } else {
+                        wordHeading(word.term)
+                        if revealed { Text(word.meaning).font(.title2.weight(.semibold)).transition(.opacity) }
+                    }
+                }
+                if !options.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(options, id: \.self) { value in
+                            choiceRow(value, isCorrect: value == word.meaning, session: session, id: item.id)
+                        }
+                    }
+                }
+                if let details = word.details, (options.isEmpty && !reverse || revealed) {
+                    if !details.example.isEmpty { Text(highlighted(details.example, term: word.term)).font(.title3).lineSpacing(4) }
+                    if revealed {
+                        Text(details.paraphrase).foregroundStyle(.secondary)
+                        if !details.forms.isEmpty { Text(details.forms.joined(separator: " · ")).foregroundStyle(.secondary) }
+                    }
                 }
             }
-            if let choiceSelection {
-                Text(choiceSelection == entry.meaning ? "回答正确" : "正确答案是上面标绿的一项")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(choiceSelection == entry.meaning ? AppTheme.accent : AppTheme.review)
-            }
-        }
-    }
-
-    private func choiceRow(_ option: EnglishChoiceOption, entry: EnglishQuizReview.Entry) -> some View {
-        let answered = choiceSelection != nil
-        let isCorrect = option.meaning == entry.meaning
-        let isPicked = choiceSelection == option.meaning
-        let tint: Color = answered ? (isCorrect ? AppTheme.accent : (isPicked ? .red : .secondary)) : .primary
-        return Button {
-            guard !answered else { return }
-            choiceSelection = option.meaning
-            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-        } label: {
-            HStack(spacing: 10) {
-                Text(option.meaning)
-                    .font(.callout)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                if answered, isCorrect {
-                    Image(systemName: "checkmark.circle.fill")
-                } else if isPicked {
-                    Image(systemName: "xmark.circle.fill")
-                }
-            }
-            .foregroundStyle(tint)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 11)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(answerBackground(isCorrect: isCorrect, isPicked: isPicked, answered: answered),
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(answerBorder(isCorrect: isCorrect, isPicked: isPicked, answered: answered), lineWidth: 1)
-            }
+            .padding(.horizontal, 24).padding(.vertical, 26)
+            .background(AppTheme.homeSurface, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .padding(.horizontal, 18)
+            .padding(.top, 8)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: revealed)
+            .id(position)
+            .transition(reduceMotion ? .identity : .offset(x: 6).combined(with: .opacity))
         }
-        .buttonStyle(CatalogPressStyle())
-        .disabled(answered)
-    }
-
-    private func answerBackground(isCorrect: Bool, isPicked: Bool, answered: Bool) -> Color {
-        guard answered else { return Color.primary.opacity(0.05) }
-        if isCorrect { return AppTheme.accent.opacity(0.14) }
-        if isPicked { return Color.red.opacity(0.10) }
-        return Color.primary.opacity(0.03)
-    }
-
-    private func answerBorder(isCorrect: Bool, isPicked: Bool, answered: Bool) -> Color {
-        guard answered else { return Color.primary.opacity(0.08) }
-        if isCorrect { return AppTheme.accent.opacity(0.6) }
-        if isPicked { return Color.red.opacity(0.45) }
-        return Color.primary.opacity(0.05)
-    }
-
-    private func reverseFront(_ entry: EnglishQuizReview.Entry) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("中文 → 英文")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(AppTheme.assistant)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(AppTheme.assistant.opacity(0.12), in: Capsule())
-            Text(entry.meaning)
-                .font(.system(size: 34, weight: .bold))
-                .fixedSize(horizontal: false, vertical: true)
-            Text("回忆对应的英文单词或短语")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private func reverseBack(_ entry: EnglishQuizReview.Entry) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(entry.term)
-                    .font(.system(size: 38, weight: .bold, design: .serif))
-                    .minimumScaleFactor(0.6)
-                    .lineLimit(3)
-                Spacer(minLength: 0)
-                speakButton(entry.term)
-            }
-            Text(highlighted(entry.example, term: entry.term))
-                .font(.title3)
-                .foregroundStyle(.primary.opacity(0.82))
-                .lineSpacing(4)
-            Text(entry.paraphrase)
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let forms = entry.forms, !forms.isEmpty {
-                Text("相关词形与搭配：" + forms.joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func back(_ entry: EnglishQuizReview.Entry) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(entry.meaning)
-                    .font(.title.bold())
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                speakButton(entry.term)
-            }
-            Text(entry.paraphrase)
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(highlighted(entry.example, term: entry.term))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .lineSpacing(3)
-            if let forms = entry.forms, !forms.isEmpty {
-                Text("相关词形与搭配：" + forms.joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func choiceOptions(for entry: EnglishQuizReview.Entry) -> [EnglishChoiceOption]? {
-        var meanings = Set<String>()
-        for target in targets {
-            let meaning = target.entry.meaning
-            if meaning != entry.meaning { meanings.insert(meaning) }
-        }
-        guard meanings.count >= 3 else { return nil }
-        let sorted = meanings.sorted()
-        let seed = stableHash(entry.id)
-        var picked: [String] = []
-        var cursor = seed % sorted.count
-        while picked.count < 3 {
-            let value = sorted[cursor % sorted.count]
-            if !picked.contains(value) { picked.append(value) }
-            cursor += 1
-        }
-        picked.append(entry.meaning)
-        picked.sort { stableHash($0 + entry.id) < stableHash($1 + entry.id) }
-        return picked.enumerated().map { EnglishChoiceOption(id: "\($0.offset)-\($0.element)", meaning: $0.element) }
-    }
-
-    private func stableHash(_ value: String) -> Int {
-        var hash = 5381
-        for byte in value.utf8 { hash = (hash &* 33) &+ Int(byte) }
-        return abs(hash)
-    }
-
-    @ViewBuilder private func footer(_ item: PracticeItem, session: ReviewSession, reviewing: Bool, revealed: Bool, needsChoice: Bool) -> some View {
-        VStack(spacing: 10) {
-            if reviewing {
-                ReviewRevealButton(title: "回到当前进度", tint: AppTheme.accent) { practice.resumeCurrent(subject: .english) }
-                Text("回看中，评分已暂停；回到当前进度后继续。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if needsChoice, choiceSelection == nil {
-                Text("先选一个中文释义，再翻面确认。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if revealed {
-                ReviewGradeBar(subject: .english) { choice in
-                    let before = item.reviews.count
-                    practice.grade(item, choice.rawValue)
-                    guard practice.issue == nil else { return }
-                    if let updated = practice.items.first(where: { $0.id == item.id }),
-                       updated.reviews.count > before,
-                       let grade = updated.reviews.last?.grade,
-                       let confidence = ReviewConfidence(rawValue: grade) {
-                        tally[confidence, default: 0] += 1
+        .defaultScrollAnchor(.top)
+        .scrollPosition($scrollPosition)
+        .onChange(of: position) { scrollPosition.scrollTo(edge: .top) }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 6) {
+                if reviewing {
+                    action("回到当前进度") { practice.resumeCurrent(subject: .english) }
+                } else if revealed {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack { grades(item) }
+                    } else {
+                        HStack { grades(item) }
                     }
+                } else if options.isEmpty {
+                    action(reverse ? "显示英文" : "查看释义") { practice.reveal(true, subject: .english) }
                 }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else {
-                ReviewRevealButton(title: item.reviews.isEmpty ? "查看释义" : "显示释义", tint: AppTheme.accent) {
-                    practice.reveal(true, subject: .english)
-                }
+                if let issue = practice.issue { Text(issue).font(.footnote).foregroundStyle(.secondary) }
             }
-            if !reviewing {
-                Button("稍后处理") {
-                    practice.deferCurrent(subject: .english)
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            }
-            if let issue = practice.issue {
-                Text(issue).foregroundStyle(.red).font(.footnote)
-            }
+            .padding(.horizontal, 22).padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background(VocabularyAppearance.paper)
         }
-        .padding(.horizontal, 20)
-        .animation(.snappy(duration: 0.22), value: revealed)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.17), value: position)
     }
 
-    private var completion: some View {
-        ReviewCompletionView(tint: AppTheme.accent, title: "本轮完成",
-                             message: "本轮已掌握 \(practice.englishSession?.masteredCount ?? 0)/\(practice.englishSession?.ids.count ?? 0) 个词条" + (streak > 1 ? "，连续 \(streak) 天。" : "，今天完成的词条最早明天再出现。"),
-                             subject: .english, tally: tally) {
-            VStack(spacing: 10) {
-                if let last = practice.englishSession?.lastGraded,
-                   let previous = practice.items.first(where: { $0.id == last }) {
-                    ReviewSecondaryButton(title: "撤销上次评分", symbol: "arrow.uturn.backward") {
-                        practice.undo(previous)
-                        tally = [:]
-                    }
-                }
-                ReviewSecondaryButton(title: "完成", symbol: "checkmark") { dismiss() }
+    private struct WordPresentation: Hashable {
+        let id: UUID
+        let attempt: Int
+    }
+
+    private func wordHeading(_ term: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(term).font(.system(size: wordSize, weight: .bold))
+                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            Button("朗读 \(term)", systemImage: "speaker.wave.2") {
+                voice.stopSpeaking(at: .immediate)
+                let utterance = AVSpeechUtterance(string: term)
+                utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
+                voice.speak(utterance)
             }
+            .labelStyle(.iconOnly).frame(width: 44, height: 44).buttonStyle(.plain)
         }
     }
 
-    private func speakButton(_ text: String) -> some View {
-        Button {
-            pronounce(text)
+    private func action(_ title: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) { Text(title).font(.headline).frame(maxWidth: .infinity, minHeight: 46) }
+            .buttonStyle(.borderedProminent).tint(VocabularyAppearance.action)
+            .foregroundStyle(VocabularyAppearance.actionText)
+    }
+
+    private func grades(_ item: PracticeItem) -> some View {
+        ForEach(ReviewConfidence.allCases) { choice in
+            Button {
+                guard practice.englishSession?.current == item.id, practice.englishSession?.revealed == true else { return }
+                let count = item.reviews.count
+                practice.grade(item, choice.rawValue)
+                if practice.issue == nil { ratingFeedback += 1 }
+                if practice.issue == nil, let applied = practice.items.first(where: { $0.id == item.id }),
+                   applied.reviews.count > count, let raw = applied.reviews.last?.grade,
+                   let confidence = ReviewConfidence(rawValue: raw) {
+                    tally[confidence, default: 0] += 1
+                }
+            } label: {
+                Text(choice.title(for: .english)).font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 6).frame(minHeight: 46)
+                    .frame(maxWidth: .infinity)
+                    .background(VocabularyAppearance.action.opacity(choice == .remembered ? 0.19 : 0.10), in: RoundedRectangle(cornerRadius: 14))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func choiceRow(_ value: String, isCorrect: Bool, session: ReviewSession, id: UUID) -> some View {
+        let picked = session.choiceMeaning == value
+        let showResult = session.revealed && (isCorrect || picked)
+        return Button {
+            practice.chooseVocabularyMeaning(value, for: id)
         } label: {
-            Label("朗读", systemImage: "speaker.wave.2.fill")
-                .font(.footnote.weight(.medium))
-                .labelStyle(.iconOnly)
-                .frame(width: 36, height: 36)
-                .background(AppTheme.accent.opacity(0.12), in: Circle())
+            HStack {
+                Text(value)
+                Spacer()
+                if showResult {
+                    Image(systemName: isCorrect ? "checkmark.circle" : "xmark.circle")
+                        .accessibilityLabel(isCorrect ? "正确释义" : "选错了")
+                }
+            }
+            .padding(.horizontal, 12).frame(minHeight: 44)
+            .background(VocabularyAppearance.action.opacity(showResult ? 0.18 : 0.07), in: RoundedRectangle(cornerRadius: 12))
         }
-        .buttonStyle(.borderless)
-        .foregroundStyle(AppTheme.accent)
-        .accessibilityLabel("朗读 " + text)
+        .buttonStyle(.plain)
+        .disabled(session.revealed)
+    }
+
+    private func choiceOptions(_ item: PracticeItem, meaning: String, session: ReviewSession) -> [String] {
+        let ids = Set(session.ids)
+        let other = Set(practice.items.lazy.filter { ids.contains($0.id) && $0.id != item.id }
+            .map { VocabularyText($0).meaning }.filter { !$0.isEmpty && $0 != meaning })
+        guard other.count >= 3 else { return [] }
+        let key = item.id.uuidString
+        let ordered = other.sorted { StudySource.hash(key + $0) < StudySource.hash(key + $1) }
+        return (Array(ordered.prefix(3)) + [meaning]).sorted { StudySource.hash($0 + key) < StudySource.hash($1 + key) }
     }
 
     private func highlighted(_ example: String, term: String) -> AttributedString {
-        guard let range = example.range(of: term, options: [.caseInsensitive]) else {
-            return AttributedString(example)
+        var value = AttributedString(example)
+        if let range = value.range(of: term, options: [.caseInsensitive]) {
+            value[range].inlinePresentationIntent = .stronglyEmphasized
         }
-        var result = AttributedString(example[..<range.lowerBound])
-        var match = AttributedString(example[range])
-        match.font = .body.bold()
-        match.foregroundColor = AppTheme.accent
-        result.append(match)
-        result.append(AttributedString(example[range.upperBound...]))
-        return result
+        return value
     }
-
-    private func pronounce(_ text: String) {
-        voice.stopSpeaking(at: .immediate)
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
-        voice.speak(utterance)
-    }
-}
-
-private struct EnglishChoiceOption: Identifiable {
-    let id: String
-    let meaning: String
 }

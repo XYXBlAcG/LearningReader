@@ -407,6 +407,7 @@ kbd {
 }
 body.native-host #topbar { display: none; }
 body.native-host #readingProgress { top: 0; }
+body.native-desktop #sidebar, body.native-desktop #mask { display: none; }
 body.native-panels #sidebar, body.native-panels #mask, body.native-panels #outline, body.native-panels #outlineResize { display:none !important; }
 
 #readerBody {
@@ -1066,3 +1067,19 @@ body.reader-appearance-preview #sidebar,
 body.reader-appearance-preview #topbar,
 body.reader-appearance-preview #outline { display: none; }
 body.reader-appearance-preview #article { padding-bottom: 32px; }
+
+/* ---------- 交互可视化 ---------- */
+.interactive-embed.psl-visualization .interactive-viewport { height: min(72vh, 720px); }
+.interactive-status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 1;
+  background: var(--card);
+  color: var(--muted);
+  font: 13px var(--sans);
+}
+.interactive-panel:modal figcaption { padding-top: calc(9px + env(safe-area-inset-top, 0px)); }
+.interactive-panel:modal .interactive-viewport { padding-bottom: env(safe-area-inset-bottom, 0px); }
+body.native-reader .interactive-panel:modal figcaption { padding-top: 44px; }

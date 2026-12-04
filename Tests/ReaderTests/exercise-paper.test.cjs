@@ -133,3 +133,16 @@ test('keeps an English reading heading with the passage and an essay prompt with
   assert.equal(article.querySelectorAll('.paper-writing-line').length,10);
  }finally{dom.window.close();}
 });
+test('answer sheet lists every question with A-D bubbles and student fields',()=>{
+ const dom=paper();try{
+ const w=dom.window;
+ const sheet=w.ReaderPaper.answerSheet('定积分练习',7);
+ assert.match(sheet.title,/答题卡/);
+ const article=w.document.createElement('div');article.innerHTML=sheet.html;
+ assert.equal(sheet.questionCount,7);
+ assert.equal(article.querySelectorAll('.paper-sheet-grid td:not(.paper-sheet-empty)').length,7);
+ assert.equal(article.querySelectorAll('.paper-sheet-bubble').length,28);
+ assert.match(article.textContent,/姓名/);assert.match(article.textContent,/得分/);
+ const last=article.querySelectorAll('.paper-sheet-number');assert.equal(last[last.length-1].textContent,'7');
+ }finally{dom.window.close();}
+});

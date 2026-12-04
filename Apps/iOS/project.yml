@@ -3,7 +3,7 @@ options:
   developmentLanguage: zh-Hans
   bundleIdPrefix: chatgpt.nice114514
   deploymentTarget:
-    iOS: "18.0"
+    iOS: "26.0"
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -44,6 +44,7 @@ targets:
               public.filename-extension: [md, markdown]
               public.mime-type: [text/markdown]
         NSCameraUsageDescription: 拍摄题目或手写答案，由你选择的图片服务识别。
+        NSAppleMusicUsageDescription: 在专注计时页控制你正在收听的音乐。
         NSAppTransportSecurity:
           NSAllowsArbitraryLoadsInWebContent: true
         BGTaskSchedulerPermittedIdentifiers:
@@ -190,6 +191,19 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+  LearningReaderUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: LearningReader
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: LearningReader
+        BUNDLE_LOADER: ""
+        TEST_HOST: ""
 schemes:
   LearningReader:
     build:
@@ -198,3 +212,4 @@ schemes:
     test:
       targets:
         - ReaderPDFTests
+        - LearningReaderUITests

@@ -160,6 +160,23 @@ struct AssistantTaskDetail: View {
             if let text = try? AssistantResultStore.shared.load(String.self, id: destination.id) {
                 markdownResult(text)
             } else { statusView }
+        case .learningMemory:
+            if let result = try? AssistantResultStore.shared.load(LearningMemoryImportResult.self, id: destination.id) {
+                NavigationStack {
+                    List {
+                        Section {
+                            LabeledContent("新增或更新", value: "\(result.changed) 条")
+                            LabeledContent("当前档案", value: "\(result.noteCount) 条观察")
+                        } footer: {
+                            Text("观察已写入学习档案，可在讲解时参考，也可以逐条编辑或暂缓。")
+                        }
+                        NavigationLink("打开学习档案") { LearningMemoryView() }
+                    }
+                    .navigationTitle("整理学习档案")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } } }
+                }
+            } else { statusView }
         }
     }
 

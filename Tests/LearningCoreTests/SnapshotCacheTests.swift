@@ -22,6 +22,21 @@ final class SnapshotCacheTests: XCTestCase {
         XCTAssertEqual(cached.course.root.lastPathComponent, "Repository")
     }
 
+    func testDocumentURLResolvesRepositoryRelativeDocumentPaths() throws {
+        let root = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let zip = root.appendingPathComponent("course.zip")
+        try FileManager.default.zipItem(at: root.appendingPathComponent("lessons"), to: zip)
+        let store = SnapshotStore(directory: root.appendingPathComponent("store"))
+        let revision = String(repeating: "a", count: 40)
+        let snapshot = try store.install(archive: zip, revision: revision, configuration: .markdown(root: "", excluding: []))
+        let path = try XCTUnwrap(snapshot.course.documents.first?.path)
+        let url = try snapshot.documentURL(path: path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertNotNil(try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+        XCTAssertThrowsError(try snapshot.documentURL(path: "missing.md"))
+    }
+
     func testLocalCacheInvalidatesWhenSourceChanges() throws {
         let root = try fixture()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -31,6 +46,9 @@ final class SnapshotCacheTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(first.course.documents.first?.source).contains("基础内容"))
         try Data("# 更新\n\n修改后的内容".utf8).write(to: lesson)
         try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(30)], ofItemAtPath: lesson.path)
+        let offline = try XCTUnwrap(store.cachedLocal(root: root, configuration: .markdown(root: "", excluding: [])))
+        XCTAssertTrue(try XCTUnwrap(offline.course.documents.first?.source).contains("基础内容"))
+        XCTAssertNil(store.cachedLocal(root: root, configuration: .standard))
         let second = try store.openLocal(root: root, configuration: .markdown(root: "", excluding: []))
         let source = try XCTUnwrap(second.course.documents.first?.source)
         XCTAssertTrue(source.contains("修改后的内容"))

@@ -334,6 +334,7 @@ final class PersonalSyncCoordinator: ObservableObject {
                 nextAttempt = nil
                 status = (commit ?? (alreadyCommitted ? revision : nil)).map { "已同步 · " + String($0.prefix(8)) }
                     ?? (!eligibleTime ? "等待设定的同步时间" : uploading ? "已检查，暂无改动需要提交" : "已读取远端，今日的自动提交已完成")
+                await ai.consolidateLearningMemory()
                 return
             }
         } catch {

@@ -23,9 +23,8 @@ struct AppSettingsView: View {
         NavigationStack {
             Form {
                 Section("学习") {
-                    NavigationLink("复习与提醒") { PracticeSettingsView() }
-                    NavigationLink("定时任务") {
-                        ScheduledStudySettingsView(model: model, journal: journal, workspace: aiWorkspace.weeklyPapers, onOpen: onOpenWeeklyPaper)
+                    NavigationLink("学习计划") {
+                        StudyPlanView(model: model, journal: journal, workspace: aiWorkspace.weeklyPapers, onOpen: onOpenWeeklyPaper)
                     }
                 }
                 Section("阅读") {
@@ -66,6 +65,7 @@ struct AppSettingsView: View {
                     }
                 }
                 Section {
+                    NavigationLink("隐私政策") { BetaPrivacySettingsView() }
                     Button("关于") { about = true }
                 }
             }

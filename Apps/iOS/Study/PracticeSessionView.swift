@@ -181,7 +181,7 @@ struct PracticeDetailView: View {
                 }
                 .disabled(lastReviewed == nil)
             } label: {
-                Image(systemName: "ellipsis.circle")
+                Image(systemName: "ellipsis.circle").appMenuIcon()
             }
         }
     }

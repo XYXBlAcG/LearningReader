@@ -1,6 +1,7 @@
 import AICore
 import Foundation
 import LearningCore
+import PracticeCore
 
 struct AssistantModelInput: Codable, Sendable {
     let profileID: UUID
@@ -38,8 +39,9 @@ enum AssistantResumeInput: Codable, Sendable {
     case englishOCR(pageID: UUID, original: String)
     case englishGrade(questionID: String, answer: String)
     case englishReadingGrade(materialID: String, answers: [String: String])
-    case englishGeneration(courseID: String, theme: String, difficulty: String, counts: [String: Int], evidence: [String], mode: EnglishPaper.Mode? = nil, randomTheme: Bool? = nil)
+    case englishGeneration(courseID: String, theme: String, difficulty: String, counts: [String: Int], evidence: [String], mode: EnglishPaper.Mode? = nil, randomTheme: Bool? = nil, organization: EnglishPaperOrganization? = nil)
     case integral(revision: Int)
+    case learningMemory(text: String)
 }
 
 struct AssistantResumeStore: Sendable {

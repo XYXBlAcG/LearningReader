@@ -23,6 +23,8 @@ public struct PracticeItem:Codable,Identifiable,Sendable {
     public var reviews:[PracticeReview]=[]
     public var createdAt=Date()
     public var notes=""
+    public var choice:ChoicePracticeHistory?=nil
+    public var vocabulary: VocabularyDetails? = nil
     public var isRemoved:Bool { removed == true }
 }
 public struct PracticeSettings:Codable,Sendable {
@@ -64,6 +66,16 @@ public final class PracticeStore {
     public func revealSession(_ revealed: Bool, subject: PracticeSubject = .general) throws {
         var next = archive
         next[keyPath: sessionKey(subject)]?.revealed = revealed
+        try save(next)
+    }
+
+    public func revealVocabularyChoice(_ meaning: String, for id: UUID) throws {
+        var next = archive
+        guard var session = next.englishSession, session.current == id,
+              !session.isReviewingPrevious, !session.revealed, !meaning.isEmpty else { return }
+        session.choiceMeaning = meaning
+        session.revealed = true
+        next.englishSession = session
         try save(next)
     }
 
@@ -151,6 +163,56 @@ public final class PracticeStore {
         let item=PracticeItem(title:title,question:question,answer:answer,source:source,kind:kind,card:Card(due:Date()))
         next.items.append(item);try save(next);return item.id
     }
+    @discardableResult
+    public func saveChoices(_ records: [ChoicePracticeRecord], source: StudySource, includeNewMistakes: Bool = true) throws -> Bool {
+        var next = archive
+        for var record in records {
+            guard !record.id.isEmpty, !record.question.isEmpty, !record.correct.isEmpty, !record.attempts.isEmpty else { continue }
+            var location = source
+            location.anchor = record.id
+            let index = next.items.firstIndex {
+                $0.kind == "choice" && $0.source?.courseID == location.courseID && $0.source?.kind == location.kind
+                    && $0.source?.path == location.path && $0.source?.anchor == location.anchor
+                    && $0.question == record.question && $0.choice?.correct == record.correct
+            }
+            if let index {
+                let history = next.items[index].choice
+                record.attempts = Set((history?.attempts ?? []) + record.attempts).sorted { $0.at < $1.at }
+                var lastDiscussedAt = history?.lastDiscussedAt
+                if let reviewed = lastDiscussedAt, let latest = record.attempts.last, !latest.correct, latest.at / 1000 > reviewed {
+                    lastDiscussedAt = nil
+                }
+                next.items[index].choice = .init(correct: record.correct, attempts: record.attempts, lastDiscussedAt: lastDiscussedAt)
+                next.items[index].answer = record.answer
+                if includeNewMistakes && record.attempts.contains(where: { !$0.correct }) {
+                    next.items[index].mistake = true
+                }
+            } else {
+                record.attempts = Set(record.attempts).sorted { $0.at < $1.at }
+                let title = record.label.isEmpty ? "选择题" : record.label
+                var item = PracticeItem(title: title, question: record.question, answer: record.answer,
+                                        source: location, kind: "choice", card: Card(due: Date()))
+                item.choice = .init(correct: record.correct, attempts: record.attempts)
+                item.mistake = includeNewMistakes && record.attempts.contains { !$0.correct }
+                next.items.append(item)
+            }
+        }
+        let changed = next.items.count != archive.items.count || zip(next.items, archive.items).contains {
+            $0.choice != $1.choice || $0.mistake != $1.mistake || $0.answer != $1.answer
+        }
+        if changed { try save(next) }
+        return changed
+    }
+
+    public func markChoicesDiscussed(_ ids: Set<UUID>, at now: Date = .now) throws {
+        guard !ids.isEmpty else { return }
+        var next = archive
+        for index in next.items.indices where ids.contains(next.items[index].id) {
+            next.items[index].choice?.lastDiscussedAt = now.timeIntervalSince1970
+        }
+        try save(next)
+    }
+
     public enum RecallKind: String, Sendable { case toolbox, vocabulary }
 
     public func saveRecalls(_ exercises:[RecallExercise],enroll:Bool,kind:RecallKind = .toolbox)throws {
@@ -163,9 +225,11 @@ public final class PracticeStore {
                     : source.courseID == exercise.source.courseID && source.path == exercise.source.path
             }) {
                 next.items[index].title=exercise.title;next.items[index].question=exercise.question;next.items[index].answer=exercise.answer;next.items[index].source=exercise.source
+                next.items[index].vocabulary = exercise.vocabulary
                 if enroll{next.items[index].scheduled=true}
             }else if enroll {
                 var item=PracticeItem(title:exercise.title,question:exercise.question,answer:exercise.answer,source:exercise.source,kind:kind.rawValue,card:Card(due:Date()))
+                item.vocabulary = exercise.vocabulary
                 item.scheduled=true;next.items.append(item)
             }
         }
@@ -265,6 +329,7 @@ public final class PracticeStore {
                 session.reviewing = nil
                 session.reviewingCursor = nil
                 session.revealed = false
+                session.choiceMeaning = nil
                 let remainingAttempts = max(0, session.attemptCount(for: id) - 1)
                 let remainingRequired = max(1, session.requiredAttempts(for: id) - 1)
                 session.attempts?[id.uuidString] = remainingAttempts

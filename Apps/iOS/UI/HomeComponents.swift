@@ -17,15 +17,27 @@ struct HomeActionPanel: View {
     @AppStorage("homeShortcuts") private var storedShortcuts: String?
     @State private var editing = false
     private var shortcuts: [HomeDestination] { HomeDestination.shortcuts(storedShortcuts) }
+
+    private func displayToggle(_ title: String, id: String) -> some View {
+        Toggle(title, isOn: Binding(
+            get: { hidden[id] == nil },
+            set: { show in
+                if show { restore(id) } else { hide(id, title) }
+            }))
+    }
     let onOpen: (HomeDestination) -> Void
     let onTask: (AssistantTaskDestination) -> Void
+    @Binding var preference: HomeResumePreference
+    let hidden: [String: String]
+    let hide: (String, String) -> Void
+    let restore: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("快捷操作").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("编辑快捷操作", systemImage: "slider.horizontal.3") { editing = true }
+                Button("编辑首页", systemImage: "slider.horizontal.3") { editing = true }
                     .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading),
@@ -41,18 +53,21 @@ struct HomeActionPanel: View {
                         .foregroundStyle(.primary)
                         .padding(10)
                         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-                        .background {
-                            let shape = RoundedRectangle(cornerRadius: 19)
-                            shape.fill(.thinMaterial)
-                            shape.fill(destination.tint.opacity(0.07))
+                        .background(destination.tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .strokeBorder(destination.tint.opacity(0.12), lineWidth: 1)
                         }
-                        .contentShape(RoundedRectangle(cornerRadius: 19))
+                        .contentShape(RoundedRectangle(cornerRadius: 18))
                     }
                     .buttonStyle(CatalogPressStyle())
                     .accessibilityLabel(destination.title)
+                    .homeHideAction {
+                        storedShortcuts = shortcuts.filter { $0 != destination }.map(\.rawValue).joined(separator: ",")
+                    }
                 }
             }
-            if let activity = HomeAssistantSummary.activity(in: tasks.activities) {
+            if hidden["assistant-activity"] == nil, let activity = HomeAssistantSummary.activity(in: tasks.activities) {
                 Button { onTask(activity.destination) } label: {
                     Label(activity.label, systemImage: activity.state.homeSymbol)
                         .font(.caption.weight(.medium))
@@ -61,11 +76,29 @@ struct HomeActionPanel: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(activity.state == .approval ? Color.orange : AppTheme.accent)
+                .homeHideAction { hide("assistant-activity", "助手任务") }
             }
         }
         .sheet(isPresented: $editing) {
             NavigationStack {
                 List {
+                    Section("首页") {
+                        Picker("优先继续", selection: $preference) {
+                            ForEach(HomeResumePreference.allCases) { Text($0.title).tag($0) }
+                        }
+                    }
+                    Section("显示区域") {
+                        displayToggle("继续学习", id: "continue")
+                        displayToggle("开始专注", id: "focus")
+                        displayToggle("现在可以做什么", id: "recommendations")
+                    }
+                    if !hidden.isEmpty {
+                        Section("已从首页隐藏") {
+                            ForEach(hidden.keys.sorted(), id: \.self) { key in
+                                Button(hidden[key] ?? key, systemImage: "arrow.uturn.backward") { restore(key) }
+                            }
+                        }
+                    }
                     Section("显示") {
                         ForEach(shortcuts) { destination in Label(destination.title, systemImage: destination.symbol) }
                             .onDelete { offsets in
@@ -88,7 +121,7 @@ struct HomeActionPanel: View {
                     }
                 }
                 .environment(\.editMode, .constant(.active))
-                .navigationTitle("快捷操作")
+                .navigationTitle("编辑首页")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("恢复默认") { storedShortcuts = nil } }
                     ToolbarItem(placement: .confirmationAction) { Button("完成") { editing = false } }

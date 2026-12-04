@@ -16,69 +16,17 @@ struct LearningReaderApp {
 }
 
 @MainActor
-final class DesktopPresentation: ObservableObject {
-    enum Panel: String, Identifiable {
-        case courses, add, account
-        var id: String { rawValue }
-    }
-    @Published var panel: Panel?
-}
-
-struct DesktopContent: View {
-    @AppStorage("appearance") private var appearance = AppearancePreference.system
-    @ObservedObject var model: ReaderModel
-    @ObservedObject var reader: ReaderController
-    @ObservedObject var presentation: DesktopPresentation
-
-    var body: some View {
-        Group {
-            if let snapshot = model.snapshot, let source = model.selected {
-                ReaderSurface(snapshot: snapshot, sourceID: source.id, legacy: model.legacyReadingState, legacyState: model.legacyState, controller: reader, onError: { model.issue = $0 }).id(source.id + snapshot.id)
-            } else {
-                VStack(spacing: 18) {
-                    Image(systemName: "books.vertical").font(.system(size: 44)).foregroundStyle(.secondary)
-                    Text(model.selected?.title ?? "知序").font(.title2)
-                    Text(model.status).foregroundStyle(.secondary)
-                    Button("打开课程仓库") { presentation.panel = .courses }.keyboardShortcut("o")
-                    Button("添加课程") { presentation.panel = .add }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .sheet(item: $presentation.panel) { panel in
-            Group {
-                switch panel {
-                case .courses: CourseLibraryView(model: model)
-                case .add: AddCourseView(model: model)
-                case .account: ConnectionView(model: model)
-                }
-            }.frame(width: 600, height: 560)
-        }
-        .alert("知序", isPresented: Binding(get: { model.issue != nil }, set: { if !$0 { model.issue = nil } })) {
-            Button("知道了") { model.issue = nil }
-        } message: { Text(model.issue ?? "") }
-        .preferredColorScheme(appearance.scheme)
-        .onAppear { applyAppearance() }
-        .onChange(of: appearance) { _ in applyAppearance() }
-        .tint(Color(red: 0.06, green: 0.59, blue: 0.46))
-    }
-
-    private func applyAppearance() {
-        NSApp.appearance = appearance == .system ? nil : NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)
-    }
-}
-
-@MainActor
 final class DesktopApplication: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let model = ReaderModel()
     private let reader = ReaderController()
     private let presentation = DesktopPresentation()
+    private let agent = DesktopAgentWorkspace()
     private let controls = ReaderToolbar()
     private let history = HistoryPanel()
     private let historyPopover = NSPopover()
     private let logs = LogPanel(frame: .zero)
-    private let status = NSTextField(labelWithString: "准备课程…")
-    private let progress = NSProgressIndicator()
     private var window: NSWindow!
+    private var windowContent: DesktopWindowContent!
     private var subscriptions = Set<AnyCancellable>()
     private var selectedID: String?
     private var lastStatus = ""
@@ -88,50 +36,36 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         window.title = "知序"
         window.minSize = NSSize(width: 740, height: 500)
         window.setFrameAutosaveName("MathReaderWindow")
-        window.toolbarStyle = .unified
+        window.toolbarStyle = .unifiedCompact
         window.toolbar = controls.toolbar
         window.delegate = self
         window.isReleasedWhenClosed = false
-        let content = NSHostingView(rootView: DesktopContent(model: model, reader: reader, presentation: presentation))
-        progress.style = .spinning
-        progress.controlSize = .small
-        progress.isDisplayedWhenStopped = false
-        status.font = .systemFont(ofSize: 11)
-        status.textColor = .secondaryLabelColor
-        status.lineBreakMode = .byTruncatingMiddle
-        let footer = NSStackView(views: [progress, status, NSView()])
-        footer.edgeInsets = NSEdgeInsets(top: 5, left: 12, bottom: 5, right: 12)
-        let stack = NSStackView(views: [content, logs, footer])
-        stack.orientation = .vertical
-        stack.spacing = 0
-        stack.alignment = .leading
-        window.contentView = stack
-        for child in [content, logs, footer] {
-            child.translatesAutoresizingMaskIntoConstraints = false
-            child.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        }
-        logs.heightAnchor.constraint(equalToConstant: 180).isActive = true
-        logs.isHidden = true
-        content.setContentHuggingPriority(.defaultLow, for: .vertical)
-        controls.onAction = { [weak self] command, anchor in self?.perform(command, anchor: anchor) }
+        let content = NSHostingView(rootView: DesktopContent(model: model, reader: reader, presentation: presentation, agent: agent))
+        windowContent = DesktopWindowContent(content: content, logs: logs)
+        window.contentView = windowContent
+        controls.onAction = { [weak self] command in self?.perform(command) }
         historyPopover.behavior = .transient
         historyPopover.contentViewController = history
         history.onOpen = { [weak self] visit in
             guard !visit.missing else { return }
+            self?.presentation.area = .reader
             self?.reader.send("openHistory", payload: ["kind": visit.kind, "path": visit.path])
             self?.historyPopover.close()
         }
         history.onClear = { [weak self] in self?.reader.send("clearHistory") }
         model.objectWillChange.sink { [weak self] in Task { @MainActor in self?.refresh() } }.store(in: &subscriptions)
         reader.$state.sink { [weak self] state in
-            guard let self, let state else { return }
-            self.controls.update(state)
-            self.history.update(state.history)
-            self.window.title = state.title + " — 知序"
+            guard let self else { return }
+            self.history.update(state?.history ?? [])
+            self.refreshToolbar(state: state, area: self.presentation.area)
+        }.store(in: &subscriptions)
+        presentation.$area.sink { [weak self] area in
+            guard let self else { return }
+            self.refreshToolbar(state: self.reader.state, area: area)
         }.store(in: &subscriptions)
         model.$workflowLog.compactMap { $0 }.sink { [weak self] output in
             self?.logs.append(output, source: "课程工作流")
-            self?.logs.isHidden = false
+            self?.windowContent.showsLogs = true
         }.store(in: &subscriptions)
         buildMenus()
         window.center()
@@ -146,17 +80,23 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
             reader.state = nil
             history.update([])
             historyPopover.close()
-            window.title = (model.selected?.title ?? "知序") + " — 知序"
         }
-        status.stringValue = model.status
         if lastStatus != model.status { logs.append(model.status, source: "课程"); lastStatus = model.status }
-        if model.syncing || model.workflowRunning { progress.startAnimation(nil) } else { progress.stopAnimation(nil) }
-        controls.workflowAvailable = model.selected?.localPath != nil && model.snapshot?.course.manifest.workflow != nil
-        controls.setAvailability(project: model.selected != nil, busy: model.syncing || model.authenticating || model.workflowRunning, ready: reader.state != nil && model.snapshot != nil)
-        controls.setSyncStatus(model.status)
+        refreshToolbar(state: reader.state, area: presentation.area)
     }
 
-    private func perform(_ command: String, anchor: NSView? = nil) {
+    private func refreshToolbar(state: ReaderWebState?, area: DesktopPresentation.Area) {
+        switch area {
+        case .overview: window.title = "学习概览"
+        case .reader: window.title = state?.title ?? model.selected?.title ?? "课程阅读"
+        case .tasks: window.title = "课程任务"
+        }
+        controls.update(state: state, area: area, hasCourse: model.selected != nil,
+                        busy: model.syncing || model.authenticating || model.workflowRunning,
+                        workflow: model.selected?.localPath != nil && model.snapshot?.course.manifest.workflow != nil)
+    }
+
+    private func perform(_ command: String) {
         switch command {
         case "courses": presentation.panel = .courses
         case "add": presentation.panel = .add
@@ -176,13 +116,22 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
                 }
             }
         case "sync": model.sync()
-        case "search": reader.search()
+        case "search", "palette": presentation.panel = .palette
+        case "sidebar": presentation.showsSidebar.toggle()
+        case "overview": presentation.area = .overview
+        case "reader": presentation.area = .reader
+        case "tasks": presentation.area = .tasks
+        case "agent":
+            presentation.area = presentation.showTask ? .reader : .tasks
+        case "back", "forward", "counterpart", "previous", "next":
+            presentation.area = .reader
+            reader.send(command)
         case "history":
             if historyPopover.isShown { historyPopover.close(); return }
-            let view = anchor ?? window.contentView!
+            let view = windowContent!
             history.update(reader.state?.history ?? [])
             historyPopover.show(relativeTo: NSRect(x: min(220, view.bounds.width / 2), y: view.bounds.maxY, width: 1, height: 1), of: view, preferredEdge: .minY)
-        case "logs": logs.isHidden.toggle()
+        case "logs": windowContent.showsLogs.toggle()
         case "workflow":
             guard !model.workflowRunning, let workflow = model.snapshot?.course.manifest.workflow, model.selected?.localPath != nil else { return }
             let alert = NSAlert()
@@ -214,8 +163,15 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         let edit = NSMenu(title: "编辑")
         for (title, selector, key) in [("撤销", "undo:", "z"), ("剪切", "cut:", "x"), ("复制", "copy:", "c"), ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a")] { edit.addItem(withTitle: title, action: Selector(selector), keyEquivalent: key) }
         let editItem = NSMenuItem(); editItem.submenu = edit; main.addItem(editItem)
+        let workspace = NSMenu(title: "工作区")
+        for (title, command, key) in [("学习概览", "overview", "1"), ("课程阅读", "reader", "2"), ("课程任务", "tasks", "3")] {
+            let item = workspace.addItem(withTitle: title, action: #selector(menuAction(_:)), keyEquivalent: key)
+            item.target = self
+            item.representedObject = command
+        }
+        let workspaceItem = NSMenuItem(); workspaceItem.submenu = workspace; main.addItem(workspaceItem)
         let reading = NSMenu(title: "阅读")
-        for (title, command, key) in [("搜索课程", "search", "f"), ("返回", "back", "["), ("前进", "forward", "]"), ("历史记录", "history", "y"), ("课程目录", "sidebar", ""), ("本页目录", "outline", ""), ("知识关联", "graph", ""), ("课程术语库", "glossary", ""), ("放大正文", "zoomIn", "+"), ("缩小正文", "zoomOut", "-"), ("显示或隐藏日志", "logs", "")] {
+        for (title, command, key) in [("搜索课程", "search", "f"), ("快速查找", "palette", "k"), ("切换到 Agent", "agent", ""), ("返回", "back", "["), ("前进", "forward", "]"), ("历史记录", "history", "y"), ("课程目录", "sidebar", ""), ("本页目录", "outline", ""), ("知识关联", "graph", ""), ("课程术语库", "glossary", ""), ("放大正文", "zoomIn", "+"), ("缩小正文", "zoomOut", "-"), ("显示或隐藏日志", "logs", "")] {
             let item = reading.addItem(withTitle: title, action: #selector(menuAction(_:)), keyEquivalent: key)
             item.target = self; item.representedObject = command
         }

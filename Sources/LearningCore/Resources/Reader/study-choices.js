@@ -218,7 +218,8 @@
       redo.type = "button";
       redo.textContent = TEXT.redo;
       redo.addEventListener("click", reset);
-      row.append(full, redo);
+      if (options.openAnswer) row.append(full);
+      row.append(redo);
       feedback.appendChild(row);
     }
 
@@ -268,6 +269,21 @@
     };
   }
 
+  function records(article, items, store) {
+    return items.flatMap(item => {
+      const attempts = loadAttempts(store, item.id);
+      if (!attempts.length) return [];
+      const nodes = [...article.querySelectorAll("[data-study-question]")].filter(node => node.dataset.studyQuestion === item.id);
+      const choice = detect(nodes, item.answer);
+      if (!choice) return [];
+      const valid = attempts.filter(attempt => Number.isFinite(attempt.at)
+        && Array.isArray(attempt.selected) && attempt.selected.length > 0
+        && attempt.selected.every(label => choice.labels.includes(label))
+        && attempt.correct === (attempt.selected.length === choice.correct.length && choice.correct.every(label => attempt.selected.includes(label))));
+      return valid.length ? [{id: item.id, label: item.label, question: item.question, answer: item.answer, correct: choice.correct, attempts: valid}] : [];
+    });
+  }
+
   function mount(article, items, options) {
     if (!article || !items || !items.length) {
       return { dispose: function () {}, summary: function () { return { total: 0, answered: 0, results: [] }; } };
@@ -301,7 +317,7 @@
     };
   }
 
-  var api = { answerLetters: answerLetters, explanation: explanation, detect: detect, mount: mount };
+  var api = { answerLetters: answerLetters, explanation: explanation, detect: detect, records: records, mount: mount };
   root.ReaderStudyChoices = api;
   if (typeof module === "object" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

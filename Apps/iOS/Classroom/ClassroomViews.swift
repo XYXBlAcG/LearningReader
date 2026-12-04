@@ -23,27 +23,41 @@ struct ClassroomLibraryView: View {
         NavigationStack {
             List {
                 Section {
-                    HStack {
-                        Button {
-                            openToday(model.selected.map(ClassroomInboxCourse.init))
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Label("今日手记", systemImage: "square.and.pencil").font(.headline)
+                    Button {
+                        openToday(model.selected.map(ClassroomInboxCourse.init))
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "square.and.pencil")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(AppTheme.accent)
+                                .frame(width: 36, height: 36)
+                                .background(AppTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("今日手记").font(.headline)
                                 Text(model.selected?.title ?? "待归档").font(.caption).foregroundStyle(.secondary)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                        Menu {
-                            ForEach(model.library.sources) { course in
-                                Button(course.title) { openToday(ClassroomInboxCourse(course)) }
-                            }
-                            Button("待归档手记") { openToday(nil) }
-                        } label: { Label("选择今日课程", systemImage: "ellipsis.circle").labelStyle(.iconOnly) }
-                        .buttonStyle(.borderless)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    Menu {
+                        ForEach(model.library.sources) { course in
+                            Button(course.title) { openToday(ClassroomInboxCourse(course)) }
+                        }
+                        Button("待归档手记") { openToday(nil) }
+                    } label: {
+                        Label("切换今日课程", systemImage: "chevron.up.chevron.down")
+                    }
+                } header: {
+                    Text("今天")
                 }
                 Section("课堂记录") {
+                    if workspace.lessons.isEmpty {
+                        ContentUnavailableView("还没有课堂记录", systemImage: "book.closed",
+                                               description: Text("点「今日手记」收下课堂照片、文件或速记。"))
+                    }
                     ForEach(workspace.lessons.sorted { $0.date > $1.date }) { lesson in
                         Button { selection = lesson } label: {
                             VStack(alignment: .leading, spacing: 4) {
