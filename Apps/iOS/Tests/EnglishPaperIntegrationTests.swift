@@ -173,8 +173,101 @@ final class EnglishPaperIntegrationTests: XCTestCase {
         XCTAssertEqual(attempt.grades["q3"]?.count, 1)
     }
 
-    func testVisionJoinsWrappedLinesAndKeepsParagraphSpacing() async throws {
-        let font = UIFont.monospacedSystemFont(ofSize: 40, weight: .regular)
+    func testPrintSelectionFiltersQuestionsMaterialsAndAnswers() throws {
+        let paper = try fixture("03-cet-diagnostic")
+        let selected = Set(["q05"])
+        let blocks = EnglishPaperPrint.blocks(paper, answerSpace: false, selected: selected)
+        let text = blocks.map(\.markdown).joined(separator: "\n")
+        XCTAssertTrue(text.contains("What was the immediate effect of introducing the software?"))
+        XCTAssertFalse(text.contains("Choose the word for blank (1)."))
+        XCTAssertFalse(text.contains("Translate the paragraph"))
+        XCTAssertFalse(text.contains("Some universities encourage students"))
+        XCTAssertEqual(blocks.filter { $0.markdown.contains("When Fast Feedback Falls Short") }.count, 1)
+        XCTAssertFalse(blocks.contains { $0.markdown.contains("When a student council") })
+        let noMaterials = EnglishPaperPrint.blocks(paper, answerSpace: false, selected: selected, includeMaterials: false)
+        XCTAssertFalse(noMaterials.contains { $0.markdown.contains("When Fast Feedback Falls Short") })
+        let withMeta = EnglishPaperPrint.blocks(paper, answerSpace: false, selected: selected, showMeta: true)
+        XCTAssertTrue(withMeta.contains { $0.note == "单选 · 1 分" })
+        let solutions = EnglishPaperPrint.solutions(paper, selected: selected)
+            .map(\.markdown).joined(separator: "\n")
+        XCTAssertTrue(solutions.contains("Final submissions contained fewer"))
+        XCTAssertFalse(solutions.contains("alternatives to"))
+    }
+
+    func testTypedAnswerCardUsesSelectedQuestionsAndKindSpecificEntries() throws {
+        let paper = try fixture("03-cet-diagnostic")
+        let selected = Set(["q01", "q05", "q10", "q11"])
+        let entries = EnglishPaperPrint.answerCard(paper, selected: selected)
+        XCTAssertEqual(entries.map(\.label), ["1", "5", "10", "11"])
+        XCTAssertEqual(entries[0].kind, "choice")
+        XCTAssertEqual(entries[0].options, ["A", "B", "C", "D", "E", "F", "G"])
+        XCTAssertEqual(entries[0].section, "Banked Cloze")
+        XCTAssertEqual(entries[1].options, ["A", "B", "C", "D"])
+        XCTAssertEqual(entries[1].section, "Careful Reading")
+        XCTAssertEqual(entries[2].kind, "written")
+        XCTAssertEqual(entries[2].lines, 7)
+        XCTAssertEqual(entries[2].hint, "翻译 · 10 分")
+        XCTAssertEqual(entries[3].lines, 14)
+        XCTAssertEqual(entries[3].section, "Writing")
+        let all = EnglishPaperPrint.answerCard(paper)
+        XCTAssertEqual(all.count, paper.questions.count)
+        XCTAssertEqual(all.filter { $0.kind == "choice" }.count, 9)
+        XCTAssertEqual(all.filter { $0.kind == "written" }.count, 2)
+    }
+
+    func testTypedAnswerCardSupportsLongClozeAndFillInBlanks() throws {
+        let paper = try fixture("01-nju-a")
+        let entries = EnglishPaperPrint.answerCard(paper, selected: Set(["q09", "q21"]))
+        XCTAssertEqual(entries.count, 2)
+        XCTAssertEqual(entries[0].options.count, 12)
+        XCTAssertEqual(entries[0].kind, "choice")
+        XCTAssertEqual(entries[1].kind, "text")
+        XCTAssertEqual(entries[1].lines, 1)
+        XCTAssertEqual(entries[1].section, "Blank Filling")
+    }
+
+    func testTypedAnswerSheetDoesNotStartANewPageForEachSection() async throws {
+        let renderer = ExercisePDFRenderer()
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 850))
+        let controller = UIViewController()
+        window.rootViewController = controller
+        controller.view.addSubview(renderer.web)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let entries = [
+            AnswerCardEntry(label: "1", options: ["A", "B", "C", "D"], kind: "choice", section: "Section One"),
+            AnswerCardEntry(label: "2", options: ["A", "B"], kind: "choice", section: "Section Two"),
+            AnswerCardEntry(label: "3", options: [], kind: "written", lines: 3, section: "Section Three", hint: "写作 · 10 分")
+        ]
+        let paper = try await renderer.compose(title: "答题卡分节", sections: [.init(markdown: "ONLYBODY")], answers: [])
+            .withAnswerCard(entries)
+        var style = ExercisePrintStyle()
+        style.answerSheet = true
+        style.answerColumns = 1
+        style.sectionBreaks = false
+        let flowing = try await renderer.export(paper, header: false, footer: false, style: style)
+        style.sectionBreaks = true
+        let split = try await renderer.export(paper, header: false, footer: false, style: style)
+        let flowingDocument = try XCTUnwrap(PDFDocument(data: flowing))
+        let splitDocument = try XCTUnwrap(PDFDocument(data: split))
+        XCTAssertEqual(flowingDocument.pageCount, splitDocument.pageCount)
+        let text = (0..<splitDocument.pageCount).compactMap { splitDocument.page(at: $0)?.string }.joined()
+        XCTAssertTrue(text.contains("Section One"))
+        XCTAssertTrue(text.contains("Section Two"))
+        XCTAssertTrue(text.contains("Section Three"))
+        let dom = try await renderer.web.readerJavaScript("return {bubbles:document.querySelectorAll('.paper-sheet-bubble').length,lines:document.querySelectorAll('.paper-sheet-line').length,headings:document.querySelectorAll('.paper-sheet h2').length}", world: .page) as? [String: Any]
+        XCTAssertEqual(dom?["bubbles"] as? Int, 6)
+        XCTAssertEqual(dom?["lines"] as? Int, 3)
+        XCTAssertEqual(dom?["headings"] as? Int, 3)
+    }
+
+    private func fixture(_ name: String) throws -> EnglishPaper {
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "md", subdirectory: "EnglishPractice/exercises"))
+        return try EnglishPaperGeneration.validated(String(contentsOf: file, encoding: .utf8))
+    }
+
+    func testVisionJoinsWrappedLinesAndKeepsParagraphSpacing() async throws {        let font = UIFont.monospacedSystemFont(ofSize: 40, weight: .regular)
         let rows: [(CGFloat, CGFloat, String)] = [
             (60, 30, "The library is open today."),
             (30, 90, "Students can find a quiet desk."),

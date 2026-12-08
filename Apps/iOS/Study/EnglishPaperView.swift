@@ -15,9 +15,7 @@ struct EnglishPaperView: View {
     @State private var showMaterial = true
     @State private var submission: Submission?
     @State private var issue: String?
-    @State private var renderer = ExercisePDFRenderer()
-    @State private var pdf: ExportedExercise?
-    @State private var exporting = false
+    @State private var showExport = false
     @State private var phraseHints: [String: String] = [:]
     @State private var translation: EnglishReadingTranslation.Material?
     private enum ScrollAnchor { case question }
@@ -59,20 +57,13 @@ struct EnglishPaperView: View {
                                 .disabled(unanswered(attempt, target: target) > 0)
                         }
                     }
-                    Section("打印试卷") {
-                        Button("仅题面") { export(answerSpace: false, answers: false) }
-                        Button("题面与答题区") { export(answerSpace: true, answers: false) }
-                        Button("题面与答案附录") { export(answerSpace: false, answers: true) }
-                    }
-                    Button("单独导出答案") { export(answerSpace: false, answers: true, solutionsOnly: true) }
+                    Button("导出试卷…", systemImage: "square.and.arrow.up") { showExport = true }
                 } label: {
-                    if exporting { ProgressView() } else { Label("试卷操作", systemImage: "ellipsis.circle").labelStyle(.iconOnly).appMenuIcon() }
+                    Label("试卷操作", systemImage: "ellipsis.circle").labelStyle(.iconOnly).appMenuIcon()
                 }
-                .disabled(exporting)
             }
         }
-        .background { ExerciseRenderHost(renderer: renderer).frame(width: 1, height: 1).accessibilityHidden(true) }
-        .sheet(item: $pdf) { ExercisePDFPreview(url: $0.url) }
+        .sheet(isPresented: $showExport) { EnglishExportView(workspace: workspace, attemptID: attemptID) }
         .sheet(isPresented: $browse) { indexSheet }
         .fullScreenCover(item: $translation) { EnglishReadingTranslation(material: $0) }
         .task(id: attemptID) { await readPhraseHints() }
@@ -177,7 +168,7 @@ struct EnglishPaperView: View {
                          let choice = section.choices?.first(where: { $0.id == correct }) else { return nil }
                    return (item.id, choice.text ?? choice.label)
                })), !original.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Button("翻译全文", systemImage: "character.bubble") {
+                Button("AI 翻译全文", systemImage: "character.bubble") {
                     translation = .init(title: section.title, source: original)
                 }
                 .buttonStyle(.bordered)
@@ -439,21 +430,4 @@ struct EnglishPaperView: View {
         } catch { issue = error.localizedDescription }
     }
 
-    private func export(answerSpace: Bool, answers: Bool, solutionsOnly: Bool = false) {
-        guard let paper = workspace.attempt(attemptID)?.paper, !exporting else { return }
-        exporting = true
-        Task {
-            defer { exporting = false }
-            do {
-                let content = solutionsOnly ? EnglishPaperPrint.solutions(paper) : EnglishPaperPrint.blocks(paper, answerSpace: answerSpace)
-                let appendix = answers && !solutionsOnly ? EnglishPaperPrint.solutions(paper) : []
-                let title = paper.title + (solutionsOnly ? " · 答案" : "")
-                let print = try await renderer.compose(title: title, sections: content, answers: appendix)
-                var style = ExercisePrintStyle()
-                style.answerColumns = 1
-                let data = try await renderer.export(print, header: true, footer: true, style: style)
-                pdf = .init(url: try EnglishPaperPrint.file(data, title: title, ext: "pdf"))
-            } catch { issue = error.localizedDescription }
-        }
-    }
 }

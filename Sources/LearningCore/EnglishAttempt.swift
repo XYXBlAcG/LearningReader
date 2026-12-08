@@ -123,16 +123,19 @@ public struct EnglishAttempt: Codable, Equatable, Sendable, Identifiable {
 
     public func displayChoices(for question: EnglishPaper.Question) -> [EnglishPaper.Choice] {
         let original = question.choices
-        guard question.item.kind == .bankChoice, original.count > 1 else { return original }
-        let key = id.uuidString + ":" + question.section.id + ":"
+        guard original.count > 1 else { return original }
+        let key = id.uuidString + ":" + question.section.id + ":" + question.id + ":"
         let keyed = original.map { choice in (choice, Array(SHA256.hash(data: Data((key + choice.id).utf8)))) }
         let shuffled = keyed.sorted { $0.1.lexicographicallyPrecedes($1.1) }.map(\.0)
-        let answers = question.section.items.filter { $0.kind == .bankChoice }.compactMap(\.correctChoiceID)
-        let positions = (0..<shuffled.count).map { Array(shuffled.dropFirst($0) + shuffled.prefix($0)) }
-        let ordered = positions.first {
-            $0.map(\.id) != original.map(\.id) &&
-                (answers.count > $0.count || Array($0.prefix(answers.count)).map(\.id) != answers)
-        } ?? positions.first { Array($0.prefix(answers.count)).map(\.id) != answers } ?? shuffled
+        var ordered = shuffled
+        if question.item.kind == .bankChoice {
+            let answers = question.section.items.filter { $0.kind == .bankChoice }.compactMap(\.correctChoiceID)
+            let positions = (0..<shuffled.count).map { Array(shuffled.dropFirst($0) + shuffled.prefix($0)) }
+            ordered = positions.first {
+                $0.map(\.id) != original.map(\.id) &&
+                    (answers.count > $0.count || Array($0.prefix(answers.count)).map(\.id) != answers)
+            } ?? positions.first { Array($0.prefix(answers.count)).map(\.id) != answers } ?? shuffled
+        }
         return ordered.enumerated().map { index, choice in
             let letters = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
             let title = index < letters.count ? String(letters[index]) : String(index + 1)

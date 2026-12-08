@@ -172,6 +172,27 @@ public struct EnglishPaper: Codable, Equatable, Sendable, Identifiable {
         return (image, alt)
     }
 
+    public func balancingChoiceOrder(seed: String) -> EnglishPaper {
+        var random = ChoiceOrderGenerator(seed: seed + "\n" + id)
+        let sections = sections.map { section in
+            Section(id: section.id, title: section.title, instructions: section.instructions,
+                    materialID: section.materialID, reuseChoices: section.reuseChoices,
+                    choices: section.choices.map { random.reletter($0) },
+                    items: section.items.map { item in
+                        guard let choices = item.choices, choices.count > 1 else { return item }
+                        return Item(id: item.id, kind: item.kind, prompt: item.prompt, points: item.points,
+                                    skills: item.skills, choices: random.reletter(choices),
+                                    correctChoiceID: item.correctChoiceID, accepted: item.accepted,
+                                    ignoreCase: item.ignoreCase, explanation: item.explanation, sample: item.sample,
+                                    rubric: item.rubric, minWords: item.minWords, maxWords: item.maxWords,
+                                    printLines: item.printLines)
+                    })
+        }
+        return EnglishPaper(schemaVersion: schemaVersion, id: id, revision: revision, title: title, topicID: topicID,
+                            instructions: instructions, source: source, materials: materials, sections: sections,
+                            parts: parts, mode: mode)
+    }
+
     public static func read(markdown: String,
                             loadMaterial: (String) throws -> String = { throw ReaderError.course("找不到阅读材料：\($0)") },
                             loadImage: (String) throws -> Data = { throw ReaderError.course("找不到配图：\($0)") }) throws -> EnglishPaper? {
@@ -322,6 +343,37 @@ public struct EnglishPaper: Codable, Equatable, Sendable, Identifiable {
                     try require(question.choices.contains { $0.id == item.correctChoiceID }, "正确选项不存在：\(item.id)")
                 }
             }
+        }
+    }
+}
+
+private struct ChoiceOrderGenerator {
+    private var state: UInt64
+
+    init(seed: String) {
+        state = UInt64(truncatingIfNeeded: seed.utf8.reduce(1469598103934665603) { ($0 ^ UInt64($1)) &* 1099511628211 })
+    }
+
+    mutating func next(_ bound: Int) -> Int {
+        state &+= 0x9E3779B97F4A7C15
+        var value = state
+        value = (value ^ (value >> 30)) &* 0xBF58476D1CE4E5B9
+        value = (value ^ (value >> 27)) &* 0x94D049BB133111EB
+        value ^= value >> 31
+        return Int(value % UInt64(max(1, bound)))
+    }
+
+    mutating func reletter(_ choices: [EnglishPaper.Choice]) -> [EnglishPaper.Choice] {
+        guard choices.count > 1 else { return choices }
+        var order = Array(choices.indices)
+        for index in stride(from: order.count - 1, through: 1, by: -1) {
+            order.swapAt(index, next(index + 1))
+        }
+        let letters = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+        return order.enumerated().map { position, source in
+            let choice = choices[source]
+            let label = position < letters.count ? String(letters[position]) : String(position + 1)
+            return EnglishPaper.Choice(id: choice.id, label: label, text: choice.text)
         }
     }
 }

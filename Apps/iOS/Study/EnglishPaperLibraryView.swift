@@ -246,11 +246,25 @@ struct EnglishPaperLibraryView: View {
             try Task.checkCancellation()
             guard selection == source.id else { return }
             hasExerciseSection = snapshot.course.manifest.sections.contains { $0.kind == .exercise }
-            paperDates = dates
+            var resolved: [String: Date] = [:]
+            for (path, paper) in catalog {
+                if let date = EnglishPaperDateStore.shared.resolved(paper.id, fallback: generatedDate(path: path) ?? dates[paper.id]) {
+                    resolved[paper.id] = date
+                }
+            }
+            paperDates = resolved
             papers = Array(catalog.values)
             if !papers.isEmpty || !lessons.isEmpty { remembered = source.id }
         } catch is CancellationError {
         } catch { if selection == source.id { issue = error.localizedDescription } }
+    }
+
+    private func generatedDate(path: String) -> Date? {
+        let name = (path as NSString).lastPathComponent
+        guard name.hasPrefix("ai-"), name.hasSuffix(".md"),
+              let id = UUID(uuidString: String(name.dropFirst(3).dropLast(3))),
+              let draft = try? AssistantResultStore.shared.load(GeneratedEnglishPaper.self, id: id) else { return nil }
+        return draft.completedAt
     }
 
     private func refresh(_ source: CourseSource) async {

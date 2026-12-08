@@ -15,6 +15,56 @@ final class EnglishPaperTests: XCTestCase {
         XCTAssertThrowsError(try attempt.submitAll())
         XCTAssertTrue(attempt.parts.isEmpty)
     }
+    func testBalancingChoiceOrderKeepsAnswersAndVariesCorrectPositions() throws {
+        let markdown = """
+        ```paper
+        {"schemaVersion":1,"id":"balanced","revision":1,"title":"Balanced","mode":"exam",
+        "sections":[{"id":"single","title":"Choice","items":[
+        {"id":"s1","kind":"singleChoice","prompt":"One","points":1,"skills":["reading.main"],"correctChoiceID":"a","explanation":"first is correct.","choices":[
+        {"id":"a","label":"A","text":"first"},{"id":"b","label":"B","text":"second"},{"id":"c","label":"C","text":"third"},{"id":"d","label":"D","text":"fourth"}]},
+        {"id":"s2","kind":"singleChoice","prompt":"Two","points":1,"skills":["reading.main"],"correctChoiceID":"e","explanation":"alpha is correct.","choices":[
+        {"id":"e","label":"A","text":"alpha"},{"id":"f","label":"B","text":"beta"},{"id":"g","label":"C","text":"gamma"},{"id":"h","label":"D","text":"delta"}]},
+        {"id":"s3","kind":"singleChoice","prompt":"Three","points":1,"skills":["reading.main"],"correctChoiceID":"i","explanation":"one is correct.","choices":[
+        {"id":"i","label":"A","text":"one"},{"id":"j","label":"B","text":"two"},{"id":"k","label":"C","text":"three"},{"id":"l","label":"D","text":"four"}]}]}]}
+        ```
+        """
+        let paper = try XCTUnwrap(EnglishPaper.read(markdown: markdown))
+        let balanced = paper.balancingChoiceOrder(seed: "run-1")
+        for question in balanced.questions {
+            let labels = question.choices.map(\.label)
+            XCTAssertEqual(labels, Array(["A", "B", "C", "D"]))
+            XCTAssertEqual(Set(question.choices.map(\.id)), Set(question.item.choices?.map(\.id) ?? []))
+            XCTAssertNotNil(question.choices.first { $0.id == question.item.correctChoiceID })
+        }
+        let positions = balanced.questions.compactMap { question in
+            question.choices.firstIndex { $0.id == question.item.correctChoiceID }
+        }
+        XCTAssertNotEqual(Set(positions), [0], "正确项不应总在同一位置")
+        XCTAssertEqual(paper.balancingChoiceOrder(seed: "run-1"), balanced, "同一输入与种子的打乱结果应稳定")
+    }
+
+    func testExistingSingleChoiceOptionsAreShuffledAtDisplayAndStayStable() throws {
+        let markdown = """
+        ```paper
+        {"schemaVersion":1,"id":"legacy","revision":1,"title":"Legacy","mode":"exam",
+        "sections":[{"id":"single","title":"Choice","items":[
+        {"id":"q1","kind":"singleChoice","prompt":"One","points":1,"skills":["reading.main"],"correctChoiceID":"a","explanation":"依据句一。","choices":[
+        {"id":"a","label":"A","text":"first"},{"id":"b","label":"B","text":"second"},{"id":"c","label":"C","text":"third"},{"id":"d","label":"D","text":"fourth"}]}]}]}
+        ```
+        """
+        let paper = try XCTUnwrap(EnglishPaper.read(markdown: markdown))
+        let attempt = EnglishAttempt(courseKey: "course", paper: paper)
+        let question = paper.questions[0]
+        let shown = attempt.displayChoices(for: question)
+        XCTAssertEqual(shown.map(\.label), ["A", "B", "C", "D"])
+        XCTAssertEqual(Set(shown.map(\.id)), Set(["a", "b", "c", "d"]))
+        XCTAssertNotEqual(shown.map(\.id), ["a", "b", "c", "d"], "已有试卷的选项也应按作答打乱")
+        XCTAssertEqual(shown, attempt.displayChoices(for: question), "同一作答内顺序稳定")
+        let reopened = try JSONDecoder().decode(EnglishAttempt.self, from: JSONEncoder().encode(attempt))
+        XCTAssertEqual(reopened.displayChoices(for: question), shown, "重新打开后顺序不变")
+        XCTAssertEqual(attempt.displayChoiceTitle("a", for: question)?.contains("first"), true)
+    }
+
     func testSubmitAllIsAtomicAndPreservesAnEarlierSubmission() throws {
         let paper = try XCTUnwrap(EnglishPaper.read(markdown: fixture))
         var attempt = EnglishAttempt(courseKey: "course", paper: paper)
