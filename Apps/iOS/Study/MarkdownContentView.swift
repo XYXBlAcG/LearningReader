@@ -9,6 +9,19 @@ struct MarkdownScrollTarget:Equatable {
     let title:String
 }
 
+class HorizontalPagingWebView: WKWebView {
+    var allowsHorizontalPaging = false
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if allowsHorizontalPaging, gestureRecognizer === scrollView.panGestureRecognizer,
+           let pan = gestureRecognizer as? UIPanGestureRecognizer {
+            let velocity = pan.velocity(in: self)
+            if abs(velocity.x) > abs(velocity.y) * 1.2 { return false }
+        }
+        return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
+}
+
 struct MarkdownContentView: UIViewRepresentable {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.courseGlossary) private var glossary
@@ -28,6 +41,7 @@ struct MarkdownContentView: UIViewRepresentable {
     var scrollHeading:MarkdownScrollTarget?
     var onQuote: ((String) -> Void)?
     var acceptsQuiz = false
+    var horizontalPaging = false
     var quizResponseComplete = true
     var quizHistory: [String: [ChoicePracticeAttempt]] = [:]
     var onQuizAnswer: ((ChoicePracticeRecord) -> Void)?
@@ -45,8 +59,12 @@ struct MarkdownContentView: UIViewRepresentable {
             quoting.onChatQuote = onQuote
             web = quoting
         } else {
-            web = WKWebView(frame: .zero, configuration: configuration)
+            web = HorizontalPagingWebView(frame: .zero, configuration: configuration)
         }
+        (web as? HorizontalPagingWebView)?.allowsHorizontalPaging = horizontalPaging
+        web.scrollView.alwaysBounceHorizontal = false
+        web.scrollView.showsHorizontalScrollIndicator = false
+        web.scrollView.isDirectionalLockEnabled = true
         web.navigationDelegate = context.coordinator
         context.coordinator.onHeight=onHeight
         context.coordinator.acceptsQuiz = acceptsQuiz
@@ -138,6 +156,7 @@ struct MarkdownContentView: UIViewRepresentable {
         }
         var markdown = ""
         var acceptsQuiz = false
+    var horizontalPaging = false
         var quizResponseComplete = true
         var quizHistory: [String: [ChoicePracticeAttempt]] = [:]
         var onQuizAnswer: ((ChoicePracticeRecord) -> Void)?

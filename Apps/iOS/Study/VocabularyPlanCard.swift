@@ -119,7 +119,7 @@ struct VocabularyPlanCard: View {
     }
 
     private func selections(_ deck: EnglishVocabularyDeck) -> [Plan: [RecallExercise]] {
-        [.review: deck.suggestedDue, .fresh: deck.fresh, .all: recalls]
+        [.review: deck.suggestedDue, .fresh: deck.fresh, .all: deck.suggestedDue + deck.fresh]
     }
 
     private func selection(_ option: Plan, deck: EnglishVocabularyDeck) -> [RecallExercise] {
@@ -130,7 +130,7 @@ struct VocabularyPlanCard: View {
         switch option {
         case .review: "复习 \(selection(.review, deck: deck).count)"
         case .fresh: "新词 \(selection(.fresh, deck: deck).count)"
-        case .all: "全部 \(recalls.count)"
+        case .all: "全部 \(selection(.all, deck: deck).count)"
         }
     }
 

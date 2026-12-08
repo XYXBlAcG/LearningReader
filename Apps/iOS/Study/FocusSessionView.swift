@@ -91,21 +91,17 @@ struct FocusSessionView: View {
         }
         .onReceive(timer) { now = $0 }
         .onDisappear {
-            UIApplication.shared.isIdleTimerDisabled = false
             hideTimeTask?.cancel()
         }
         .onChange(of: durationTag) { _, value in
             if value == 0 { customMinutes = max(5, storedCustomMinutes) }
-        }
-        .onChange(of: focus.active?.runningSince, initial: true) { _, running in
-            UIApplication.shared.isIdleTimerDisabled = running != nil
         }
         .confirmationDialog("离开计时页？", isPresented: $exitConfirmation, titleVisibility: .visible) {
             Button("暂停并返回") {
                 focus.pause()
                 dismiss()
             }
-            Button("结束并记录", role: .destructive) { focus.finish(completed: false) }
+            Button("结束并记录", role: .destructive) { focus.finish(now: Date()) }
             Button("留在计时页", role: .cancel) {}
         }
     }
@@ -257,7 +253,7 @@ struct FocusSessionView: View {
         .padding(24)
         .confirmationDialog("结束本次专注？", isPresented: $endConfirmation, titleVisibility: .visible) {
             Button("结束并记录", role: .destructive) {
-                focus.finish(completed: false, now: Date())
+                focus.finish(now: Date())
             }
             Button("继续专注", role: .cancel) {}
         }
@@ -328,7 +324,7 @@ struct FocusSessionView: View {
 
     private func startSession() {
         if durationTag == 0 { storedCustomMinutes = customMinutes }
-        focus.start(kind: kind, title: kind.title, plannedMinutes: effectiveMinutes, mode: mode)
+        guard focus.start(kind: kind, title: kind.title, plannedMinutes: effectiveMinutes, mode: mode) else { return }
         now = Date()
         if mode == .inApp { dismiss() }
     }

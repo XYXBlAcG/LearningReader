@@ -208,7 +208,6 @@ private extension EnglishVocabularyHome {
             practice.saveVocabulary(input.recalls, enroll: true)
             guard practice.issue == nil else { return }
             select(.personal(input.name))
-            startsAfterImport = true
         } catch { issue = error.localizedDescription }
     }
 }
@@ -239,7 +238,7 @@ struct VocabularyPasteView: View {
                     Text("每行一个词，英文与中文释义用制表符分隔。")
                 }
                 if let issue { Text(issue).foregroundStyle(.red).font(.footnote) }
-                Button("保存并开始") { save() }
+                Button(practice.englishSession?.current == nil ? "保存并开始" : "保存词库") { save() }
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                               || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -263,7 +262,12 @@ struct VocabularyPasteView: View {
             let input = try VocabularyImport(name: name, text: text)
             practice.saveVocabulary(input.recalls, enroll: true)
             if let problem = practice.issue { issue = problem; return }
-            completion(input.name, true)
+            let started = practice.englishSession?.current == nil
+            if started {
+                practice.beginVocabulary(input.recalls)
+                if let problem = practice.issue { issue = problem; return }
+            }
+            completion(input.name, started && practice.englishSession?.current != nil)
             dismiss()
         } catch { issue = error.localizedDescription }
     }

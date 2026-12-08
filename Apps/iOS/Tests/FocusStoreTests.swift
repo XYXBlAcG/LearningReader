@@ -65,6 +65,25 @@ final class FocusStoreTests: XCTestCase {
         XCTAssertEqual(restored.active?.activeSeconds, 40)
     }
 
+    func testRestoringADueSessionFinishesItInsteadOfLeavingItPaused() throws {
+        let first = FocusStore(root: root, now: day(0))
+        first.start(kind: .review, title: "复习", plannedMinutes: 1, now: day(0))
+        first.checkpoint(now: day(0).addingTimeInterval(60))
+        let restored = FocusStore(root: root, now: day(0).addingTimeInterval(90))
+        XCTAssertNil(restored.active)
+        XCTAssertEqual(restored.sessions.count, 1)
+        XCTAssertEqual(restored.sessions.last?.completed, true)
+        XCTAssertEqual(restored.sessions.last?.activeSeconds, 60)
+        XCTAssertEqual(restored.latestResult?.completed, true)
+    }
+
+    func testStartingWhileASessionIsActiveIsRejected() throws {
+        let focus = FocusStore(root: root, now: day(0))
+        XCTAssertTrue(focus.start(kind: .free, title: "专注", plannedMinutes: 1, now: day(0)))
+        XCTAssertFalse(focus.start(kind: .free, title: "另一个", plannedMinutes: 1, now: day(0)))
+        XCTAssertEqual(focus.active?.title, "专注")
+    }
+
     func testInAppFocusSurvivesNavigationAndBackgroundPausesOnce() throws {
         let focus = FocusStore(root: root, now: day(0))
         focus.start(title: "学习", plannedMinutes: 1, mode: .inApp, now: day(0))

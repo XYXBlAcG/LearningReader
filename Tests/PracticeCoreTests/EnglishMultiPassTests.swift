@@ -118,6 +118,45 @@ final class EnglishMultiPassTests: XCTestCase {
         XCTAssertEqual(store.englishSession?.current, ids[1])
     }
 
+    func testUndoMasteredWordRestoresQueueAndGrades() throws {
+        let (store, ids, _) = try makeStore()
+        try store.startSession(ids: [ids[0]], passes: 3)
+        try grade(store, 2)
+        try grade(store, 3)
+        XCTAssertEqual(store.englishSession?.queue, [])
+        XCTAssertEqual(store.englishSession?.masteredCount, 1)
+        XCTAssertEqual(store.items.first?.reviews.count, 1)
+        try store.undoReview(ids[0])
+        XCTAssertEqual(store.englishSession?.queue, [ids[0]])
+        XCTAssertEqual(store.englishSession?.attemptCount(for: ids[0]), 1)
+        XCTAssertEqual(store.englishSession?.requiredAttempts(for: ids[0]), 2)
+        XCTAssertEqual(store.englishSession?.streak(for: ids[0]), 0)
+        XCTAssertEqual(store.englishSession?.grades?[ids[0].uuidString], [2])
+        XCTAssertNil(store.englishSession?.lastGraded)
+        XCTAssertEqual(store.englishSession?.history?.last, ids[0])
+        XCTAssertTrue(store.englishSession?.shouldUseReverseRecall(for: ids[0]) == true)
+        XCTAssertTrue(store.items.first?.reviews.isEmpty == true)
+        XCTAssertFalse(try XCTUnwrap(store.englishSession).isReviewingPrevious)
+        try grade(store, 3)
+        XCTAssertTrue(store.englishSession?.completed == true)
+        XCTAssertEqual(store.items.first?.reviews.map(\.grade), [2])
+    }
+
+    func testUndoFirstGradeRestoresWordWithoutAttemptState() throws {
+        let (store, ids, _) = try makeStore()
+        try store.startSession(ids: ids, passes: 3)
+        try grade(store, 3)
+        XCTAssertEqual(store.englishSession?.queue, [ids[1], ids[2]])
+        try store.undoReview(ids[0])
+        XCTAssertEqual(store.englishSession?.queue, ids)
+        XCTAssertEqual(store.englishSession?.attemptCount(for: ids[0]), 0)
+        XCTAssertEqual(store.englishSession?.requiredAttempts(for: ids[0]), 3)
+        XCTAssertEqual(store.englishSession?.streak(for: ids[0]), 0)
+        XCTAssertNil(store.englishSession?.grades?[ids[0].uuidString])
+        XCTAssertEqual(store.englishSession?.history, [ids[0]])
+        XCTAssertTrue(store.items.first?.reviews.isEmpty == true)
+    }
+
     func testQueueAndAttemptsPersistAcrossReload() throws {
         let (store, ids, url) = try makeStore()
         try store.startSession(ids: ids, passes: 3)

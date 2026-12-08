@@ -40,6 +40,24 @@ extension ReviewSessionTests {
         XCTAssertEqual(store.session?.position, 0)
     }
 
+    func testUndoAfterCompletionAllowsRegrading() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = try PracticeStore(url: url)
+        let first = try store.capture(title: "一", question: "一", answer: "答", source: nil)
+        let second = try store.capture(title: "二", question: "二", answer: "答", source: nil)
+        try store.startSession(ids: [first, second])
+        try store.review(first, grade: 3, now: Date())
+        try store.review(second, grade: 3, now: Date())
+        XCTAssertTrue(store.session?.completed == true)
+        try store.undoReview(second)
+        XCTAssertEqual(store.session?.current, second)
+        XCTAssertFalse(store.session?.isReviewingPrevious == true)
+        try store.review(second, grade: 2, now: Date())
+        XCTAssertTrue(store.session?.completed == true)
+        XCTAssertEqual(store.items[1].reviews.map(\.grade), [2])
+    }
+
     func testDailyStreakUsesStoredEnglishReviews() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }

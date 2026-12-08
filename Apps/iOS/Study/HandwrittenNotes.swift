@@ -248,6 +248,7 @@ struct CatalogNotesSection: View {
     let onDelete: (HandwrittenNote) -> Void
 
     @AppStorage("showSidebarPencilNotes") private var expanded = true
+    @State private var pendingDelete: HandwrittenNote?
 
     var body: some View {
         Section {
@@ -268,10 +269,18 @@ struct CatalogNotesSection: View {
                         }
                     }
                     .contextMenu {
-                        Button("删除", systemImage: "trash", role: .destructive) { onDelete(note) }
+                        Button("删除", systemImage: "trash", role: .destructive) { pendingDelete = note }
                     }
                 }
             }
+        }
+        .confirmationDialog("删除“\(pendingDelete?.title ?? "")”？", isPresented: Binding(
+            get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
+        ), titleVisibility: .visible, presenting: pendingDelete) { note in
+            Button("删除笔记", role: .destructive) { onDelete(note) }
+            Button("取消", role: .cancel) {}
+        } message: { note in
+            Text("将删除 \(note.pages.count) 页手写内容，无法撤销。")
         }
     }
 }
@@ -502,6 +511,7 @@ struct HandwrittenPageView: View {
     @State private var loaded = false
     @State private var saveTask: Task<Void, Never>?
     @State private var editingStyle = false
+    @State private var confirmsDelete = false
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -518,7 +528,7 @@ struct HandwrittenPageView: View {
                 Menu {
                     Button("页面样式", systemImage: "square.grid.2x2") { editingStyle = true }
                     Button("删除此页", systemImage: "trash", role: .destructive) {
-                        _ = store.deletePage(noteID: noteID, pageID: page.id)
+                        confirmsDelete = true
                     }
                     .disabled(pageCount <= 1)
                 } label: {
@@ -546,6 +556,14 @@ struct HandwrittenPageView: View {
             PageStylePicker(page: page) { template, color in
                 store.updatePage(noteID: noteID, pageID: page.id, template: template, color: color)
             }
+        }
+        .confirmationDialog("删除第 \(index + 1) 页？", isPresented: $confirmsDelete, titleVisibility: .visible) {
+            Button("删除此页", role: .destructive) {
+                _ = store.deletePage(noteID: noteID, pageID: page.id)
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("此页手写内容将被删除，无法撤销。")
         }
     }
 

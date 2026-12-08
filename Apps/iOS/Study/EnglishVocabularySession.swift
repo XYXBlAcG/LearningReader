@@ -121,7 +121,14 @@ struct EnglishVocabularySession: View {
                     Button("稍后处理", systemImage: "clock") { practice.deferCurrent(subject: .english) }
                 }
                 if let id = session.lastGraded, let item = practice.items.first(where: { $0.id == id }) {
-                    Button("撤销上次评分", systemImage: "arrow.uturn.backward") { practice.undo(item); tally = [:] }
+                    Button("撤销上次评分", systemImage: "arrow.uturn.backward") {
+                        let confidence = item.reviews.last.flatMap { ReviewConfidence(rawValue: $0.grade) }
+                        practice.undo(item)
+                        if practice.issue == nil, let confidence {
+                            tally[confidence] = max(0, (tally[confidence] ?? 0) - 1)
+                            ratingFeedback += 1
+                        }
+                    }
                 }
             }
             .labelStyle(.iconOnly).frame(width: 44, height: 44)
@@ -153,8 +160,22 @@ struct EnglishVocabularySession: View {
                         if revealed { Text(word.meaning).font(.title2.weight(.semibold)).transition(.opacity) }
                     }
                 }
+                if session.queueMode, !reviewing, session.attemptCount(for: item.id) > 0 {
+                    Label {
+                        Text(reverse
+                             ? "最后一轮 · 看释义回忆英文"
+                             : "第 \(session.attemptCount(for: item.id) + 1) 次回忆 · 本轮目标 \(session.requiredAttempts(for: item.id)) 次")
+                    } icon: {
+                        Image(systemName: reverse ? "arrow.triangle.2.circlepath" : "repeat")
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                }
                 if !options.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
+                        Text("检查 · 选出正确释义")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(.secondary)
                         ForEach(options, id: \.self) { value in
                             choiceRow(value, isCorrect: value == word.meaning, session: session, id: item.id)
                         }

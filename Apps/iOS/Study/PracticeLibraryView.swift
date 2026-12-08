@@ -25,6 +25,7 @@ struct PracticeLibraryView:View {
     @State private var search = ""
     @State private var course = ""
     @State private var kind = ""
+    @State private var pendingExerciseRemoval: PracticeItem?
     init(model: ReaderModel, journal: LearningJournal, classroom: ClassroomWorkspace,
          onReadingHistory: @escaping () -> Void,
          onChoiceBatch: @escaping ([PracticeItem]) -> Void,
@@ -78,7 +79,11 @@ struct PracticeLibraryView:View {
                     Text("到期 \(visible.count) 题 · 每轮最多 \(practice.settings.dailyLimit) 题").foregroundStyle(.secondary)
                     if let id = practice.session?.current ?? visible.first?.id {
                         NavigationLink(practice.session?.current == nil ? "开始本轮" : "继续本轮") { PracticeDetailView(id: id, queue: visible.map(\.id)) }
-                    } else { ContentUnavailableView("暂无到期题目", systemImage: "checkmark.circle") }
+                    } else {
+                        emptyState
+                    }
+                } else if visible.isEmpty {
+                    emptyState
                 }
                 ForEach(Array(visible.prefix(filter==0 ? practice.settings.dailyLimit : visible.count))){item in
                     NavigationLink{PracticeDetailView(id:item.id, queue: visible.map(\.id))}label:{VStack(alignment:.leading,spacing:5){
@@ -95,7 +100,7 @@ struct PracticeLibraryView:View {
                         } else {
                             Button("不再复习", systemImage: "minus.circle", role: .destructive) { practice.removeFromReview(item) }
                             if item.source != nil {
-                                Button("移除本练习全部复习", systemImage: "trash", role: .destructive) { practice.removeExerciseFromReview(item) }
+                                Button("移除本练习全部复习", systemImage: "trash", role: .destructive) { pendingExerciseRemoval = item }
                             }
                         }
                     }
@@ -136,6 +141,46 @@ struct PracticeLibraryView:View {
             .sheet(isPresented: $report) { StudyReportHubView(model: model, journal: journal, classroom: classroom) }
             .fileExporter(isPresented:$exporting,document:StudyDataDocument(data:Data((practice.summary()+"\n\n## 已保存的 AI 讲解\n\n"+library.records.map{$0.title+" · "+$0.updatedAt.formatted()}.joined(separator:"\n")).utf8)),contentType:UTType(importedAs:"net.daringfireball.markdown"),defaultFilename:"知序学习摘要.md"){result in if case .failure(let error)=result {practice.issue=error.localizedDescription}}
             .alert("学习记录",isPresented:Binding(get:{practice.issue != nil},set:{if !$0 {practice.issue=nil}})){Button("知道了"){practice.issue=nil}}message:{Text(practice.issue ?? "")}
+            .confirmationDialog("移除本练习全部复习？", isPresented: Binding(
+                get: { pendingExerciseRemoval != nil }, set: { if !$0 { pendingExerciseRemoval = nil } }
+            ), titleVisibility: .visible, presenting: pendingExerciseRemoval) { item in
+                Button("全部移除", role: .destructive) { practice.removeExerciseFromReview(item) }
+                Button("取消", role: .cancel) {}
+            } message: { _ in
+                Text("此练习来源下的所有题目都会移到“已移除”，之后可以逐项恢复。")
+            }
+        }
+    }
+
+    private var emptyState: some View {
+        let searching = !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return Group {
+            switch filter {
+            case 0:
+                ContentUnavailableView {
+                    Label(searching ? "没有匹配的题目" : "暂无到期题目", systemImage: searching ? "magnifyingglass" : "checkmark.circle")
+                } description: {
+                    Text(searching ? "换个关键词或清除筛选试试。" : "今天要复习的题目已经处理完了。")
+                }
+            case 1:
+                ContentUnavailableView {
+                    Label(searching ? "没有匹配的收藏" : "还没有收藏", systemImage: "star")
+                } description: {
+                    Text(searching ? "换个关键词或清除筛选试试。" : "在题目页收藏需要反复看的内容。")
+                }
+            case 2:
+                ContentUnavailableView {
+                    Label(searching ? "没有匹配的错题" : "还没有错题", systemImage: "checkmark.seal")
+                } description: {
+                    Text(searching ? "换个关键词或清除筛选试试。" : "练习中的错题会自动收集到这里。")
+                }
+            default:
+                ContentUnavailableView {
+                    Label(searching ? "没有匹配的内容" : "没有已移除的内容", systemImage: searching ? "magnifyingglass" : "trash")
+                } description: {
+                    Text(searching ? "换个关键词或清除筛选试试。" : "从复习中移除的题目会保留在这里，方便恢复。")
+                }
+            }
         }
     }
 }

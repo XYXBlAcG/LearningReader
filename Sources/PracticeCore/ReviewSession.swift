@@ -121,6 +121,42 @@ public struct ReviewSession: Codable, Equatable, Sendable {
         return mastered
     }
 
+    mutating func removeLastAttempt(id: UUID) {
+        let key = id.uuidString
+        var values = grades?[key] ?? []
+        guard !values.isEmpty else {
+            grades?[key] = nil
+            attempts?[key] = nil
+            required?[key] = nil
+            mastery?[key] = nil
+            return
+        }
+        values.removeLast()
+        if values.isEmpty {
+            grades?[key] = nil
+            attempts?[key] = nil
+            required?[key] = nil
+            mastery?[key] = nil
+            return
+        }
+        var target = 0
+        var streakValue = 0
+        for (offset, grade) in values.enumerated() {
+            let count = offset + 1
+            if target == 0 { target = grade == 3 ? 1 : grade == 2 ? 2 : 3 }
+            if grade == 3 {
+                streakValue += 1
+            } else {
+                streakValue = 0
+                if count >= target { target = count + 1 }
+            }
+        }
+        grades?[key] = values
+        attempts?[key] = values.count
+        required?[key] = target
+        mastery?[key] = streakValue
+    }
+
     mutating func skipCurrent() {
         guard queue?.first != nil else { return }
         queue?.removeFirst()

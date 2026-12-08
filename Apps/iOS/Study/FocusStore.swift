@@ -79,24 +79,30 @@ final class FocusStore: ObservableObject {
             if let running = session.runningSince {
                 let gap = max(0, min(now, archive.checkpointAt ?? running).timeIntervalSince(running))
                 session.activeSeconds = min(session.plannedSeconds, session.activeSeconds + Int(gap))
-                session.interruptions += 1
+                if session.activeSeconds < session.plannedSeconds { session.interruptions += 1 }
                 session.runningSince = nil
             }
             archive.active = session
             archive.checkpointAt = nil
             active = session
-            save()
+            if session.activeSeconds >= session.plannedSeconds {
+                finish(completed: true, now: now)
+            } else {
+                save()
+            }
         }
     }
 
+    @discardableResult
     func start(kind: FocusSession.Kind = .free, title: String, plannedMinutes: Int,
-               mode: FocusSession.Mode = .timer, now: Date = Date()) {
-        guard active == nil else { return }
+               mode: FocusSession.Mode = .timer, now: Date = Date()) -> Bool {
+        guard active == nil else { return false }
         let planned = max(60, plannedMinutes * 60)
         let session = FocusSession(kind: kind, title: title, plannedSeconds: planned, startedAt: now,
                                    runningSince: now, selectedMode: mode)
         latestResult = nil
         update(session)
+        return true
     }
 
     func elapsed(now: Date = Date()) -> Int {

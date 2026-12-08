@@ -325,24 +325,23 @@ public final class PracticeStore {
         next.items[index].card = previous.previous
         if var session = next[keyPath: key], session.queueMode {
             if session.lastGraded == id {
+                session.removeLastAttempt(id: id)
                 session.lastGraded = nil
                 session.reviewing = nil
                 session.reviewingCursor = nil
                 session.revealed = false
                 session.choiceMeaning = nil
-                let remainingAttempts = max(0, session.attemptCount(for: id) - 1)
-                let remainingRequired = max(1, session.requiredAttempts(for: id) - 1)
-                session.attempts?[id.uuidString] = remainingAttempts
-                session.required?[id.uuidString] = remainingRequired
                 session.queue = [id] + (session.queue ?? [])
-                session.history = (session.history ?? []) + [id]
+                if let last = session.history?.last, last != id { session.history?.removeLast() }
                 next[keyPath: key] = session
             }
-        } else if next[keyPath: key]?.lastGraded == id, let position = next[keyPath: key]?.ids.firstIndex(of: id) {
-            next[keyPath: key]?.position = position
-            next[keyPath: key]?.revealed = true
-            next[keyPath: key]?.lastGraded = nil
-            next[keyPath: key]?.evidence = previous.evidence
+        } else if var session = next[keyPath: key], session.lastGraded == id, let position = session.ids.firstIndex(of: id) {
+            session.position = position
+            session.revealed = true
+            session.lastGraded = nil
+            session.evidence = previous.evidence
+            session.reached = min(session.reached ?? session.step, session.step)
+            next[keyPath: key] = session
         }
         try save(next)
     }

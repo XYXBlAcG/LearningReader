@@ -18,6 +18,7 @@ struct ClassroomLibraryView: View {
     let source: LearningLocation?
     @Environment(\.dismiss) private var dismiss
     @State private var selection: ClassroomLesson?
+    @State private var pendingDelete: ClassroomLesson?
 
     var body: some View {
         NavigationStack {
@@ -67,7 +68,7 @@ struct ClassroomLibraryView: View {
                             }
                         }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button("删除", role: .destructive) { workspace.delete(lesson.id) }
+                            Button("删除", role: .destructive) { pendingDelete = lesson }
                         }
                     }
                 }
@@ -77,6 +78,14 @@ struct ClassroomLibraryView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .task { await workspace.refreshInbox(courses: model.library.sources.map(ClassroomInboxCourse.init), selected: model.selected?.id) }
             .sheet(item: $selection) { ClassroomEditor(initial: $0, workspace: workspace, model: model) }
+            .confirmationDialog("删除这节课堂记录？", isPresented: Binding(
+                get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
+            ), titleVisibility: .visible, presenting: pendingDelete) { lesson in
+                Button("删除“\(lesson.title)”", role: .destructive) { workspace.delete(lesson.id) }
+                Button("取消", role: .cancel) {}
+            } message: { lesson in
+                Text("将删除 \(lesson.attachments.count) 份资料和课堂整理，无法撤销。")
+            }
         }
     }
 
