@@ -13,6 +13,9 @@ struct LearningHomeView: View {
     @EnvironmentObject private var practice: PracticeWorkspace
     @EnvironmentObject private var focus: FocusStore
     @AppStorage(WeeklyPracticeWorkspace.homeVisibilityKey) private var showWeeklyPaper = true
+    @AppStorage(LearningGoal.focusKey) private var goalFocusMinutes = 0
+    @AppStorage(LearningGoal.reviewKey) private var goalReviews = 0
+    @AppStorage(LearningGoal.wordKey) private var goalWords = 0
     let onContinue: () -> Void
     let onReview: (UUID) -> Void
     let onOpen: (LearningLocation) -> Void
@@ -29,6 +32,7 @@ struct LearningHomeView: View {
     @State private var reviewWork: Task<Void, Never>?
     @State private var readingWork: Task<Void, Never>?
     @State private var chapter: ChapterReview?
+    @State private var goalEditor = false
     @State private var recommendationMinutes: Int?
     @State private var recommendationRotation = 0
     @EnvironmentObject private var toast: ToastCenter
@@ -43,6 +47,8 @@ struct LearningHomeView: View {
             HomeCockpitLayout(dashboard: dashboard, actions: actions, issue: journal.issue,
                               onAssistantTask: onAssistantTask, weekly: showWeeklyPaper && weekly.hasRows ? weekly : nil, date: now,
                               focusSummary: focus.summary(now: now), visibility: visibility,
+                              goal: .init(focusMinutes: goalFocusMinutes, reviews: goalReviews, words: goalWords),
+                              onGoal: { goalEditor = true },
                               onHide: hide, canResumeVocabulary: practice.englishSession?.current != nil,
                               recommendations: recommendations,
                               recommendationMinutes: recommendationMinutes,
@@ -83,6 +89,16 @@ struct LearningHomeView: View {
         }
         .onDisappear { reviewWork?.cancel(); readingWork?.cancel() }
         .sheet(item: $chapter) { item in ChapterReviewEditor(source: item.source, existing: item, journal: journal, onRead: { onOpen(item.source) }) }
+        .sheet(isPresented: $goalEditor) {
+            NavigationStack {
+                LearningGoalView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("完成") { goalEditor = false }
+                        }
+                    }
+            }
+        }
     }
 
     private var recommendations: [StudyRecommendation] {

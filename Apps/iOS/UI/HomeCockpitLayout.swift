@@ -11,6 +11,8 @@ struct HomeCockpitLayout: View {
     let date: Date
     let focusSummary: FocusSummary?
     let visibility: HomeVisibility
+    let goal: LearningGoal
+    let onGoal: () -> Void
     let onHide: (String, String) -> Void
     let canResumeVocabulary: Bool
     let recommendations: [StudyRecommendation]
@@ -20,6 +22,7 @@ struct HomeCockpitLayout: View {
     let onRecommendationMinutes: (Int?) -> Void
     let onRefreshRecommendations: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -37,6 +40,9 @@ struct HomeCockpitLayout: View {
             }
             if visibility.shows("focus") {
                 focusTile.homeHideAction { onHide("focus", "专注") }
+            }
+            if visibility.shows("goal") {
+                goalCard.homeHideAction { onHide("goal", "学习目标") }
             }
             if visibility.shows("recommendations"), !recommendations.isEmpty {
                 recommendationCard
@@ -190,6 +196,129 @@ struct HomeCockpitLayout: View {
             }
         }
         .buttonStyle(CatalogPressStyle())
+    }
+
+    @ViewBuilder private var goalCard: some View {
+        if goal.isSet {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    CatalogIcon(symbol: "target", tint: AppTheme.accent, size: 34)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
+                            Text("今日目标").font(.subheadline.weight(.semibold))
+                                .foregroundStyle(AppTheme.homeInk)
+                            if goalComplete {
+                                Image(systemName: "checkmark.seal.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(AppTheme.accent)
+                                    .transition(.scale.combined(with: .opacity))
+                            }
+                        }
+                        Text(goalComplete ? "全部达成，保持节奏" : "已完成 \(completedGoalCount) / \(activeGoalCount) 项")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Button("调整", action: onGoal)
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.plain)
+                        .foregroundStyle(AppTheme.accent)
+                }
+                if goal.focusMinutes > 0 {
+                    goalRow("专注", symbol: "timer", value: focusSummary?.todayMinutes ?? 0,
+                            target: goal.focusMinutes, unit: "分钟", tint: AppTheme.assistant)
+                }
+                if goal.reviews > 0 {
+                    goalRow("复习", symbol: "star", value: dashboard.review.reviewedToday,
+                            target: goal.reviews, unit: "题", tint: AppTheme.review)
+                }
+                if goal.words > 0 {
+                    goalRow("新词", symbol: "rectangle.stack", value: dashboard.review.wordsToday,
+                            target: goal.words, unit: "词", tint: AppTheme.classroom)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(goalComplete ? AppTheme.accent.opacity(0.08) : AppTheme.homeSurface,
+                        in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(goalComplete ? AppTheme.accent.opacity(0.25) : AppTheme.homeBorder, lineWidth: 1)
+            }
+            .animation(reduceMotion ? nil : .spring(duration: 0.45, bounce: 0.16), value: goalComplete)
+        } else {
+            Button(action: onGoal) {
+                HStack(spacing: 12) {
+                    CatalogIcon(symbol: "target", tint: AppTheme.accent, size: 40)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("设定每日学习目标").font(.subheadline.weight(.semibold))
+                            .foregroundStyle(AppTheme.homeInk)
+                        Text("专注、复习与新词，任选其一").font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Text("设置").font(.caption.weight(.semibold)).foregroundStyle(AppTheme.accent)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.quaternary)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(AppTheme.homeSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(AppTheme.homeBorder, lineWidth: 1)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 22))
+            }
+            .buttonStyle(CatalogPressStyle())
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var activeGoalCount: Int {
+        (goal.focusMinutes > 0 ? 1 : 0) + (goal.reviews > 0 ? 1 : 0) + (goal.words > 0 ? 1 : 0)
+    }
+
+    private var completedGoalCount: Int {
+        (goal.focusMinutes > 0 && (focusSummary?.todayMinutes ?? 0) >= goal.focusMinutes ? 1 : 0)
+        + (goal.reviews > 0 && dashboard.review.reviewedToday >= goal.reviews ? 1 : 0)
+        + (goal.words > 0 && dashboard.review.wordsToday >= goal.words ? 1 : 0)
+    }
+
+    private var goalComplete: Bool { goal.isSet && completedGoalCount == activeGoalCount }
+
+    private func goalRow(_ title: String, symbol: String, value: Int, target: Int,
+                         unit: String, tint: Color) -> some View {
+        let fraction = min(1, Double(value) / Double(max(1, target)))
+        let done = value >= target
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 18)
+                Text(title).font(.subheadline.weight(.medium))
+                    .foregroundStyle(AppTheme.homeInk)
+                Spacer(minLength: 8)
+                Text("\(value) / \(target) \(unit)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(done ? tint : .secondary)
+                    .contentTransition(.numericText())
+            }
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.07))
+                    Capsule().fill(tint.gradient)
+                        .frame(width: geometry.size.width * fraction)
+                }
+            }
+            .frame(height: 6)
+        }
+        .animation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.12), value: fraction)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title) \(value) \(unit)，目标 \(target) \(unit)")
+        .accessibilityValue(done ? "已达成" : "未达成")
     }
 
     private var recommendationCard: some View {

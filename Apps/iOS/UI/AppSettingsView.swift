@@ -23,6 +23,7 @@ struct AppSettingsView: View {
         NavigationStack {
             Form {
                 Section("学习") {
+                    NavigationLink("学习目标") { LearningGoalView() }
                     NavigationLink("学习计划") {
                         StudyPlanView(model: model, journal: journal, workspace: aiWorkspace.weeklyPapers, onOpen: onOpenWeeklyPaper)
                     }
