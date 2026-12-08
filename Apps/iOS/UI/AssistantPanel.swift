@@ -32,21 +32,39 @@ struct ReaderToolsPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text("本页").font(.headline)
-                Spacer()
-                Button("本地讲解", systemImage: "tray.full") { savedStudies = true }
-                    .labelStyle(.iconOnly)
-                    .frame(minWidth: 44, minHeight: 44)
-                Button("完成") { presented = false }
-                    .font(.subheadline.weight(.medium))
-                    .accessibilityLabel("关闭本页工具")
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            ReaderToolsView(snapshot: snapshot, reader: reader, presented: $presented, onOpen: onOpen, showsClose: false)
+            header
+            Divider()
+            ReaderToolsView(snapshot: snapshot, reader: reader, onOpen: onOpen)
         }
         .inspectorColumnWidth(min: 320, ideal: 380, max: 520)
         .sheet(isPresented: $savedStudies) { StudyLibraryView(courseID: courseID) }
+    }
+
+    private var header: some View {
+        ZStack {
+            Text("本页").font(.headline)
+            HStack(spacing: 10) {
+                Spacer(minLength: 0)
+                Button { savedStudies = true } label: {
+                    Image(systemName: "tray.full")
+                        .font(.body.weight(.medium))
+                        .frame(width: 34, height: 34)
+                        .background(Color(.secondarySystemBackground), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("本地讲解")
+                Button { presented = false } label: {
+                    Text("完成")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .frame(height: 34)
+                        .background(Color(.secondarySystemBackground), in: Capsule(style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("关闭本页工具")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
 }

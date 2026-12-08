@@ -10,6 +10,7 @@ final class ReaderModel: ObservableObject {
     @Published private(set) var authorized = false
     @Published private(set) var account = ""
     @Published private(set) var status = "添加课程，开始学习"
+    @Published private(set) var lastSyncFailure: String?
     #if os(iOS)
     @Published var syncPresentation:CourseSyncProgress?
     private var credentialRefresh: Task<String, Error>?
@@ -105,6 +106,7 @@ final class ReaderModel: ObservableObject {
         #if os(iOS)
         syncPresentation=nil
         #endif
+        lastSyncFailure = nil
         operation?.cancel()
         generation = UUID()
         syncing = false
@@ -120,6 +122,7 @@ final class ReaderModel: ObservableObject {
         #if os(iOS)
         syncPresentation=nil
         #endif
+        lastSyncFailure = nil
         operation?.cancel()
         generation = UUID()
         let ticket = generation
@@ -177,6 +180,7 @@ final class ReaderModel: ObservableObject {
         if automatic && Date().timeIntervalSince(lastAttempt) < 60 { return }
         lastAttempt = Date()
         syncing = true
+        lastSyncFailure = nil
         let ticket = generation
         #if os(iOS)
         let presents=presentsProgress ?? !automatic
@@ -204,6 +208,7 @@ final class ReaderModel: ObservableObject {
                     try Task.checkCancellation()
                     guard generation == ticket else { return }
                     if revision == snapshot?.revision {
+                        lastSyncFailure = nil
                         status = "已是最新 · " + Date().formatted(date: .omitted, time: .shortened)
                         #if os(iOS)
                         if syncPresentation?.id==progressID{syncPresentation?.phase = .completed;syncPresentation?.upToDate=true;syncPresentation?.detail="课程已是最新，可继续离线阅读。"}
@@ -235,6 +240,7 @@ final class ReaderModel: ObservableObject {
                 snapshot = prepared
                 if let index = library.sources.firstIndex(where: { $0.id == source.id }) { library.sources[index].title = prepared.course.manifest.title }
                 try library.save(at: libraryURL)
+                lastSyncFailure = nil
                 status = "已同步 · " + Date().formatted(date: .omitted, time: .shortened)
                 #if os(iOS)
                 if syncPresentation?.id==progressID{syncPresentation?.phase = .completed;syncPresentation?.detail="更新完成，课程和本地文件已就绪。"}
@@ -243,6 +249,7 @@ final class ReaderModel: ObservableObject {
             catch {
                 guard generation == ticket else { return }
                 status = snapshot == nil ? "下载未完成" : "同步未完成 · 离线内容保留"
+                lastSyncFailure = error.localizedDescription
                 #if os(iOS)
                 if syncPresentation?.id==progressID{let failedPhase=syncPresentation?.phase;syncPresentation?.failureStage=failedPhase;syncPresentation?.phase = .failed;syncPresentation?.detail=error.localizedDescription+(snapshot==nil ? "":"\n已下载的离线内容仍可阅读。")}
                 else if !presented && !automatic{issue=error.localizedDescription}

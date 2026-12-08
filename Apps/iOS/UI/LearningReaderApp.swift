@@ -45,8 +45,12 @@ struct LearningReaderApp: App {
         .onChange(of: appPhase) { _, phase in
             if phase == .background { focus.enterBackground() }
             updateFocusAmbience()
+            updateFocusIdleTimer()
         }
-        .onChange(of: focus.active?.runningSince) { updateFocusAmbience() }
+        .onChange(of: focus.active?.runningSince, initial: true) {
+            updateFocusAmbience()
+            updateFocusIdleTimer()
+        }
         .onChange(of: focusSound) { updateFocusAmbience() }
         .onChange(of: focusVolume) { _, volume in focusAmbience.volume = volume }
         .backgroundTask(.appRefresh(WeeklyPracticeWorkspace.refreshID)) {
@@ -66,6 +70,10 @@ struct LearningReaderApp: App {
         } else if appPhase == .active, focusAmbience.sound != sound {
             focusAmbience.start(sound, volume: focusVolume)
         }
+    }
+
+    private func updateFocusIdleTimer() {
+        UIApplication.shared.isIdleTimerDisabled = appPhase == .active && focus.active?.runningSince != nil
     }
 }
 
@@ -89,6 +97,7 @@ struct LearningView: View {
     @State private var urlCreateDates:[Date]=[]
     @State private var urlDeleteDates:[Date]=[]
     @State private var reviewID:UUID?
+    @State private var showsSyncFailure = false
     @State private var chapterSource:LearningLocation?
     @AppStorage("readerFontScale") private var readerFontScale=1.0
     @AppStorage("readerLineHeight") private var readerLineHeight=1.8
@@ -115,6 +124,7 @@ struct LearningView: View {
     }
     @State private var seenSharedQuizzes: Set<UUID> = []
     @State private var settings = false
+    @State private var debugTranslation: EnglishReadingTranslation.Material?
     @State private var weeklyPaperAfterSettings: WeeklyPracticeRun?
     @State private var personalAnnotation:CourseAnnotation?
     @State private var annotationLibrary=false
@@ -142,6 +152,7 @@ struct LearningView: View {
     @State private var homeTools = false
     @State private var homeToolSelection: HomeDestination?
     @State private var syncAfterCourses = false
+    @State private var openCourseAfterLibrary: String?
     @State private var toolboxSnapshot: String?
     @State private var showReadingHistory = false
     @State private var historyAfterRecords = false
@@ -289,6 +300,13 @@ struct LearningView: View {
             if ProcessInfo.processInfo.arguments.contains("-openAssistantHub") {
                 assistantTab = .ask
                 assistantHub = true
+            }
+            if ProcessInfo.processInfo.arguments.contains("-openToolsPanel") {
+                assistantPanel = true
+            }
+            if ProcessInfo.processInfo.arguments.contains("-openTranslation") {
+                debugTranslation = .init(title: "Reading",
+                    source: "The team also distinguished between tests performed during development and tests reserved for final evaluation.\n\nThis separation was intended to prevent repeated adjustments from gradually turning the evaluation into another optimisation target.")
             }
             #endif
             await personalSync.sync(model: model, ai: ai, journal: journal, classroom: classroom, automatic: true)
@@ -499,6 +517,8 @@ struct LearningView: View {
                                 Button("打开课文复习") { englishPresentation = .init(courseID: source.id, quizReviewPath: path) }
                                     .buttonStyle(.borderedProminent)
                             }
+                        } else if !reader.ready {
+                            ReaderLoadingOverlay(title: source.title, onRetry: reader.reload)
                         }
                     }
             } else {
@@ -519,6 +539,14 @@ struct LearningView: View {
                     Button { reader.send("back") } label: { Image(systemName:"arrow.uturn.backward") }
                         .disabled(reader.state?.canBack != true).accessibilityLabel("返回原文")
                 }
+                if model.lastSyncFailure != nil {
+                    ToolbarItem(placement:.topBarTrailing) {
+                        Button { showsSyncFailure = true } label: {
+                            Image(systemName:"exclamationmark.icloud").foregroundStyle(.orange)
+                        }
+                        .accessibilityLabel("课程同步失败")
+                    }
+                }
                 ToolbarItem(placement:.topBarTrailing) {
                     Button { openAssistant(.tools) } label: {
                         Image(systemName:"sidebar.right")
@@ -535,10 +563,17 @@ struct LearningView: View {
                 }
             }
         }
+        .alert("课程同步未完成", isPresented: $showsSyncFailure) {
+            Button("重试") { model.sync(automatic: false, presentsProgress: true) }
+            Button("稍后", role: .cancel) {}
+        } message: {
+            Text((model.lastSyncFailure ?? "") + (model.snapshot == nil ? "" : "\n\n你仍可以阅读已下载的内容。"))
+        }
     }
     private var studyPresentations:some View {
         rootView
             .fullScreenCover(item:$reference){ReferenceStudyView(study:$0).environment(\.courseGlossary,courseGlossary)}
+            .fullScreenCover(item:$debugTranslation){EnglishReadingTranslation(material:$0)}
             .sheet(item:$integralVerification){IntegralVerificationView(context:$0)}
             .modifier(AssistantTaskPresentation(selection: $assistantResult))
             .fullScreenCover(item: $englishPresentation) { presentation in
@@ -627,7 +662,15 @@ struct LearningView: View {
                     syncAfterCourses = false
                     model.sync()
                 }
-            }) { CourseLibraryView(model: model, onUpdate: { syncAfterCourses = true }) }
+                if let courseID = openCourseAfterLibrary {
+                    openCourseAfterLibrary = nil
+                    if model.selected?.id == courseID { openStudy() }
+                }
+            }) {
+                CourseLibraryView(model: model,
+                                  onOpenCourse: { source in openCourseAfterLibrary = source.id },
+                                  onUpdate: { syncAfterCourses = true })
+            }
             .sheet(isPresented:$toolbox){if let snapshot=model.snapshot,let source=model.selected{ToolboxView(snapshot:snapshot,courseID:source.id,onOpen:open)}}
             .sheet(item:$personalAnnotation){AnnotationEditor(item:$0)}
             .sheet(isPresented:$annotationLibrary){AnnotationLibraryView()}
@@ -1019,7 +1062,7 @@ struct LearningView: View {
         case .englishReview:
             vocabularyPresentation = .home
         case .englishContinue:
-            vocabularyPresentation = .home
+            vocabularyPresentation = ai.practice.englishSession?.current == nil ? .home : .session
         case .classroom: classrooms = true
         case .materials: localMaterials = true
         case .glossary: openGlossary()
@@ -1221,6 +1264,53 @@ private struct StudyScreenLazy: View {
 
     var body: some View {
         if presented { content() } else { EmptyView() }
+    }
+}
+
+private struct ReaderLoadingOverlay: View {
+    let title: String
+    let onRetry: () -> Void
+    @State private var stalled = false
+    @State private var attempt = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "book.pages")
+                .font(.system(size: 34, weight: .light))
+                .foregroundStyle(.tint)
+                .frame(width: 76, height: 76)
+                .background(.tint.opacity(0.1), in: .rect(cornerRadius: 22))
+            VStack(spacing: 7) {
+                Text(title)
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                Text(stalled ? "加载时间比预期更久。" : "正在排版正文与公式…")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            if stalled {
+                Button("重新载入", systemImage: "arrow.clockwise") {
+                    stalled = false
+                    attempt += 1
+                    onRetry()
+                }
+                .buttonStyle(.bordered)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            } else {
+                ProgressView()
+                    .controlSize(.regular)
+            }
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(AppTheme.pageBackground)
+        .task(id: attempt) {
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { stalled = true }
+        }
     }
 }
 

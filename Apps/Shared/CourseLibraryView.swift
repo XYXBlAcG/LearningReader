@@ -6,6 +6,8 @@ struct CourseLibraryView: View {
     @ObservedObject var model: ReaderModel
     @Environment(\.dismiss) private var dismiss
     @State private var adding = false
+    @State private var openAfterAdd: CourseSource?
+    var onOpenCourse: ((CourseSource) -> Void)? = nil
     #if os(iOS)
     @State private var localFilesSource:CourseSource?
     @State private var removingSource:CourseSource?
@@ -52,7 +54,14 @@ struct CourseLibraryView: View {
             }
             .navigationTitle("课程仓库")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
-            .sheet(isPresented: $adding) { AddCourseView(model: model) }
+            .sheet(isPresented: $adding, onDismiss: {
+                guard let source = openAfterAdd else { return }
+                openAfterAdd = nil
+                onOpenCourse?(source)
+                if onOpenCourse != nil { dismiss() }
+            }) {
+                AddCourseView(model: model, onAccepted: { openAfterAdd = $0 })
+            }
             .alert("课程仓库", isPresented: Binding(get: { model.issue != nil }, set: { if !$0 { model.issue = nil } })) { Button("知道了") { model.issue = nil } } message: { Text(model.issue ?? "") }
         }
         #if os(iOS)
@@ -68,6 +77,7 @@ struct CourseLibraryView: View {
 struct AddCourseView: View {
     @ObservedObject var model: ReaderModel
     var suggestedRepository = ""
+    var onAccepted: ((CourseSource) -> Void)?
     var onImport: ((CourseSource) -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var repository = ""
@@ -103,6 +113,7 @@ struct AddCourseView: View {
                         Task {
                             guard let source = await model.acceptDraft(selectAfterImport: onImport == nil), model.issue == nil else { return }
                             onImport?(source)
+                            onAccepted?(source)
                             dismiss()
                         }
                     }.buttonStyle(.borderedProminent)

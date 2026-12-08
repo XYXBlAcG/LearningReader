@@ -34,6 +34,7 @@ final class CourseSyncPresentationTests:XCTestCase {
         await model.start()
         for _ in 0..<500{if !model.syncing{break};try await Task.sleep(for:.milliseconds(10))}
         XCTAssertNil(model.syncPresentation,"automatic update must not present progress")
+        XCTAssertNotNil(model.lastSyncFailure,"automatic failure must remain visible")
         XCTAssertNil(model.issue)
         XCTAssertEqual(model.snapshot?.revision,String(repeating:"a",count:40))
         model.sync()
@@ -43,11 +44,13 @@ final class CourseSyncPresentationTests:XCTestCase {
         XCTAssertEqual(model.syncPresentation?.phase,.failed)
         XCTAssertEqual(model.syncPresentation?.failureStage,.downloading)
         XCTAssertTrue(model.syncPresentation?.detail?.contains("离线内容仍可阅读")==true)
+        XCTAssertNotNil(model.lastSyncFailure)
         SyncPresentationFixture.updated=false;model.sync()
         XCTAssertEqual(model.syncPresentation?.id,presentationID)
         for _ in 0..<500{if !model.syncing{break};try await Task.sleep(for:.milliseconds(10))}
         XCTAssertEqual(model.syncPresentation?.phase,.completed)
         XCTAssertEqual(model.syncPresentation?.upToDate,true)
+        XCTAssertNil(model.lastSyncFailure)
     }
 }
 private final class SyncPresentationFixture:URLProtocol {

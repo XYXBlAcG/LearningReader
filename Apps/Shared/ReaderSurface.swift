@@ -43,9 +43,15 @@ struct ReaderAssessmentQuery: Decodable {
 @MainActor
 final class ReaderController: ObservableObject {
     @Published var state: ReaderWebState?
+    @Published fileprivate(set) var ready = false
     weak var webView: WKWebView?
     var loadedSourceID:String?
     var pendingOpen:(String,ReaderDocumentTarget)?
+
+    func reload() {
+        ready = false
+        webView?.load(URLRequest(url: URL(string: "mathreader://local/reader/index.html")!))
+    }
     #if os(macOS)
     var loadedSnapshotID: String?
 
@@ -201,6 +207,7 @@ struct ReaderSurface: PlatformReaderView {
         #endif
         web.allowsBackForwardNavigationGestures = false
         controller.webView = web
+        controller.ready = false
         web.load(URLRequest(url: URL(string: "mathreader://local/reader/index.html")!))
         return web
     }
@@ -332,6 +339,7 @@ struct ReaderSurface: PlatformReaderView {
             if state.hasDocument { controller.loadedSnapshotID = snapshot.id }
             #endif
             controller.state = state
+            controller.ready = true
             #if os(iOS)
             controller.refreshAnnotations()
             #endif
