@@ -68,6 +68,7 @@ struct HomeAIView: View {
                 .overlay(alignment: .topTrailing) {
                     if embedded { chatActions.padding(.top, 8).padding(.trailing, 14) }
                 }
+                .background(Color(uiColor: .systemBackground).ignoresSafeArea())
                 .navigationTitle(temporary ? "临时对话" : "问 AI")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
@@ -162,7 +163,7 @@ struct HomeAIView: View {
                     }
                     MarkdownContentView(markdown: "", turns: session.chatTurns, followsOutput: true, streaming: session.running,
                                         onHeight: { transcriptHeight = $0 }, onIssue: { renderingIssue = $0 },
-                                        onQuote: selectQuote, acceptsQuiz: true,
+                                        onQuote: selectQuote, acceptsQuiz: true, horizontalPaging: embedded,
                                         quizResponseComplete: session.currentVersion?.status == .complete,
                                         quizHistory: quizHistory(session.id),
                                         onQuizAnswer: { record in
@@ -236,10 +237,37 @@ struct HomeAIView: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("今天想弄懂什么？")
-                        .font(.system(size: 30, weight: .bold, design: .rounded))
+                        .font(.system(.largeTitle, design: .rounded, weight: .bold))
                     Text("可以直接提问，也可以从下面的问题开始。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                }
+                if workspace.settings.profiles.isEmpty {
+                    Button { settings = true } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "sparkles")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(AppTheme.accent)
+                                .frame(width: 40, height: 40)
+                                .background(AppTheme.accent.opacity(0.14), in: Circle())
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("先连接一个文字模型").font(.callout.weight(.semibold))
+                                Text("配置服务、API Key 和模型 ID 后即可开始讲解。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(AppTheme.accent)
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(AppTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: 18))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
                 }
                 VStack(spacing: 0) {
                     suggestion("解释这一节的核心概念")
@@ -322,10 +350,9 @@ struct HomeAIView: View {
         .frame(maxWidth: 720)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .padding(.bottom, hubBottomInset)
         .frame(maxWidth: .infinity)
         .tint(AppTheme.accent)
-        .background(.bar)
+        .background(.bar, ignoresSafeAreaEdges: .bottom)
     }
 
     @ViewBuilder private var contextChip: some View {

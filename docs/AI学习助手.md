@@ -2,6 +2,10 @@
 
 「讲一讲」由 iOS 提供，共享协议与提示词位于 [AICore](../Sources/AICore)。
 
+## 调试模式
+
+设置 → AI 服务 → 「AI 任务调试模式」开启后，每个 AI 请求都会在本机记录模型、系统提示词、输入、思考过程、输出、耗时、token 用量与错误；在任务列表长按任务或任务详情点「查看调试日志」可以逐条展开、复制或清除。记录只保存在 `Application Support/LearningReader/AI/Debug`，最多每个任务 24 条。实现见 [AITaskDebugStore](../Sources/AICore/AITaskDebug.swift) 与 [AITaskDebugView](../Apps/iOS/AI/AITaskDebugView.swift)。
+
 ## 统一助手与模式切换
 
 iPhone 与 iPad 从同一入口打开统一助手页，顶部在「问 AI / Agent / 任务」间切换，切换保留各自会话与运行状态；从阅读页「讲一讲」生成的对话也使用同一套回答页。入口见 [AssistantPanel](../Apps/iOS/UI/AssistantPanel.swift) 与 [AssistantQuickLauncher](../Apps/iOS/UI/AssistantTaskList.swift)。

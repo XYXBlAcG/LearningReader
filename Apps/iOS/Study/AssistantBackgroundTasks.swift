@@ -56,7 +56,7 @@ final class AssistantBackgroundTasks: ObservableObject {
         let id: UUID
         let destination: AssistantTaskDestination
         var state: State
-        let detail: String?
+        var detail: String?
         let startedAt: Date
         var seen = false
         var issue: String?
@@ -156,6 +156,11 @@ final class AssistantBackgroundTasks: ObservableObject {
         if #available(iOS 26.0, *), let task = leases[id]?.task as? BGContinuedProcessingTask {
             task.progress.completedUnitCount = max(task.progress.completedUnitCount, Int64(min(99, units)))
         }
+    }
+
+    func note(_ id: UUID, _ detail: String) {
+        guard let index = activities.firstIndex(where: { $0.id == id }) else { return }
+        if activities[index].detail != detail { activities[index].detail = detail }
     }
 
     func awaitingApproval(_ id: UUID, _ waiting: Bool) {

@@ -378,7 +378,7 @@ private struct AgentCheckpoint:Codable {
             diagnostics[index].endpointHost=URL(string:request.profile.baseURL)?.host
             let buffer=AgentTextBuffer()
             do{
-                let usage=try await client.generate(request,onThinking:{await MainActor.run{[weak self] in guard let self,self.generation==token else{return};self.diagnostics[index].stage="thinking";self.diagnostics[index].firstThinkingAfter=self.diagnostics[index].firstThinkingAfter ?? Date().timeIntervalSince(self.requestStartedAt);if self.phase != .thinking(step) { self.phase = .thinking(step) }}},onConnection:{event in
+                let usage=try await client.generate(request,onThinking:{_ in await MainActor.run{[weak self] in guard let self,self.generation==token else{return};self.diagnostics[index].stage="thinking";self.diagnostics[index].firstThinkingAfter=self.diagnostics[index].firstThinkingAfter ?? Date().timeIntervalSince(self.requestStartedAt);if self.phase != .thinking(step) { self.phase = .thinking(step) }}},onConnection:{event in
                     await MainActor.run{[weak self] in
                         guard let self,self.generation==token else{return}
                         switch event {

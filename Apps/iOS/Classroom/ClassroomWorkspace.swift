@@ -210,7 +210,7 @@ import AICore
                 let request = AIRequest(profile: profile, key: try ai.key(for: profile), system: system, messages: messages, sessionID: lesson.id.uuidString)
                 self.status = "正在思考…"
                 let buffer = AssistantTextBuffer()
-                try await AIClient().generate(request, onThinking: {}, onText: { await buffer.set($0) })
+                try await AIClient().generate(request, onThinking: { _ in }, onText: { await buffer.set($0) })
                 draft = ClassroomDraft(id: id, text: AIOutputMarkdown.note(await buffer.text), sources: sources, keywords: lesson.combinedKeywords, model: profile.modelID, citedPages: context.pages)
                 try Task.checkCancellation()
                 try AssistantResumeStore.shared.saveResponse(draft, id: id)

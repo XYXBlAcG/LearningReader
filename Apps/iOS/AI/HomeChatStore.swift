@@ -45,6 +45,13 @@ struct HomeChatStore {
         index.entries.sort { $0.updatedAt > $1.updatedAt }
     }
 
+    func delete(_ id: UUID, from index: inout Index) throws {
+        index.entries.removeAll { $0.id == id }
+        if index.selected == id { index.selected = nil }
+        try select(index)
+        try? FileManager.default.removeItem(at: url(id))
+    }
+
     func select(_ index: Index) throws {
         try write(index, to: indexURL)
     }

@@ -5,6 +5,7 @@ import AICore
 struct AISettingsView: View {
     @EnvironmentObject private var workspace: AIWorkspace
     @Environment(\.dismiss) private var dismiss
+    @State private var pendingDeletion: IndexSet?
     var body: some View {
         NavigationStack {
             Form {
@@ -17,8 +18,7 @@ struct AISettingsView: View {
                             }
                         }
                     }.onDelete { indexes in
-                        let profiles = indexes.map { workspace.settings.profiles[$0] }
-                        profiles.forEach(workspace.remove)
+                        pendingDeletion = indexes
                     }
                     NavigationLink("添加 OpenCode Go") { OpenCodeProfileEditor() }
                     NavigationLink("添加其他服务") { AIProfileEditor(profile: AIProfile()) }
@@ -44,6 +44,11 @@ struct AISettingsView: View {
                 Section {
                     NavigationLink("长按菜单操作") { AIActionSettingsView() }
                     NavigationLink("讲解提示词") { AIPromptEditor() }
+                    Toggle("AI 任务调试模式", isOn: Binding(
+                        get: { UserDefaults.standard.bool(forKey: AITaskDebugStore.enableKey) },
+                        set: { UserDefaults.standard.set($0, forKey: AITaskDebugStore.enableKey) }))
+                } footer: {
+                    Text("开启后记录每个任务的请求、思考与输出，仅保存在本机；在任务列表长按任务可查看调试日志。")
                 }
                 Section("讲解方式") {
                     NavigationLink {
@@ -67,6 +72,17 @@ struct AISettingsView: View {
             .alert("AI 设置", isPresented: Binding(get: { workspace.issue != nil }, set: { if !$0 { workspace.issue = nil } })) {
                 Button("知道了") { workspace.issue = nil }
             } message: { Text(workspace.issue ?? "") }
+            .confirmationDialog("删除 AI 服务？", isPresented: Binding(
+                get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }
+            ), titleVisibility: .visible, presenting: pendingDeletion) { indexes in
+                Button("删除服务", role: .destructive) {
+                    let profiles = indexes.compactMap { workspace.settings.profiles.indices.contains($0) ? workspace.settings.profiles[$0] : nil }
+                    profiles.forEach(workspace.remove)
+                }
+                Button("取消", role: .cancel) {}
+            } message: { indexes in
+                Text("将删除 \(indexes.count) 个服务配置和对应 API Key，无法撤销。")
+            }
             .dismissKeyboardToolbar()
         }
     }
@@ -105,7 +121,7 @@ struct AIProfileEditor: View {
             Section {
                 Button("保存并用于文字讲解") {
                     do { try workspace.save(profile,key:key,asTextDefault:true);dismiss() }
-                    catch { status=error.localizedDescription }
+                    catch { status = error.localizedDescription; statusIsError = true }
                 }.disabled(testing)
                 Button("测试文字连接") { test(image: false) }.disabled(testing)
                 Button("测试图片输入") { test(image: true) }.disabled(testing || !profile.supportsImages)
@@ -130,13 +146,13 @@ struct AIProfileEditor: View {
         .toolbar { ToolbarItem(placement: .confirmationAction) {
             Button("保存") {
                 do { try workspace.save(profile, key: key); dismiss() }
-                catch { status = error.localizedDescription }
+                catch { status = error.localizedDescription; statusIsError = true }
             }.disabled(testing)
         } }
         .task {
             do { key = try workspace.key(for: profile) }
             catch AIError.missingKey { }
-            catch { status = error.localizedDescription }
+            catch { status = error.localizedDescription; statusIsError = true }
         }
         .onDisappear { task?.cancel() }
     }

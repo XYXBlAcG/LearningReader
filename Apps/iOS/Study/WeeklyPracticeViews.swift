@@ -259,12 +259,17 @@ private struct ScheduledStudyRow: View {
             CatalogRow(title: run.kind.title, subtitle: run.day + (count > 0 ? " · \(count) 题" : ""),
                        symbol: "doc.text", tint: AppTheme.classroom, action: { onOpen(run) })
         case .preparing:
-            HStack(spacing: 10) {
-                ProgressView().controlSize(.small)
-                Text("正在生成" + run.kind.title).font(.subheadline)
-                if let total = run.plan?.slots.count { Text("\(count) / \(total)").font(.caption).foregroundStyle(.secondary) }
-                Spacer()
-                Button("暂停") { workspace.cancel() }.buttonStyle(.borderless)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("正在生成" + run.kind.title).font(.subheadline)
+                    if let total = run.plan?.slots.count { Text("\(count) / \(total)").font(.caption).foregroundStyle(.secondary) }
+                    Spacer()
+                    Button("暂停") { workspace.cancel() }.buttonStyle(.borderless)
+                }
+                if count > 0 {
+                    Button("先做已生成的 \(count) 题") { onOpen(run) }.font(.subheadline).buttonStyle(.borderless)
+                }
             }
         case .waitingForNetwork, .retry:
             VStack(alignment: .leading, spacing: 3) {
@@ -300,6 +305,7 @@ struct ScheduledActionClock: View {
 
 struct WeeklyPracticePaperView: View {
     let run: WeeklyPracticeRun
+    @ObservedObject private var workspace = WeeklyPracticeWorkspace.shared
     @ObservedObject var assessments: QuestionAssessmentWorkspace
     let onOpenSource: (StudySource) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -311,17 +317,18 @@ struct WeeklyPracticePaperView: View {
     @State private var issue: String?
     @State private var renderer = ExercisePDFRenderer()
     private var title: String { run.kind.title }
-
+    private var live: WeeklyPracticeRun { workspace.runs.first { $0.id == run.id } ?? run }
     private var selected: WeeklyPracticeQuestion? {
-        run.visibleQuestions.first { $0.id == selection } ?? run.visibleQuestions.first
+        live.visibleQuestions.first { $0.id == selection } ?? live.visibleQuestions.first
     }
 
     var body: some View {
         NavigationStack {
             if let item = selected {
                 VStack(alignment: .leading, spacing: 12) {
+                    generationBanner
                     Picker("题目", selection: $selection) {
-                        ForEach(Array(run.visibleQuestions.enumerated()), id: \.element.id) { index, question in
+                        ForEach(Array(live.visibleQuestions.enumerated()), id: \.element.id) { index, question in
                             Text("第 \(index + 1) 题").tag(Optional(question.id))
                         }
                     }
@@ -378,7 +385,7 @@ struct WeeklyPracticePaperView: View {
                     Button("好", role: .cancel) {}
                 } message: { Text(issue ?? "") }
                 .onChange(of: selection, initial: true) {
-                    if selection == nil { selection = run.visibleQuestions.first?.id }
+                    if selection == nil { selection = live.visibleQuestions.first?.id }
                     reveal = false
                 }
                 .task(id: export) { if export { await exportPDF() } }
@@ -389,6 +396,40 @@ struct WeeklyPracticePaperView: View {
             }
         }
         .modifier(AssistantResultHost())
+    }
+
+    @ViewBuilder private var generationBanner: some View {
+        if live.state == .preparing {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("正在生成第 \(live.visibleQuestions.count + 1) 题，可以先做已出的题")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let reasoning = workspace.streamingReasoning[run.id], !reasoning.isEmpty {
+                    DisclosureGroup("查看 AI 思考") {
+                        Text(reasoning)
+                            .font(.system(.caption2, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .font(.caption)
+                }
+                if let stream = workspace.streamingText[run.id], !stream.isEmpty {
+                    DisclosureGroup("查看实时生成内容") {
+                        Text(stream)
+                            .font(.system(.caption2, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .font(.caption)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
     }
 
     @ViewBuilder private func details(for item: WeeklyPracticeQuestion) -> some View {

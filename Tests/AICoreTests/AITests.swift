@@ -3,9 +3,9 @@ import XCTest
 
 final class AITests: XCTestCase {
     func testReasoningSignalsDoNotBecomeAnswerText() throws {
-        XCTAssertEqual(try AIStream.decode(#"{"choices":[{"delta":{"reasoning_content":"推理"}}]}"#,api:.chatCompletions),[.thinking])
-        XCTAssertEqual(try AIStream.decode(#"{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"推理"}}"#,api:.anthropic),[.thinking])
-        XCTAssertEqual(try AIStream.decode(#"{"candidates":[{"content":{"parts":[{"thought":true,"text":"推理"},{"text":"答案"}]}}]}"#,api:.gemini),[.thinking,.text("答案")])
+        XCTAssertEqual(try AIStream.decode(#"{"choices":[{"delta":{"reasoning_content":"推理"}}]}"#,api:.chatCompletions),[.thinking("推理")])
+        XCTAssertEqual(try AIStream.decode(#"{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"推理"}}"#,api:.anthropic),[.thinking("推理")])
+        XCTAssertEqual(try AIStream.decode(#"{"candidates":[{"content":{"parts":[{"thought":true,"text":"推理"},{"text":"答案"}]}}]}"#,api:.gemini),[.thinking("推理"),.text("答案")])
     }
 
     func testEndpointsPreserveVersionAndGatewayPrefix() throws {

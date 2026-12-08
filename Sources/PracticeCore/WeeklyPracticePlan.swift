@@ -136,7 +136,7 @@ public struct WeeklyPracticePlan: Codable, Equatable, Sendable {
 }
 
 public enum WeeklyPracticePlanError: LocalizedError {
-    case missingBasis, invalidVariant, duplicate, incomplete
+    case missingBasis, invalidVariant, duplicate, incomplete, timeout
 
     public var errorDescription: String? {
         switch self {
@@ -144,6 +144,7 @@ public enum WeeklyPracticePlanError: LocalizedError {
         case .invalidVariant: "生成结果缺少可独立完成的题面、解答或检验步骤。"
         case .duplicate: "生成题目与来源题或已有变式太接近。"
         case .incomplete: "本期题目尚未全部生成。"
+        case .timeout: "本次出题等待超时，已记录并跳过这一批。"
         }
     }
 }

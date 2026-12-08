@@ -104,6 +104,8 @@ struct AIInvocationView: View {
             }
         }
         .presentationDetents(invocation.conversation == nil ? [.medium, .large] : [.large])
+        .presentationBackground(Color(uiColor: .systemBackground))
+        .presentationDragIndicator(invocation.conversation == nil ? .visible : .hidden)
         .task { automaticallyStart() }
         .onChange(of:invocation.preparing) { automaticallyStart() }
         .sheet(isPresented:$settings) { AISettingsView() }

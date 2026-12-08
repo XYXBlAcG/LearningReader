@@ -31,11 +31,14 @@ struct AssistantTaskDetail: View {
     @EnvironmentObject private var model: ReaderModel
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var tasks = AssistantBackgroundTasks.shared
+    @ObservedObject private var weekly = WeeklyPracticeWorkspace.shared
     @ObservedObject private var agents = AgentConversationStore.shared
     @ObservedObject private var agentReports = AgentReportStore.shared
     @StateObject private var interaction = AIInteraction()
     @State private var conversation: TaskConversation?
     @State private var issue: String?
+    @State private var debug = false
+    @AppStorage(AITaskDebugStore.enableKey) private var debugEnabled = false
 
     private struct TaskConversation {
         let session: AIConversation?
@@ -45,6 +48,10 @@ struct AssistantTaskDetail: View {
     var body: some View {
         content
             .onAppear { tasks.acknowledge(destination) }
+            .sheet(isPresented: $debug) {
+                AITaskDebugView(title: destination.kind.title,
+                                keys: [destination.id.uuidString, destination.resultID?.uuidString].compactMap { $0 })
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let task, task.recoverable == true,
                    [.waitingForNetwork, .interrupted, .failed].contains(task.state) {
@@ -109,16 +116,18 @@ struct AssistantTaskDetail: View {
                 }
             } else { statusView }
         case .weeklyPaper:
-            if let run = ai.weeklyPapers.runs.first(where: { $0.id == destination.id }), run.kind.isEnglish,
-               run.state != .preparing,
-               let draft = try? AssistantResultStore.shared.load(GeneratedEnglishPaper.self, id: run.id) {
+            if let run = weekly.runs.first(where: { $0.id == destination.id }), !run.visibleQuestions.isEmpty {
+                WeeklyPracticePaperView(run: run, assessments: ai.assessments, onOpenSource: openSource)
+            } else if let run = weekly.runs.first(where: { $0.id == destination.id }), run.kind.isEnglish,
+                      run.state != .preparing,
+                      let draft = try? AssistantResultStore.shared.load(GeneratedEnglishPaper.self, id: run.id) {
                 if run.state == .ready, let paper = try? EnglishPaperGeneration.validated(draft.markdown) {
                     EnglishPaperLibraryView(presentation: .init(paper: paper, courseID: run.courseID, courseKey: draft.courseKey))
                 } else {
                     EnglishPaperDraftView(draft: draft)
                 }
-            } else if let run = ai.weeklyPapers.runs.first(where: { $0.id == destination.id && !$0.visibleQuestions.isEmpty }) {
-                WeeklyPracticePaperView(run: run, assessments: ai.assessments, onOpenSource: openSource)
+            } else if weekly.streamingText[destination.id] != nil || weekly.streamingReasoning[destination.id] != nil {
+                generationStream
             } else { statusView }
         case .integralOCR, .integralReview:
             if let draft = ai.integralVerification.drafts[destination.id] {
@@ -184,9 +193,52 @@ struct AssistantTaskDetail: View {
         tasks.activities.first { $0.destination == destination.activityDestination }
     }
 
+    private var generationStream: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("正在生成第 \(weekly.runs.first(where: { $0.id == destination.id })?.visibleQuestions.count ?? 0) 题之后的内容")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let reasoning = weekly.streamingReasoning[destination.id], !reasoning.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("AI 思考").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(reasoning)
+                                .font(.system(.caption2, design: .monospaced))
+                                .textSelection(.enabled)
+                        }
+                    }
+                    if let stream = weekly.streamingText[destination.id], !stream.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("正在生成").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(stream)
+                                .font(.system(.caption, design: .monospaced))
+                                .textSelection(.enabled)
+                        }
+                    }
+                    if weekly.streamingText[destination.id] == nil, weekly.streamingReasoning[destination.id] == nil {
+                        Text("等待模型开始输出…").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .navigationTitle(destination.kind.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } } }
+        }
+    }
+
     private var statusView: some View {
         NavigationStack {
             VStack(spacing: 16) {
+                if debugEnabled {
+                    Button("查看调试日志", systemImage: "ladybug") { debug = true }
+                        .buttonStyle(.bordered)
+                }
                 if task?.state == .running { ProgressView() }
                 Text(task?.label ?? "任务产物不可用").font(.headline)
                 if let text = issue ?? task?.issue {

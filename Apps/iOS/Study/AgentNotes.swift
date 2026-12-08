@@ -277,7 +277,7 @@ struct AgentConversationPanel: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 18) {
                             ForEach(runner.previousTurns,id:\.id){turn in
-                                VStack(alignment:.leading,spacing:10){Text("你").font(.caption).foregroundStyle(.secondary);Text(turn.command).textSelection(.enabled);if let result=turn.result{MarkdownContentView(markdown:result).frame(height:260)}}
+                                VStack(alignment:.leading,spacing:10){Text("你").font(.caption).foregroundStyle(.secondary);Text(turn.command).textSelection(.enabled);if let result=turn.result{MarkdownContentView(markdown:result, horizontalPaging: hubTab != nil).frame(height:260)}}
                             }
                             if runner.command.isEmpty && runner.steps.isEmpty && runner.result == nil {
                                 emptyState

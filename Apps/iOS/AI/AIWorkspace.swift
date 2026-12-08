@@ -249,6 +249,21 @@ final class AIWorkspace: ObservableObject {
         catch { issue = "无法更新问 AI 会话：" + error.localizedDescription }
     }
 
+    func deleteHomeConversation(_ id: UUID) {
+        do {
+            if homeConversation?.id == id {
+                homeConversation?.stop()
+                homeConversation = nil
+            }
+            runningConversations[id] = nil
+            interruptedConversations = interruptedConversations.filter { $0.value.id != id }
+            var index = try homeIndex ?? homeChats.loadIndex()
+            try homeChats.delete(id, from: &index)
+            homeIndex = index
+            homeHistory = index.entries
+        } catch { issue = "无法删除对话：" + error.localizedDescription }
+    }
+
     func flushHomeConversation() {
         guard !homePendingDrafts.isEmpty else { return }
         do {

@@ -28,7 +28,7 @@ public struct SSEParser {
     public mutating func finish() throws -> [String] { try append(Data("\n\n".utf8)) }
 }
 
-public enum AIStreamEvent: Equatable, Sendable { case text(String), thinking, usage(AIUsage), completed }
+public enum AIStreamEvent: Equatable, Sendable { case text(String), thinking(String), usage(AIUsage), completed }
 
 public enum AIStream {
     public static func decode(_ data: String, api: AIProtocol) throws -> [AIStreamEvent] {
@@ -40,7 +40,7 @@ public enum AIStream {
             let usage = decodeUsage(object["usage"], opencode: object["opencode"])
             guard let choices = object["choices"] as? [[String: Any]], let choice = choices.first else { return usage.map { [.usage($0)] } ?? [] }
             var result: [AIStreamEvent] = []
-            if let delta=choice["delta"] as? [String:Any], let reasoning=delta["reasoning_content"] as? String,!reasoning.isEmpty {result.append(.thinking)}
+            if let delta=choice["delta"] as? [String:Any], let reasoning=delta["reasoning_content"] as? String,!reasoning.isEmpty {result.append(.thinking(reasoning))}
             if let delta = choice["delta"] as? [String: Any], let text = delta["content"] as? String { result.append(.text(text)) }
             if let reason = choice["finish_reason"] as? String {
                 guard reason == "stop" else { throw AIError.incomplete }
@@ -52,7 +52,7 @@ public enum AIStream {
             return result
         case .responses:
             switch object["type"] as? String {
-            case "response.reasoning_summary_text.delta", "response.reasoning_text.delta": return [.thinking]
+            case "response.reasoning_summary_text.delta", "response.reasoning_text.delta": return [.thinking(object["delta"] as? String ?? "")]
             case "response.output_text.delta": return [.text(object["delta"] as? String ?? "")]
             case "response.refusal.delta": return [.text(object["delta"] as? String ?? "")]
             case "response.completed":
@@ -66,7 +66,7 @@ public enum AIStream {
             switch object["type"] as? String {
             case "content_block_delta":
                 let delta = object["delta"] as? [String: Any]
-                if delta?["type"] as? String == "thinking_delta" {return [.thinking]}
+                if delta?["type"] as? String == "thinking_delta" {return [.thinking(delta?["thinking"] as? String ?? "")]}
                 return delta?["type"] as? String == "text_delta" ? [.text(delta?["text"] as? String ?? "")] : []
             case "message_delta":
                 if let delta = object["delta"] as? [String: Any], let reason = delta["stop_reason"] as? String, !["end_turn", "stop_sequence"].contains(reason) { throw AIError.incomplete }
@@ -81,7 +81,8 @@ public enum AIStream {
             }
             let content = candidate["content"] as? [String: Any]
             let parts = content?["parts"] as? [[String: Any]] ?? []
-            var result: [AIStreamEvent] = parts.contains{$0["thought"] as? Bool == true} ? [.thinking] : []
+            let thoughts = parts.filter { $0["thought"] as? Bool == true }.compactMap { $0["text"] as? String }
+            var result: [AIStreamEvent] = thoughts.isEmpty ? [] : [.thinking(thoughts.joined())]
             result += parts.filter { $0["thought"] as? Bool != true }.compactMap { ($0["text"] as? String).map(AIStreamEvent.text) }
             if let reason = candidate["finishReason"] as? String {
                 guard reason == "STOP" else { throw AIError.incomplete }

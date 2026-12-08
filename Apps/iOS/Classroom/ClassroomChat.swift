@@ -84,7 +84,7 @@ final class ClassroomChatSession: ObservableObject, Identifiable {
             } else {
                 try AssistantResultStore.shared.save(self.transcript, id: token)
                 let buffer = AssistantTextBuffer()
-                self.usage = try await AIClient().generate(request, onThinking: { [weak self] in
+                self.usage = try await AIClient().generate(request, onThinking: { [weak self] _ in
                     guard let self else { return }
                     await MainActor.run { if self.taskID == token { self.thinking = true } }
                 }) { [weak self] text in

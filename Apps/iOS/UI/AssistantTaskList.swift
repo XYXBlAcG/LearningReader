@@ -1,8 +1,11 @@
 import SwiftUI
+import AICore
 
 struct AssistantTaskList: View {
     @Environment(\.hubBottomInset) private var hubBottomInset
     @ObservedObject private var tasks = AssistantBackgroundTasks.shared
+    @State private var debugTask: AssistantBackgroundTasks.Activity?
+    @AppStorage(AITaskDebugStore.enableKey) private var debugEnabled = false
     @State private var opened: AssistantTaskDestination?
 
     var body: some View {
@@ -30,6 +33,10 @@ struct AssistantTaskList: View {
             }
         }
         .modifier(AssistantTaskPresentation(selection: $opened))
+        .sheet(item: $debugTask) { task in
+            AITaskDebugView(title: task.destination.kind.title,
+                            keys: [task.destination.id.uuidString, task.destination.resultID?.uuidString].compactMap { $0 })
+        }
     }
 
     private func row(_ task: AssistantBackgroundTasks.Activity) -> some View {
@@ -58,6 +65,11 @@ struct AssistantTaskList: View {
                 Button("停止", systemImage: "stop.circle", role: .destructive) { tasks.cancel(task.id) }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
+            }
+        }
+        .contextMenu {
+            if debugEnabled {
+                Button("查看调试日志", systemImage: "ladybug") { debugTask = task }
             }
         }
         .swipeActions {

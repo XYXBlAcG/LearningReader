@@ -107,6 +107,7 @@ enum AssistantModelJob {
             }
             output = await buffer.text
             try Task.checkCancellation()
+            AITaskDebugStore.shared.mirror(from: input.sessionID, to: id.uuidString)
             try AssistantResumeStore.shared.saveResponse(output, id: id)
         }
         try Task.checkCancellation()

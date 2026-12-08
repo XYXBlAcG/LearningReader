@@ -16,7 +16,7 @@ struct AISelectionCommand {
 }
 
 @MainActor
-final class ExplainingWebView: WKWebView {
+final class ExplainingWebView: HorizontalPagingWebView {
     var onMark:((@escaping @MainActor () async throws -> AIMaterial,Bool)->Void)?
     var onAction: ((AISelectionCommand) -> Void)?
     var onChatQuote: ((String) -> Void)?

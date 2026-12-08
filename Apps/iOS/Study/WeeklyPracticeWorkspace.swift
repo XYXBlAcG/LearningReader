@@ -21,6 +21,8 @@ final class WeeklyPracticeWorkspace: ObservableObject {
     nonisolated static let refreshID = (Bundle.main.bundleIdentifier ?? "chatgpt.nice114514.MathLearning") + ".scheduled-study"
     @Published private(set) var schedules: [StudySchedule] = []
     @Published private(set) var runs: [WeeklyPracticeRun] = []
+    @Published private(set) var streamingText: [UUID: String] = [:]
+    @Published private(set) var streamingReasoning: [UUID: String] = [:]
     @Published private(set) var issue: String?
     private let store: WeeklyPracticeStore?
     private var generation: Task<Void, Never>?
@@ -328,46 +330,46 @@ final class WeeklyPracticeWorkspace: ObservableObject {
                     var completed = run.plan == nil ? [] : run.questions
                     let historical = store.runs.lazy.filter { $0.courseID == run.courseID && $0.id != run.id && $0.state == .ready }
                         .prefix(4).flatMap { $0.questions.map(\.question) }
-                    var repairHint: String?
-                    var stalled = 0
+                    let total = plan.slots.count
+                    activities.note(run.id, "已选定 \(total) 道依据题，正在生成第 1 题")
                     while !plan.remaining(after: completed).isEmpty {
                         try Task.checkCancellation()
-                        let batch = Array(plan.remaining(after: completed).prefix(2))
-                        let checked: WeeklyPracticePlan.BatchResult
+                        let batch = Array(plan.remaining(after: completed).prefix(1))
+                        activities.note(run.id, "正在生成第 \(completed.count + 1)–\(min(completed.count + batch.count, total)) 题，共 \(total) 题")
+                        activities.progress(run.id, units: max(1, completed.count * 100 / total))
                         let previous = Array(historical) + completed.map(\.question)
-                        do {
-                            let result = try await Self.generate(batch: batch, previous: previous, runID: run.id,
-                                                                 schedule: schedule, correction: repairHint, ai: ai)
-                            checked = plan.checkBatch(result, requested: batch, excluding: previous)
-                        } catch is WeeklyPracticePlanError {
-                            stalled += 1
-                            guard stalled <= 2 else { throw WeeklyPracticePlanError.invalidVariant }
-                            repairHint = "上次回复无法解析，请只输出 JSON 并逐字保留槽位 ID。"
-                            continue
-                        }
+                        let result = try await Self.generate(batch: batch, previous: previous, runID: run.id,
+                                                             schedule: schedule, ai: ai,
+                                                             onThinking: { [weak self] text in
+                            self?.streamingReasoning[run.id] = text
+                        },
+                                                             onUpdate: { [weak self] text in
+                            guard let self else { return }
+                            self.streamingText[run.id] = text
+                            AssistantBackgroundTasks.shared.note(run.id, "正在生成第 \(completed.count + 1)/\(total) 题 · 已收到 \(text.count) 字")
+                        })
+                        let checked = plan.checkBatch(result, requested: batch, excluding: previous)
                         try Task.checkCancellation()
-                        if !checked.accepted.isEmpty {
-                            try store.append(run.id, questions: checked.accepted)
-                            completed += checked.accepted
-                            refresh()
-                            activities.progress(run.id, units: completed.count * 100 / plan.slots.count)
-                            stalled = 0
-                        } else {
-                            stalled += 1
-                            guard stalled <= 2 else {
-                                throw ReaderError.course(checked.issue ?? WeeklyPracticePlanError.invalidVariant.localizedDescription)
-                            }
+                        guard !checked.accepted.isEmpty else {
+                            throw ReaderError.course(checked.issue ?? WeeklyPracticePlanError.invalidVariant.localizedDescription)
                         }
-                        repairHint = checked.issue
+                        try store.append(run.id, questions: checked.accepted)
+                        completed += checked.accepted
+                        streamingText[run.id] = nil
+                        streamingReasoning[run.id] = nil
+                        refresh()
+                        activities.progress(run.id, units: completed.count * 100 / total)
                     }
                     try Task.checkCancellation()
                     try store.finish(run.id)
                     success = true
                 } catch {
+                    streamingText[run.id] = nil
+                    streamingReasoning[run.id] = nil
                     let interrupted = Task.isCancelled || error is CancellationError
                     cause = error
                     let unavailable = AIConnectivity.permitsResume(error)
-                    let message = interrupted ? "出卷已暂停，可以继续本期。" : error.localizedDescription
+                    let message = interrupted ? "出卷已暂停，可在首页继续生成，已出的题会保留。" : error.localizedDescription + "（已出的题会保留，可在首页继续生成；不会再自动重试，避免重复消耗）"
                     failure = message
                     do { try store.interrupt(run.id, issue: message, waitingForNetwork: unavailable && !interrupted) }
                     catch { issue = error.localizedDescription }
@@ -484,15 +486,17 @@ final class WeeklyPracticeWorkspace: ObservableObject {
     }
 
     private static func generate(batch: [WeeklyPracticePlan.Slot], previous: [String],
-                                 runID: UUID, schedule: StudySchedule, correction: String?, ai: AIWorkspace) async throws -> [WeeklyPracticeVariant] {
+                                 runID: UUID, schedule: StudySchedule, ai: AIWorkspace,
+                                 onThinking: @escaping @MainActor (String) -> Void,
+                                 onUpdate: @escaping @MainActor (String) -> Void) async throws -> [WeeklyPracticeVariant] {
         struct Basis: Encodable {
             let question: String
             let answer: String
             let reason: String
 
             init(_ question: WeeklyPracticeQuestion) {
-                self.question = String(question.question.prefix(3500))
-                answer = String(question.answer.prefix(3500))
+                self.question = String(question.question.prefix(1400))
+                answer = String(question.answer.prefix(1200))
                 reason = question.reason
             }
         }
@@ -508,24 +512,26 @@ final class WeeklyPracticeWorkspace: ObservableObject {
             let scope: String
             let difficulty: String
             let format: String
-            let correction: String?
         }
         struct Reply: Decodable { let variants: [WeeklyPracticeVariant] }
         let request = Request(targets: batch.map {
             .init(slotID: $0.id, focus: $0.focus.rawValue, basis: .init($0.basis), related: $0.related.map(Basis.init))
-        }, alreadyAsked: previous.suffix(16).map { String($0.prefix(300)) },
-           scope: schedule.scope, difficulty: schedule.difficulty, format: schedule.kind.title, correction: correction)
+        }, alreadyAsked: previous.suffix(8).map { String($0.prefix(160)) },
+           scope: schedule.scope, difficulty: schedule.difficulty, format: schedule.kind.title)
         let payload = try JSONEncoder().encode(request)
-        let response = try await ai.structuredResponse(system: """
-            为知序生成独立数学新题。按格式、难度和范围出题，练习围绕卡点，试卷覆盖多个知识点。只使用输入中的课程题、解答、章节摘录和卡点作为命题依据。
-            每个 targets 项各出一题，逐字保留 slotID。correction 给出上次失败原因，本轮只生成当前 targets 中的槽位。strengthen 用新的对象或问题结构检验同一方法；
-            transfer 改变条件、表示或求解方向，并要求解释原方法在哪些条件下仍适用；
-            synthesis 结合 basis 和 related 所对应的两个知识点，难度以课程为限。
-            一律禁止复用原题、只换常数、只换记号或重复 alreadyAsked。给齐已知条件和作答要求。
-            输出 JSON 对象 {"variants":[{"slotID":"原ID","skill":"能力点","change":"相比原题改变了什么","question":"题目","answer":"严谨完整的参考答案","check":"一条可独立复核的检验步骤"}]}。
-            使用 Markdown、LaTeX 和纯文字。题干、答案和检验均不得依赖图片、外链或其他题。
-            """ + "\n" + ai.settings.formulaRules,
-            message: .init(role: .user, text: String(decoding: payload, as: UTF8.self)), sessionID: runID)
+        let sessionID = runID
+        let system = """
+        你在为知序生成一道数学新题。本轮 targets 只有一题，逐字保留 slotID，只输出一个 variants 元素。
+        只使用输入中的课程题、解答、章节摘录与卡点作为命题依据；strengthen 用新的对象或问题结构检验同一方法，transfer 改变条件、表示或求解方向并说明原方法在哪些条件下仍适用，synthesis 结合 basis 与 related 的两个知识点，难度以课程为限。
+        禁止复用原题、只换常数、只换记号或与 alreadyAsked 重复；给齐已知条件和作答要求。
+        answer 写关键步骤与结论，能核对即可，不写长篇讲解；check 只写一步可独立复核的检验。
+        回复必须是一个 JSON 对象，不要代码围栏、不要任何解释性文字，整体结构为：
+        {"variants":[{"slotID":"输入中的原ID","skill":"能力点","change":"相比原题改变了什么","question":"题目","answer":"参考答案","check":"检验步骤"}]}
+        下面这些排版规则只约束 question、answer、check 三个字段内部的文本，不改变外层必须是 JSON 这一要求：
+        """ + ai.settings.formulaRules
+        let message = AIMessage(role: .user, text: String(decoding: payload, as: UTF8.self))
+        let response = try await ai.streamedResponse(system: system, message: message, sessionID: sessionID,
+                                                     onThinking: onThinking, onUpdate: onUpdate)
         guard let output = try? JSONDecoder().decode(Reply.self, from: Data(response.utf8)) else {
             throw WeeklyPracticePlanError.invalidVariant
         }

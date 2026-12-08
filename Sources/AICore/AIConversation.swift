@@ -110,7 +110,7 @@ public final class AIConversation:ObservableObject,Identifiable {
         let request=AIRequest(profile:profile,key:key,system:system,messages:[record.initial]+input,sessionID:id.uuidString)
         task=Task { [weak self,client] in
             do {
-                let usage = try await client.generate(request,onThinking:{ [weak self] in
+                let usage = try await client.generate(request,onThinking:{ [weak self] text in
                     guard let target=self else {return}
                     await MainActor.run {
                         guard target.generation==token,!target.thoughtCompleted else {return}
