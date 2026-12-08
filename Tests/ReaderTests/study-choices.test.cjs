@@ -97,6 +97,10 @@ test("reads single letters and multi-letter answers", () => {
   assert.deepEqual(answerLetters("### 第 1 题\n\n**参考作答：D。**\n\n对应表述"), ["D"]);
   assert.deepEqual(answerLetters("**正确答案：A、C。**"), ["A", "C"]);
   assert.deepEqual(answerLetters("**答案：ACD**"), ["A", "C", "D"]);
+  assert.deepEqual(answerLetters("答案：A\n解释"), ["A"]);
+  assert.equal(answerLetters("参考作答：AB=5"), null);
+  assert.equal(answerLetters("答案：A=5"), null);
+  assert.equal(answerLetters("答案：A1"), null);
   assert.equal(answerLetters("没有答案"), null);
 });
 
@@ -116,6 +120,38 @@ test("detects options and the correct labels in an exercise question", () => {
     assert.deepEqual(Array.from(choice.labels), ["A", "B", "C", "D"]);
     assert.deepEqual(Array.from(choice.correct), ["D"]);
     assert.equal(choice.multiple, false);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("does not turn a calculation answer into a choice", () => {
+  const dom = reader();
+  const { root, questions } = prepare(dom.window, `# 练习
+
+## 题目
+
+### 1.
+
+求 $AB$ 的值。
+
+- **A.** 条件甲
+- **B.** 条件乙
+- **C.** 条件丙
+- **D.** 条件丁
+
+## 参考答案
+
+### 第 1 题
+
+**参考作答：AB=5。**
+`);
+  try {
+    const choice = dom.window.ReaderStudyChoices.detect(
+      [...root.querySelectorAll("ul")],
+      questions[0].answer
+    );
+    assert.equal(choice, null);
   } finally {
     dom.window.close();
   }

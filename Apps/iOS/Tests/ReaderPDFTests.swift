@@ -105,6 +105,66 @@ extension ReaderPDFTests {
 
 extension ReaderPDFTests {
     @MainActor
+    func testAnswerSheetDoesNotHideTheAnswerAppendixAndOnlyListsChoiceQuestions() async throws {
+        let renderer = ExercisePDFRenderer()
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 850))
+        let controller = UIViewController()
+        window.rootViewController = controller
+        controller.view.addSubview(renderer.web)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let paper = ExercisePaper(
+            title: "答题卡检查",
+            html: "<article class='paper'><section><h1>练习</h1><p>ONLYQUESTIONSTEM</p></section><section class='paper-answers'><h2>参考答案</h2><p>ANSWERTEXT</p></section></article>",
+            questionCount: 1,
+            warnings: [],
+            choices: [AnswerCardEntry(label: "1", options: ["A", "B", "C", "D"], multiple: false)]
+        )
+        let style = ExercisePrintStyle(answerColumns: 1, answerSheet: true, theme: "latex")
+        let data = try await renderer.export(paper, header: false, footer: false, style: style)
+        let text = try XCTUnwrap(PDFDocument(data: data)).string ?? ""
+        XCTAssertTrue(text.contains("ONLYQUESTIONSTEM"), text)
+        XCTAssertTrue(text.contains("ANSWERTEXT"), text)
+        XCTAssertTrue(text.contains("答题卡"), text)
+        XCTAssertTrue(text.contains("1"), text)
+    }
+}
+
+extension ReaderPDFTests {
+    @MainActor
+    func testLaTeXSectionBreakStartsFollowingSectionsOnANewPage() async throws {
+        let renderer = ExercisePDFRenderer()
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 850))
+        let controller = UIViewController()
+        window.rootViewController = controller
+        controller.view.addSubview(renderer.web)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let paper = ExercisePaper(
+            title: "分节检查",
+            html: "<article class='paper'><section><h1>练习</h1><h2>第一节</h2><p>FIRSTSECTIONCONTENT</p><h2>第二节</h2><p>SECONDSECTIONCONTENT</p></section></article>",
+            questionCount: 2,
+            warnings: []
+        )
+        var style = ExercisePrintStyle()
+        style.theme = "latex"
+        style.sectionBreaks = false
+        let flowingData = try await renderer.export(paper, header: false, footer: false, style: style)
+        let flowing = try XCTUnwrap(PDFDocument(data: flowingData))
+        style.sectionBreaks = true
+        let splitData = try await renderer.export(paper, header: false, footer: false, style: style)
+        let split = try XCTUnwrap(PDFDocument(data: splitData))
+        XCTAssertGreaterThan(split.pageCount, flowing.pageCount)
+        XCTAssertTrue(split.page(at: 0)?.string?.contains("FIRSTSECTIONCONTENT") == true)
+        XCTAssertFalse(split.page(at: 0)?.string?.contains("SECONDSECTIONCONTENT") == true)
+        XCTAssertTrue((1..<split.pageCount).contains { split.page(at: $0)?.string?.contains("SECONDSECTIONCONTENT") == true })
+    }
+}
+
+extension ReaderPDFTests {
+    @MainActor
     func testLongAnswerAcrossColumnsAndImposedPagesKeepsLastLineAndOnlyOneStem() async throws {
         let renderer = ExercisePDFRenderer()
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first

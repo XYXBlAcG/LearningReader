@@ -105,3 +105,83 @@ test('native self-assessment can open a question that has no answer section',()=
   assert.match(items[0].request,/证明该结论/);
  }finally{dom.window.close();}
 });
+
+test('binds daily details answers by summary label without exposing the summary',()=>{
+ const {dom,items}=read(`# 每日练习 · 2026-12-07
+
+## 微积分
+
+### 题目
+
+#### C26
+
+求 $\int x\,dx$。
+
+## 线性代数
+
+### 题目
+
+#### L26
+
+求矩阵的秩。
+
+## 参考答案
+
+<details>
+<summary>C26 · 参考答案（作答后展开）</summary>
+
+### 直觉
+
+先看幂次。
+
+### 严谨过程
+
+答案为 $x^2/2$。
+
+</details>
+
+<details>
+<summary>L26 · 参考答案</summary>
+
+### 直觉
+
+看行阶梯形。
+
+</details>`);
+ try{
+  assert.equal(items.length,2);
+  assert.match(items[0].answer,/先看幂次/);
+  assert.match(items[0].answer,/x\^2\/2/);
+  assert.doesNotMatch(items[0].answer,/作答后展开/);
+  assert.match(items[1].answer,/行阶梯形/);
+  assert.match(items[0].answer,/x\^2\/2/);
+ }finally{dom.window.close();}
+});
+
+test('pairs repeated details labels by their appearance order when sections differ',()=>{
+ const {dom,items}=read(`## 甲
+
+### 题目
+
+#### 1
+
+甲题
+
+## 乙
+
+### 题目
+
+#### 1
+
+乙题
+
+## 参考答案
+
+<details><summary>1. 参考答案</summary>甲答案</details>
+
+<details><summary>1. 参考答案</summary>乙答案</details>`);
+ try{
+  assert.match(items[0].answer,/甲答案/);
+  assert.match(items[1].answer,/乙答案/);
+ }finally{dom.window.close();}
+});

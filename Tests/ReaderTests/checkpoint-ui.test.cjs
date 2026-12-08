@@ -4,7 +4,7 @@ const fixture=require('../Fixtures/checkpoint.json');
 const base=path.resolve(__dirname,'../../Sources/LearningCore/Resources/Reader');
 function reader(){
  const dom=new JSDOM('<article></article>',{runScripts:'outside-only',url:'https://offline.test/'});
- for(const f of ['vendor/marked.min.js','vendor/marked-cjk-friendly.min.js','vendor/purify.min.js','vendor/turndown-7.2.2.js','vendor/turndown-plugin-gfm-1.0.2.js','selection-copy.js','checkpoint-core.js','markdown.js','checkpoint-store.js','checkpoint-ui.js','exercise-copy.js','study-questions.js','exercise-paper.js'])dom.window.eval(fs.readFileSync(path.join(base,f),'utf8'));
+ for(const f of ['vendor/marked.min.js','vendor/marked-cjk-friendly.min.js','vendor/purify.min.js','vendor/turndown-7.2.2.js','vendor/turndown-plugin-gfm-1.0.2.js','selection-copy.js','checkpoint-core.js','markdown.js','checkpoint-store.js','checkpoint-ui.js','exercise-copy.js','study-questions.js','study-choices.js','exercise-paper.js'])dom.window.eval(fs.readFileSync(path.join(base,f),'utf8'));
  return dom;
 }
 test('checkpoint JSON is extracted before math protection and render never exposes feedback',()=>{
@@ -34,7 +34,10 @@ test('paper projects questions and optional answers, never prints raw checkpoint
  const dom=reader(),w=dom.window;
  try{const source='# 课\n\n```checkpoint\n'+JSON.stringify(fixture)+'\n```';
  const paper=await w.ReaderPaper.prepare(source,{answers:false});assert.equal(paper.questionCount,1);assert.ok(!paper.html.includes('data-checkpoint'));assert.ok(!paper.html.includes(fixture.explanation));
+ assert.equal(Array.from(paper.questions,item=>item.id).join(','),'checkpoint-1');assert.equal(paper.choices.length,1);
  const solved=await w.ReaderPaper.prepare(source,{answers:true});assert.ok(solved.html.includes(fixture.explanation));
+ const hidden=await w.ReaderPaper.prepare(source,{answers:true,excludeQuestions:['checkpoint-1']});
+ assert.ok(!hidden.html.includes('的秩是'));assert.ok(!hidden.html.includes(fixture.explanation));assert.equal(hidden.choices.length,0);assert.equal(hidden.questions.length,1);
  }finally{dom.window.close();}
 });
 

@@ -5,11 +5,56 @@ import LearningCore
 import AICore
 import PracticeCore
 
+struct AnswerCardEntry:Codable {
+    let label:String
+    let options:[String]
+    let multiple:Bool
+    var kind:String?=nil
+    var lines:Int?=nil
+    var points:Int?=nil
+    var section:String?=nil
+    var hint:String?=nil
+    init(label:String,options:[String],multiple:Bool=false,kind:String?=nil,lines:Int?=nil,points:Int?=nil,section:String?=nil,hint:String?=nil) {
+        self.label=label
+        self.options=options
+        self.multiple=multiple
+        self.kind=kind
+        self.lines=lines
+        self.points=points
+        self.section=section
+        self.hint=hint
+    }
+}
+
+struct ExerciseQuestion:Codable,Identifiable {
+    let id:String
+    let label:String
+    let display:String
+    let section:String?
+    let hasAnswer:Bool?
+}
+
 struct ExercisePaper:Codable {
     let title:String
     let html:String
     let questionCount:Int
     let warnings:[String]
+    let choices:[AnswerCardEntry]?
+    let questions:[ExerciseQuestion]?
+    let answerCard:[AnswerCardEntry]?
+    var choiceCount:Int {choices?.count ?? 0}
+    init(title:String,html:String,questionCount:Int,warnings:[String],choices:[AnswerCardEntry]?=nil,questions:[ExerciseQuestion]?=nil,answerCard:[AnswerCardEntry]?=nil) {
+        self.title=title
+        self.html=html
+        self.questionCount=questionCount
+        self.warnings=warnings
+        self.choices=choices
+        self.questions=questions
+        self.answerCard=answerCard
+    }
+    func withAnswerCard(_ entries:[AnswerCardEntry]?) -> ExercisePaper {
+        ExercisePaper(title:title,html:html,questionCount:questionCount,warnings:warnings,choices:choices,questions:questions,answerCard:entries)
+    }
 }
 
 struct ExercisePrintStyle {
@@ -22,6 +67,8 @@ struct ExercisePrintStyle {
     var answerPagesPerSheet=1
     var blankPageWhenOdd=false
     var answerSheet=false
+    var theme="latex"
+    var sectionBreaks=false
     var inset:CGFloat {CGFloat(min(35,max(8,marginMM))*72/25.4)}
     var answerInset:CGFloat {CGFloat(min(35,max(8,answerMarginMM))*72/25.4)}
 }
@@ -42,23 +89,24 @@ final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
     }
 
     func export(_ paper:ExercisePaper,header:Bool=true,footer:Bool=true,style:ExercisePrintStyle=ExercisePrintStyle()) async throws -> Data {
-        guard let questions = try await renderSection(.questions, paper: paper, header: header, footer: footer, inset: style.inset, fontSize: style.fontSize, columns: 1, tex: style.tex) else {
+        guard let questions = try await renderSection(.questions, paper: paper, header: header, footer: footer, inset: style.inset, fontSize: style.fontSize, columns: 1, tex: style.tex, theme: style.theme, sectionBreaks: style.sectionBreaks) else {
             throw ReaderError.course("试卷没有可打印的题目。")
         }
         try Task.checkCancellation()
         guard let output=PDFDocument(data:questions),output.pageCount>0 else {throw ReaderError.course("试卷没有可打印的页面。")}
-        if style.answerSheet, paper.questionCount > 0,
-           let sheet = try await answerSheet(count: paper.questionCount, title: paper.title),
+        let hasAnswers = try await web.readerJavaScript("return ReaderPaperHasAnswers", world: .page) as? Bool == true
+        if style.answerSheet, let choices=paper.answerCard ?? paper.choices, !choices.isEmpty,
+           let sheet = try await answerSheet(items: choices, title: paper.title),
+           sheet.questionCount > 0,
            let rendered = try await renderSection(.questions, paper: sheet, header: header, footer: footer, inset: style.inset,
-                                                  fontSize: style.fontSize, columns: 1, tex: style.tex),
+                                                  fontSize: style.fontSize, columns: 1, tex: style.tex, theme: style.theme, sectionBreaks: style.sectionBreaks),
            let sheetDocument = PDFDocument(data: rendered) {
             try Task.checkCancellation()
             for index in 0..<sheetDocument.pageCount {
                 if let page = sheetDocument.page(at: index) { output.insert(page, at: output.pageCount) }
             }
         }
-        let hasAnswers = try await web.readerJavaScript("return ReaderPaperHasAnswers", world: .page) as? Bool == true
-        if hasAnswers, let answers = try await renderSection(.answers, paper: paper, header: header, footer: footer, inset: style.answerInset, fontSize: style.answerFontSize, columns: style.answerColumns, tex: style.tex) {
+        if hasAnswers, let answers = try await renderSection(.answers, paper: paper, header: header, footer: footer, inset: style.answerInset, fontSize: style.answerFontSize, columns: style.answerColumns, tex: style.tex, theme: style.theme, sectionBreaks: style.sectionBreaks) {
             try Task.checkCancellation()
             if let answerDocument=PDFDocument(data:answers),answerDocument.pageCount>0 {
                 if style.blankPageWhenOdd && output.pageCount % 2 == 1 {
@@ -89,10 +137,11 @@ final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
         return try JSONDecoder().decode([StudyQuestion].self, from: JSONSerialization.data(withJSONObject: result))
     }
 
-    func answerSheet(count: Int, title: String) async throws -> ExercisePaper? {
+    func answerSheet(items:[AnswerCardEntry], title: String) async throws -> ExercisePaper? {
         try await loadPage()
-        let result = try await web.readerJavaScript("return ReaderPaper.answerSheet(title,count)",
-                                                    arguments: ["title": title, "count": count], world: .page)
+        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(items))
+        let result = try await web.readerJavaScript("return ReaderPaper.answerSheet(title,items)",
+                                                    arguments: ["title": title, "items": encoded], world: .page)
         guard let result else { return nil }
         return try JSONDecoder().decode(ExercisePaper.self, from: JSONSerialization.data(withJSONObject: result))
     }
@@ -126,7 +175,7 @@ final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
 
     private enum Section: String { case questions, answers }
 
-    private func renderSection(_ section: Section, paper: ExercisePaper, header: Bool, footer: Bool, inset: CGFloat, fontSize: Double, columns: Int, tex: Bool) async throws -> Data? {
+    private func renderSection(_ section: Section, paper: ExercisePaper, header: Bool, footer: Bool, inset: CGFloat, fontSize: Double, columns: Int, tex: Bool, theme: String, sectionBreaks: Bool) async throws -> Data? {
         let columns = min(2, max(1, columns))
         let bands = (header ? ExercisePageRenderer.bandHeight : 0) + (footer ? ExercisePageRenderer.bandHeight : 0)
         let gap: CGFloat = 8 * 72 / 25.4
@@ -138,19 +187,21 @@ final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
         let rendered = try await web.readerJavaScript("""
             document.body.dataset.personalized='true';
             document.body.dataset.tex=tex ? 'true':'false';
+            document.body.dataset.paperTheme=theme;
+            document.body.dataset.paperSectionBreak=breaks ? 'true':'false';
             document.body.style.fontSize=size+'pt';
             return await ReaderPaper.render(payload, section);
-            """, arguments: ["payload": payload, "tex": tex, "size": min(18,max(8,fontSize)), "section": section.rawValue], world: .page)
+            """, arguments: ["payload": payload, "tex": tex, "theme": theme, "breaks": sectionBreaks, "size": min(18,max(8,fontSize)), "section": section.rawValue], world: .page)
         guard rendered as? Bool == true else { return nil }
         try Task.checkCancellation()
         _ = try await web.readerJavaScript("return document.getElementById('article').getBoundingClientRect().height;", world: .page)
-        let pages = ExercisePageRenderer(title: paper.title, header: header, footer: footer, inset: inset, label: section == .answers ? "答案" : "题目", columnWidth: width)
+        let pages = ExercisePageRenderer(title: paper.title, header: header, footer: footer, inset: inset, columnWidth: width)
         pages.addPrintFormatter(web.viewPrintFormatter(), startingAtPageAt: 0)
         let count = pages.numberOfPages
         guard count > 0 else { throw ReaderError.course("试卷没有可打印的页面。") }
         pages.prepare(forDrawingPages: NSRange(location: 0, length: count))
         let physicalCount = (count + columns - 1) / columns
-        let sheets = ExercisePageRenderer(title: paper.title, header: header, footer: footer, inset: inset, label: pages.label)
+        let sheets = ExercisePageRenderer(title: paper.title, header: header, footer: footer, inset: inset)
         let format = UIGraphicsPDFRendererFormat()
         format.documentInfo = [kCGPDFContextTitle as String: paper.title, kCGPDFContextCreator as String: "知序"]
         return UIGraphicsPDFRenderer(bounds: sheets.paperRect, format: format).pdfData { context in
@@ -221,14 +272,12 @@ final class ExercisePageRenderer:UIPrintPageRenderer {
     static var contentSize:CGSize {CGSize(width:pageSize.width-2*margin,height:pageSize.height-2*(margin+bandHeight))}
     let title:String
     let inset:CGFloat
-    let label:String
     let columnWidth: CGFloat?
     override var paperRect: CGRect { CGRect(x: 0, y: 0, width: columnWidth ?? Self.pageSize.width, height: Self.pageSize.height) }
     override var printableRect: CGRect { paperRect.insetBy(dx: columnWidth == nil ? inset : 0, dy: inset) }
-    init(title: String, header: Bool = true, footer: Bool = true, inset: CGFloat = ExercisePageRenderer.margin, label: String = "", columnWidth: CGFloat? = nil) {
+    init(title: String, header: Bool = true, footer: Bool = true, inset: CGFloat = ExercisePageRenderer.margin, columnWidth: CGFloat? = nil) {
         self.title = title
         self.inset = inset
-        self.label = label
         self.columnWidth = columnWidth
         super.init()
         headerHeight = header ? Self.bandHeight : 0
@@ -237,7 +286,14 @@ final class ExercisePageRenderer:UIPrintPageRenderer {
     override func drawHeaderForPage(at pageIndex:Int,in headerRect:CGRect) {
         guard columnWidth == nil, headerHeight > 0 else { return }
         let area=CGRect(x:printableRect.minX,y:printableRect.minY,width:printableRect.width,height:headerHeight)
-        (title as NSString).draw(in:area,withAttributes:[.font:UIFont.systemFont(ofSize:8),.foregroundColor:UIColor.darkGray])
+        (title as NSString).draw(in:area,withAttributes:[.font:UIFont.systemFont(ofSize:9),.foregroundColor:UIColor(white:0.32,alpha:1)])
+        let ruleY=printableRect.minY+headerHeight-2
+        let rule=UIBezierPath()
+        rule.move(to:CGPoint(x:printableRect.minX,y:ruleY))
+        rule.addLine(to:CGPoint(x:printableRect.maxX,y:ruleY))
+        rule.lineWidth=0.5
+        UIColor(white:0.73,alpha:1).setStroke()
+        rule.stroke()
     }
     override func drawFooterForPage(at pageIndex: Int, in footerRect: CGRect) {
         if columnWidth == nil { drawFooter(at: pageIndex, total: numberOfPages) }
@@ -246,7 +302,6 @@ final class ExercisePageRenderer:UIPrintPageRenderer {
         guard footerHeight>0 else {return}
         let style=NSMutableParagraphStyle();style.alignment = .center
         let area=CGRect(x:printableRect.minX,y:printableRect.maxY-footerHeight,width:printableRect.width,height:footerHeight)
-        let prefix=label.isEmpty ? "":"\(label) "
-        ("\(prefix)\(pageIndex+1) / \(total)" as NSString).draw(in:area,withAttributes:[.font:UIFont.systemFont(ofSize:8),.paragraphStyle:style,.foregroundColor:UIColor.darkGray])
+        ("\(pageIndex+1) / \(total)" as NSString).draw(in:area,withAttributes:[.font:UIFont.systemFont(ofSize:8.5),.paragraphStyle:style,.foregroundColor:UIColor(white:0.42,alpha:1)])
     }
 }

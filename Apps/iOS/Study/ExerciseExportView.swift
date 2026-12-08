@@ -18,6 +18,10 @@ struct ExerciseExportView:View {
     @AppStorage("paperAnswerPagesPerSheet") private var answerPagesPerSheet=1
     @AppStorage("paperBlankPageWhenOdd") private var blankPageWhenOdd=false
     @AppStorage("paperAnswerSheet") private var answerSheet=false
+    @AppStorage("paperTheme") private var theme="latex"
+    @AppStorage("paperSectionBreaks") private var sectionBreaks=true
+    @AppStorage("paperExcludeKnowledge") private var excludeKnowledge=true
+    @AppStorage("paperStripTiming") private var stripTiming=true
     @State private var answers=false
     @State private var space="medium"
     @State private var generating=false
@@ -25,11 +29,21 @@ struct ExerciseExportView:View {
     @State private var paper:ExercisePaper?
     @State private var document:URL?
     @State private var renderer=ExercisePDFRenderer()
+    @State private var catalog:[ExerciseQuestion]=[]
+    @State private var hidden=Set<String>()
+    @State private var loadingCatalog=false
+    @State private var catalogIssue:String?
+    @State private var selecting=false
     var body:some View {
         NavigationStack {
             Form {
-                Section("题目页") {
+                Section("版式") {
                     LabeledContent("纸张",value:"A4 · 纵向")
+                    Picker("排版主题",selection:$theme) {
+                        Text("LaTeX").tag("latex")
+                        Text("知序").tag("classic")
+                    }.pickerStyle(.segmented)
+                    Toggle("每节另起页",isOn:$sectionBreaks)
                     Picker("作答留白",selection:$space) {
                         Text("无额外留白").tag("none")
                         Text("标准").tag("medium")
@@ -38,10 +52,35 @@ struct ExerciseExportView:View {
                     Toggle("TeX 正文字体",isOn:$tex)
                     Stepper("字号 \(Int(fontSize)) pt",value:$fontSize,in:9...18)
                     Stepper("页边距 \(Int(marginMM)) mm",value:$marginMM,in:8...35)
-                    Toggle("保留完整正文",isOn:$fullBody)
+                }.disabled(generating)
+                Section("全局内容") {
+                    Toggle("省略题前导读",isOn:Binding(get:{!fullBody},set:{fullBody = !$0}))
+                    Toggle("隐藏知识链接分区",isOn:$excludeKnowledge)
+                    Toggle("隐藏题号中的时间／分值提示",isOn:$stripTiming)
+                    if !catalog.isEmpty {
+                        Button {
+                            selecting=true
+                        } label: {
+                            LabeledContent("选择题目",value:"已选 \(selectedCount) / \(catalog.count) 题")
+                        }
+                    } else if loadingCatalog {
+                        HStack {Text("正在读取题目…");Spacer();ProgressView()}
+                    } else {
+                        Button("读取题目列表"){Task{await loadCatalog()}}
+                    }
+                    Text(hidden.isEmpty ? "默认导出全部题目。" : "已取消 \(hidden.count) 题；题干、答案和答题卡同步省略，题号保持原样。")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if missingAnswerCount>0 {
+                        Text("其中 \(missingAnswerCount) 题未匹配到参考答案。").font(.caption).foregroundStyle(.orange)
+                    }
+                    if let catalogIssue {Text(catalogIssue).font(.caption).foregroundStyle(.orange)}
+                    Text("导出只影响 PDF，不修改课程源文件。")
+                        .font(.caption).foregroundStyle(.secondary)
                 }.disabled(generating)
                 Section("答案与答题卡") {
                     Toggle("附加答题卡",isOn:$answerSheet)
+                    Text("答题卡只列出识别出的选择题；大题不会生成 A-D 选项。")
+                        .font(.caption).foregroundStyle(.secondary)
                     Toggle("答案另起页附后",isOn:$answers)
                     Stepper("字号 \(Int(answerFontSize)) pt",value:$answerFontSize,in:7...14)
                     Stepper("页边距 \(Int(answerMarginMM)) mm",value:$answerMarginMM,in:6...30)
@@ -58,6 +97,8 @@ struct ExerciseExportView:View {
                 if let paper {
                     Section {
                         LabeledContent("已识别题目",value:"\(paper.questionCount) 题")
+                        if !hidden.isEmpty {LabeledContent("隐藏题目",value:"\(catalog.filter{hidden.contains($0.id)}.count) 题")}
+                        if paper.choiceCount>0 {LabeledContent("答题卡选择题",value:"\(paper.choiceCount) 题")}
                         ForEach(paper.warnings,id:\.self){Text($0).foregroundStyle(.secondary)}
                     }
                 }
@@ -74,16 +115,30 @@ struct ExerciseExportView:View {
             .sheet(item:Binding(get:{document.map{ExportedExercise(url:$0)}},set:{document=$0?.url})) { exported in
                 ExercisePDFPreview(url:exported.url)
             }
+            .sheet(isPresented:$selecting) {
+                ExerciseQuestionSelectionView(catalog:catalog,hidden:$hidden,loading:loadingCatalog,issue:catalogIssue,
+                                              load:{Task{await loadCatalog()}})
+            }
             .task(id:generating) {
-                guard generating else {return}
+                guard generating else {await loadCatalog();return}
                 defer {generating=false}
+                if !catalog.isEmpty, catalog.allSatisfy({hidden.contains($0.id)}) {
+                    issue="所有题目都已隐藏，请至少保留一题。"
+                    return
+                }
                 do {
                     guard let web=reader.webView else {throw ReaderError.missingContent}
-                    let raw=try await web.readerJavaScript("return await window.MathReaderBridge.paper(options)",arguments:["options":["answers":answers,"space":space,"questionsOnly":!fullBody,"excludeKnowledge":true]],world:.page)
+                    var options:[String:Any]=["answers":answers,"space":space,"questionsOnly":!fullBody,"excludeKnowledge":excludeKnowledge,"stripTiming":stripTiming]
+                    if !hidden.isEmpty {options["excludeQuestions"]=Array(hidden)}
+                    let raw=try await web.readerJavaScript("return await window.MathReaderBridge.paper(options)",arguments:["options":options],world:.page)
                     guard let raw else {throw ReaderError.invalidIndex}
                     let prepared=try JSONDecoder().decode(ExercisePaper.self,from:JSONSerialization.data(withJSONObject:raw))
                     paper=prepared
-                    let data=try await renderer.export(prepared,header:header,footer:footer,style:ExercisePrintStyle(tex:tex,fontSize:fontSize,marginMM:marginMM,answerFontSize:answerFontSize,answerMarginMM:answerMarginMM,answerColumns:answerColumns,answerPagesPerSheet:answerPagesPerSheet,blankPageWhenOdd:blankPageWhenOdd,answerSheet:answerSheet))
+                    if let items=prepared.questions {
+                        catalog=items
+                        hidden.formIntersection(Set(items.map(\.id)))
+                    }
+                    let data=try await renderer.export(prepared,header:header,footer:footer,style:ExercisePrintStyle(tex:tex,fontSize:fontSize,marginMM:marginMM,answerFontSize:answerFontSize,answerMarginMM:answerMarginMM,answerColumns:answerColumns,answerPagesPerSheet:answerPagesPerSheet,blankPageWhenOdd:blankPageWhenOdd,answerSheet:answerSheet,theme:theme,sectionBreaks:sectionBreaks))
                     try Task.checkCancellation()
                     let folder=FileManager.default.temporaryDirectory.appendingPathComponent("ExercisePDF/"+UUID().uuidString,isDirectory:true)
                     try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
@@ -94,6 +149,134 @@ struct ExerciseExportView:View {
                 }catch is CancellationError {}catch {issue="试卷导出失败："+error.localizedDescription}
             }
         }
+    }
+
+    private var selectedCount:Int {catalog.filter{!hidden.contains($0.id)}.count}
+    private var missingAnswerCount:Int {catalog.filter{!hidden.contains($0.id)&&$0.hasAnswer==false}.count}
+
+    @MainActor
+    private func loadCatalog() async {
+        guard catalog.isEmpty, !loadingCatalog, !generating else {return}
+        loadingCatalog=true;defer{loadingCatalog=false}
+        do {
+            guard let web=reader.webView else {throw ReaderError.missingContent}
+            let raw=try await web.readerJavaScript("return await window.MathReaderBridge.paper(options)",arguments:["options":["answers":false,"space":"none","questionsOnly":!fullBody,"excludeKnowledge":excludeKnowledge,"stripTiming":stripTiming]],world:.page)
+            guard let raw else {throw ReaderError.invalidIndex}
+            let prepared=try JSONDecoder().decode(ExercisePaper.self,from:JSONSerialization.data(withJSONObject:raw))
+            catalog=prepared.questions ?? []
+            catalogIssue=catalog.isEmpty ? "没有读取到题目，可直接生成或检查当前文档。" : nil
+        }catch is CancellationError {}catch {
+            catalogIssue="读取题目列表失败："+error.localizedDescription
+        }
+    }
+}
+
+private struct ExerciseQuestionSelectionView:View {
+    let catalog:[ExerciseQuestion]
+    @Binding var hidden:Set<String>
+    let loading:Bool
+    let issue:String?
+    let load:()->Void
+    @Environment(\.dismiss) private var dismiss
+
+    private struct Group:Identifiable {
+        let id:String
+        let title:String
+        let items:[ExerciseQuestion]
+    }
+
+    private var groups:[Group] {
+        var order:[String]=[],values:[String:[ExerciseQuestion]]=[:]
+        for item in catalog {
+            let key=(item.section ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+            if values[key]==nil {order.append(key)}
+            values[key,default:[]].append(item)
+        }
+        return order.map {Group(id:$0,title:$0.isEmpty ? "题目":$0,items:values[$0] ?? [])}
+    }
+
+    private var selectedCount:Int {catalog.filter{!hidden.contains($0.id)}.count}
+
+    var body:some View {
+        NavigationStack {
+            List {
+                if catalog.isEmpty {
+                    Section {
+                        if loading {
+                            HStack {Text("正在读取题目…");Spacer();ProgressView()}
+                        } else {
+                            Button("读取题目列表"){load()}
+                            if let issue {Text(issue).font(.caption).foregroundStyle(.orange)}
+                        }
+                    }
+                } else {
+                    ForEach(groups) { group in
+                        Section {
+                            ForEach(group.items) { item in
+                                row(item)
+                            }
+                        } header: {
+                            HStack {
+                                Text(group.title)
+                                Spacer()
+                                Button(group.items.allSatisfy{!hidden.contains($0.id)} ? "取消本节" : "全选本节") {
+                                    let included=group.items.allSatisfy{!hidden.contains($0.id)}
+                                    for item in group.items {
+                                        if included {hidden.insert(item.id)} else {hidden.remove(item.id)}
+                                    }
+                                }
+                                .font(.caption).textCase(nil)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("选择题目")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement:.cancellationAction) {Button("完成"){dismiss()}}
+                ToolbarItem(placement:.primaryAction) {
+                    Menu("批量") {
+                        Button("全选"){hidden.removeAll()}
+                        Button("全部取消"){hidden=Set(catalog.map(\.id))}
+                    }.disabled(catalog.isEmpty)
+                }
+            }
+            .safeAreaInset(edge:.bottom) {
+                Text("已选 \(selectedCount) / \(catalog.count) 题。答案与答题卡只包含所选题目，题号保持原样。")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth:.infinity)
+                    .padding(.vertical,10)
+                    .background(.bar)
+            }
+        }
+    }
+
+    private func row(_ item:ExerciseQuestion) -> some View {
+        let included = !hidden.contains(item.id)
+        return Button {
+            if included {hidden.insert(item.id)} else {hidden.remove(item.id)}
+        } label: {
+            HStack(alignment:.top,spacing:10) {
+                Image(systemName:included ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(included ? Color.accentColor : Color.secondary)
+                    .padding(.top,2)
+                VStack(alignment:.leading,spacing:2) {
+                    HStack(spacing:6) {
+                        Text(item.label).font(.subheadline.weight(.semibold))
+                        if item.hasAnswer==false {
+                            Text("未匹配答案").font(.caption2).foregroundStyle(.orange)
+                        }
+                    }
+                    if item.display != item.label {
+                        Text(item.display).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength:0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

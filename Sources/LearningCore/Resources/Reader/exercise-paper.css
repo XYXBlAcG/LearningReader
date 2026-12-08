@@ -31,6 +31,8 @@ pre,code { font-family:ui-monospace,monospace; font-size:9pt; }
 pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:8pt; background:#f5f5f5; }
 a { color:inherit; text-decoration:none; overflow-wrap:anywhere; }
 blockquote { margin:8pt 0; padding-left:10pt; border-left:2pt solid #999; }
+details > summary { list-style:none; font-weight:600; margin:8pt 0 4pt; }
+details > summary::-webkit-details-marker { display:none; }
 
 .math-select-anchor { font-size:0; }
 
@@ -61,8 +63,79 @@ body[data-section="answers"] .paper-answers .math-source { break-inside:avoid; }
 .paper-sheet-number { display:inline-block; min-width:16pt; font-weight:600; font-size:10pt; }
 .paper-sheet-bubble {
   display:inline-flex; align-items:center; justify-content:center;
-  width:15pt; height:15pt; margin-left:3pt;
+  min-width:15pt; height:15pt; margin-left:3pt; padding:0 1pt;
   border:0.5pt solid #666; border-radius:50%;
   font-size:8pt; color:#333;
 }
+.paper-sheet-multiple { margin-left:3pt; font-size:7pt; color:#666; }
+.paper-sheet-written {
+  display:flex; align-items:flex-end; gap:8pt;
+  margin:7pt 0; break-inside:avoid; page-break-inside:avoid;
+}
+.paper-sheet-blank { flex:1; min-height:15pt; border-bottom:0.5pt solid #777; }
+.paper-sheet-response { margin:10pt 0 14pt; }
+.paper-sheet-response h3 { font-size:11pt; margin:0 0 5pt; break-after:avoid; page-break-after:avoid; }
+.paper-sheet-line { height:23pt; }
+.paper-question-note { font-size:9pt; color:#666; margin:2pt 0 5pt; }
 body[data-section="answers"] .paper-sheet { break-before:auto; page-break-before:auto; }
+
+/* ---------- LaTeX 排版主题 ---------- */
+body[data-paper-theme="latex"] {
+  font-family:"Times New Roman","Songti SC",STSong,"PingFang SC",serif;
+  font-size:11pt; line-height:1.62; color:#111;
+}
+body[data-paper-theme="latex"][data-tex="true"] {
+  font-family:"Latin Modern Roman","Songti SC",STSong,serif;
+}
+body[data-paper-theme="latex"] h1 {
+  font-family:"Helvetica Neue","PingFang SC",sans-serif;
+  font-size:17pt; font-weight:600; letter-spacing:0.15pt;
+  color:#24435D; margin:0 0 20pt; text-align:center;
+}
+body[data-paper-theme="latex"] h2 {
+  font-family:"Helvetica Neue","PingFang SC",sans-serif;
+  font-size:14.3pt; font-weight:600; color:#24435D;
+  margin:20pt 0 9pt; padding-bottom:3.5pt; border-bottom:0.5pt solid #BBB;
+}
+body[data-paper-theme="latex"] h3,
+body[data-paper-theme="latex"] h4,
+body[data-paper-theme="latex"] h5,
+body[data-paper-theme="latex"] h6 {
+  font-family:"Helvetica Neue","PingFang SC",sans-serif;
+  color:#111; font-weight:600; margin:13pt 0 5pt;
+}
+body[data-paper-theme="latex"] h3 { font-size:12pt; }
+body[data-paper-theme="latex"] h4 { font-size:11.5pt; }
+body[data-paper-theme="latex"] p { margin:4pt 0; line-height:1.62; }
+body[data-paper-theme="latex"] li { margin:7pt 0; }
+body[data-paper-theme="latex"] ol,
+body[data-paper-theme="latex"] ul { padding-left:20pt; }
+body[data-paper-theme="latex"] blockquote {
+  margin:8pt 0; padding-left:11pt; border-left:0.8pt solid #BBB; color:#333;
+}
+body[data-paper-theme="latex"] pre {
+  border-left:0.8pt solid #DDD; background:transparent; color:#222;
+}
+body[data-paper-theme="latex"] table { font-size:10pt; }
+body[data-paper-theme="latex"] th,
+body[data-paper-theme="latex"] td {
+  border:0; border-bottom:0.5pt solid #DDD; padding:5pt 6pt; text-align:left;
+}
+body[data-paper-theme="latex"] thead th {
+  border-top:1pt solid #333; border-bottom:0.75pt solid #333; font-weight:600;
+}
+body[data-paper-theme="latex"] tbody tr:last-child td { border-bottom:1pt solid #333; }
+body[data-paper-theme="latex"] .paper-question { margin-bottom:10pt; }
+body[data-paper-theme="latex"] details > summary {
+  font-family:"Helvetica Neue","PingFang SC",sans-serif;
+  font-size:12pt; color:#24435D; margin:12pt 0 5pt;
+}
+body[data-paper-theme="latex"] .paper-sheet-grid td {
+  border:0.5pt solid #777; border-radius:0;
+}
+body[data-paper-theme="latex"] .paper-sheet-bubble { border-color:#333; color:#111; }
+
+body[data-paper-theme="latex"][data-paper-section-break="true"] #article > section:not(.paper-answers):not(.paper-sheet) > h2 ~ h2,
+body[data-paper-theme="latex"][data-paper-section-break="true"] .paper > section:not(.paper-answers):not(.paper-sheet) > h2 ~ h2 {
+  break-before:page; page-break-before:always;
+}

@@ -6,7 +6,7 @@ const {JSDOM}=require('jsdom');
 const root=path.resolve(__dirname,'../../Sources/LearningCore/Resources/Reader');
 function paper(){
  const dom=new JSDOM('<main id="article"></main>',{runScripts:'outside-only'});
- for(const file of ['vendor/marked.min.js','vendor/marked-cjk-friendly.min.js','vendor/purify.min.js','vendor/turndown-7.2.2.js','vendor/turndown-plugin-gfm-1.0.2.js','selection-copy.js','markdown.js','exercise-copy.js','study-questions.js','exercise-paper.js'])dom.window.eval(fs.readFileSync(path.join(root,file),'utf8'));
+ for(const file of ['vendor/marked.min.js','vendor/marked-cjk-friendly.min.js','vendor/purify.min.js','vendor/turndown-7.2.2.js','vendor/turndown-plugin-gfm-1.0.2.js','selection-copy.js','markdown.js','exercise-copy.js','study-questions.js','study-choices.js','exercise-paper.js'])dom.window.eval(fs.readFileSync(path.join(root,file),'utf8'));
  return dom;
 }
 test('paper keeps instructions, original numbering and formulas while moving reference sections after questions',async()=>{
@@ -133,16 +133,197 @@ test('keeps an English reading heading with the passage and an essay prompt with
   assert.equal(article.querySelectorAll('.paper-writing-line').length,10);
  }finally{dom.window.close();}
 });
-test('answer sheet lists every question with A-D bubbles and student fields',()=>{
+test('answer sheet types choices, blanks and writing areas by section',()=>{
  const dom=paper();try{
  const w=dom.window;
- const sheet=w.ReaderPaper.answerSheet('定积分练习',7);
+ const sheet=w.ReaderPaper.answerSheet('英语练习',[
+  {label:'1',options:['A','B','C','D'],kind:'choice',section:'Reading'},
+  {label:'2',options:['A','B','C','D','E','F','G','H','I','J','K','L'],kind:'choice',section:'Reading'},
+  {label:'3',options:[],kind:'text',lines:1,section:'Blank Filling'},
+  {label:'4',options:[],kind:'written',lines:3,section:'Translation',hint:'翻译 · 10 分'}
+ ]);
+ const article=w.document.createElement('div');article.innerHTML=sheet.html;
+ assert.equal(sheet.questionCount,4);
+ assert.deepEqual(Array.from(article.querySelectorAll('h2'),item=>item.textContent),['Reading','Blank Filling','Translation']);
+ assert.equal(article.querySelectorAll('.paper-sheet-bubble').length,16);
+ assert.equal(article.querySelectorAll('.paper-sheet-written').length,1);
+ assert.equal(article.querySelectorAll('.paper-sheet-line').length,3);
+ assert.match(article.querySelector('.paper-sheet-response h3').textContent,/第 4 题 · 翻译 · 10 分/);
+ assert.match(article.textContent,/选择题请按题号涂选/);
+ const written=w.ReaderPaper.answerSheet('翻译',[
+  {label:'7',options:[],kind:'written',lines:2,section:'Translation'}
+ ]);
+ assert.equal(written.questionCount,1);
+ const writtenArticle=w.document.createElement('div');writtenArticle.innerHTML=written.html;
+ assert.equal(writtenArticle.querySelectorAll('.paper-sheet-line').length,2);
+ }finally{dom.window.close();}
+});
+
+test('answer sheet lists only detected choice questions and uses their real labels',()=>{
+ const dom=paper();try{
+ const w=dom.window;
+ const sheet=w.ReaderPaper.answerSheet('定积分练习',[
+  {label:'1',options:['A','B','C','D']},
+  {label:'C2',options:['A','B','C','D'],multiple:true}
+ ]);
  assert.match(sheet.title,/答题卡/);
  const article=w.document.createElement('div');article.innerHTML=sheet.html;
- assert.equal(sheet.questionCount,7);
- assert.equal(article.querySelectorAll('.paper-sheet-grid td:not(.paper-sheet-empty)').length,7);
- assert.equal(article.querySelectorAll('.paper-sheet-bubble').length,28);
- assert.match(article.textContent,/姓名/);assert.match(article.textContent,/得分/);
- const last=article.querySelectorAll('.paper-sheet-number');assert.equal(last[last.length-1].textContent,'7');
+ assert.equal(sheet.questionCount,2);
+ assert.equal(article.querySelectorAll('.paper-sheet-grid td:not(.paper-sheet-empty)').length,2);
+ assert.equal(article.querySelectorAll('.paper-sheet-bubble').length,8);
+ assert.match(article.textContent,/仅列出选择题/);
+ assert.match(article.textContent,/C2/);
+ const empty=w.ReaderPaper.answerSheet('练习',[{label:'1',options:[]}]);
+ assert.equal(empty.questionCount,0);
+ assert.equal(empty.choices.length,0);
+ }finally{dom.window.close();}
+});
+
+test('prepare marks only genuine choice questions and keeps daily details answers',async()=>{
+ const dom=paper();try{
+ const source=`# 练习
+
+## 题目
+
+1. 下列结论正确的是？
+
+   - **A.** 甲
+   - **B.** 乙
+   - **C.** 丙
+   - **D.** 丁
+
+2. 求 $AB$ 的值。
+
+## 参考答案
+
+1. 参考作答：B。解析 \\$AB\\$。
+2. 参考作答：AB=5。`;
+
+ const result=await dom.window.ReaderPaper.prepare(source,{answers:true},()=>null);
+ assert.equal(result.questionCount,2);
+ assert.equal(result.choices.length,1);
+ assert.equal(Array.from(result.choices[0].options).join(''),'ABCD');
+ assert.match(result.html,/参考作答/);
+ }finally{dom.window.close();}
+});
+
+test('prepare strips timing hints from headings without touching formulas or labels',async()=>{
+ const dom=paper();try{
+ const source='# 练习\n\n## 题目\n\n#### C1（建议 12 分钟）\n\n求 $x^2$。\n\n### 第 7 题（12 分）\n\n证明结论。\n\n## 参考答案\n\n#### C1\n\n答案';
+ const result=await dom.window.ReaderPaper.prepare(source,{answers:true,stripTiming:true},()=>null);
+ assert.doesNotMatch(result.html,/建议 12 分钟|12 分/);
+ assert.match(result.html,/C1/);assert.match(result.html,/x\^2/);assert.match(result.html,/第 7 题/);
+ }finally{dom.window.close();}
+});
+
+test('excludes selected questions with their answers, numbering and answer-sheet entries',async()=>{
+ const dom=paper();try{
+ const source=`# 练习
+
+## 题目
+
+1. 选择题甲
+
+   - **A.** 甲
+   - **B.** 乙
+   - **C.** 丙
+   - **D.** 丁
+
+2. 选择题乙
+
+   - **A.** 甲
+   - **B.** 乙
+   - **C.** 丙
+   - **D.** 丁
+
+## 参考答案
+
+1. 参考作答：A。解析甲。
+2. 参考作答：B。解析乙。`;
+ const full=await dom.window.ReaderPaper.prepare(source,{answers:true},()=>null);
+ assert.equal(full.questions.length,2);
+ assert.equal(new Set(full.questions.map(item=>item.id)).size,2);
+ assert.equal(full.choices.length,2);
+ const hidden=await dom.window.ReaderPaper.prepare(source,{answers:true,excludeQuestions:[full.questions[0].id]},()=>null);
+ assert.equal(hidden.questions.length,2);
+ assert.equal(hidden.choices.length,1);
+ assert.equal(hidden.choices[0].label,'第 2 题');
+ const wrapper=dom.window.document.createElement('div');wrapper.innerHTML=hidden.html;
+ const body=wrapper.querySelector('article.paper > section:not(.paper-answers)');
+ assert.doesNotMatch(body.textContent,/选择题甲/);
+ assert.match(body.textContent,/选择题乙/);
+ const appendix=wrapper.querySelector('.paper-answers');
+ assert.doesNotMatch(appendix.textContent,/解析甲/);
+ assert.match(appendix.textContent,/解析乙/);
+ assert.deepEqual([...wrapper.querySelectorAll('ol > li')].map(item=>item.getAttribute('value')),['2','2']);
+ const empty=await dom.window.ReaderPaper.prepare(source,{answers:true,excludeQuestions:full.questions.map(item=>item.id)},()=>null);
+ const cleared=dom.window.document.createElement('div');cleared.innerHTML=empty.html;
+ assert.equal(cleared.querySelector('.paper-answers'),null);
+ assert.doesNotMatch(cleared.textContent,/选择题|解析/);
+ }finally{dom.window.close();}
+});
+
+test('question metadata exposes section and answer binding for selection',async()=>{
+ const dom=paper();try{
+ const source=`# 每日练习
+
+## 微积分
+
+### 题目
+
+#### C1
+
+第一题。
+
+#### C2
+
+第二题。
+
+## 参考答案
+
+<details>
+<summary>C1 · 参考答案</summary>
+
+第一题答案。
+
+</details>`;
+ const result=await dom.window.ReaderPaper.prepare(source,{answers:true},()=>null);
+ assert.deepEqual(Array.from(result.questions,item=>item.display),['C1','C2']);
+ assert.deepEqual(Array.from(result.questions,item=>item.section),['微积分','微积分']);
+ assert.deepEqual(Array.from(result.questions,item=>item.hasAnswer),[true,false]);
+ assert.match(result.warnings.join(' '),/未匹配到参考答案：C2/);
+ const catalog=await dom.window.ReaderPaper.prepare(source,{answers:false},()=>null);
+ assert.doesNotMatch(catalog.warnings.join(' '),/未匹配到参考答案/);
+ }finally{dom.window.close();}
+});
+
+test('daily archive details answers are open in the printed answer appendix',async()=>{
+ const dom=paper();try{
+ const source=`# 每日练习
+
+## 微积分
+
+### 题目
+
+#### C26
+
+求积分。
+
+## 参考答案
+
+<details>
+<summary>C26 · 参考答案（作答后展开）</summary>
+
+### 直觉
+
+先看幂次。
+
+</details>`;
+ const result=await dom.window.ReaderPaper.prepare(source,{answers:true},()=>null);
+ const wrapper=dom.window.document.createElement('div');wrapper.innerHTML=result.html;
+ assert.match(wrapper.querySelector('.paper-answers').textContent,/先看幂次/);
+ assert.match(wrapper.querySelector('.paper-answers').textContent,/C26/);
+ assert.doesNotMatch(wrapper.querySelector('.paper-answers').textContent,/作答后展开/);
+ assert.equal(wrapper.querySelector('details').open,true);
  }finally{dom.window.close();}
 });

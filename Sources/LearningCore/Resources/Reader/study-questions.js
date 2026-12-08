@@ -4,6 +4,32 @@
   const nodes=[...article.children];
   const reference=nodes.findIndex(ReaderExerciseCopy.isReferenceHeading);
   if(reference<0&&!includeUnanswered)return [];
+  function summaryLabel(details){
+   const summary=[...details.children].find(node=>String(node.tagName).toUpperCase()==='SUMMARY');
+   const text=summary?summary.textContent.trim():'';
+   if(!/参考|答案|解答|解析/.test(text))return null;
+   const cleaned=text.replace(/\s*[·•|｜:：\-—]\s*参考.*$/,'').trim();
+   return ReaderExerciseCopy.questionLabel(cleaned)||ReaderExerciseCopy.questionLabel((text.match(/第\s*\d+\s*题|[A-Za-z]{1,4}\d{1,3}|\d+/)||[])[0]||'');
+  }
+  function detailsAnswers(children){
+   const result=[];let inReference=false,answerLevel=0;
+   for(const node of children){
+    const heading=/^H[1-6]$/.test(node.tagName),level=heading?Number(node.tagName[1]):null;
+    if(heading&&ReaderExerciseCopy.isReferenceHeading(node)){inReference=true;answerLevel=level;}
+    else if(inReference&&heading&&level<=answerLevel){inReference=false;}
+    if(!inReference)continue;
+    const details=node.matches?.('details')?[node]:[...node.querySelectorAll?.('details')||[]];
+    for(const box of details){
+     const label=summaryLabel(box);if(!label)continue;
+     const content=[...box.childNodes].filter(child=>!(child.nodeType===1&&String(child.tagName).toUpperCase()==='SUMMARY'));
+     const clone=box.cloneNode(true);clone.open=true;clone.querySelectorAll('details').forEach(item=>item.open=true);
+     const markdown=ReaderSelectionCopy.nodesMarkdown([...clone.childNodes].filter(child=>!(child.nodeType===1&&String(child.tagName).toUpperCase()==='SUMMARY')));
+     if(!markdown)continue;
+     result.push({section:'',key:label.key,display:label.display,number:label.number,nodes:content,box,markdown});
+    }
+   }
+   return result;
+  }
   function entries(children,requireReference,answersOnly=false){
    const sections=[],stack=[];
    children.forEach((node,index)=>{
@@ -22,8 +48,16 @@
     return {section:sections[range.listIndex],key:range.key,display:range.display,number:range.number,nodes:blocks,markdown:ReaderSelectionCopy.nodesMarkdown(blocks)};
    });
   }
-  const answers=entries(nodes,false,true);
   const questions=entries(nodes,!includeUnanswered,false);
+  const answers=entries(nodes,false,true),extra=detailsAnswers(nodes);
+  const counts=new Map();
+  for(const answer of extra){
+   const candidates=questions.filter(question=>question.key===answer.key);
+   const index=counts.get(answer.key)||0;
+   answer.section=candidates[index]?.section||candidates[0]?.section||'';
+   counts.set(answer.key,index+1);
+   answers.push(answer);
+  }
   return questions.map((q,index)=>{
    const sameKey=x=>x.key===q.key;
    const exact=answers.filter(a=>sameKey(a)&&a.section===q.section);
@@ -35,8 +69,11 @@
    const id='study-'+encodeURIComponent(q.section)+'-'+encodeURIComponent(q.key)+suffix;
    q.nodes.forEach(n=>n.dataset.studyQuestion=id);
    const anchor=article.ownerDocument.createElement('span');anchor.id=id;anchor.setAttribute('data-copy-ignore','');q.nodes[0].prepend(anchor);
-   if(answer)answer.nodes.forEach(n=>n.dataset.studyAnswer=id);
-   return {id,label:[q.section,q.display].filter(Boolean).join(' · '),number:Number.isSafeInteger(q.number)&&q.number>0?q.number:null,question:q.markdown,request:q.markdown,answer:answer?.markdown||'',anchor:id};
+   if(answer){
+    if(answer.box)answer.box.dataset.studyAnswer=id;
+    answer.nodes.forEach(n=>{if(n.nodeType===1)n.dataset.studyAnswer=id;});
+   }
+   return {id,key:q.key,section:q.section||'',label:[q.section,q.display].filter(Boolean).join(' · '),display:q.display,number:Number.isSafeInteger(q.number)&&q.number>0?q.number:null,question:q.markdown,request:q.markdown,answer:answer?.markdown||'',anchor:id};
   });
 
  }

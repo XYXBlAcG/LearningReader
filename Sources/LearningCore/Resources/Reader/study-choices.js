@@ -9,7 +9,7 @@
 
   function answerLetters(markdown) {
     var text = String(markdown || "");
-    var match = text.match(/(?:参考(?:作答|答案)|正确答案|答案)\s*[：:]\s*\**\s*((?:[A-F]\s*[、,，\/和]?\s*)+)/);
+    var match = text.match(/(?:参考(?:作答|答案)|正确答案|答案)\s*[：:]\s*\**\s*((?:[A-F](?:\s*(?:[、,，\/和]\s*|\s+))?)+)(?=\s*(?:[。.；;，,、）)]|\*\*|$))/m);
     if (!match) return null;
     var letters = (match[1].match(/[A-F]/g) || []).filter(function (label, index, all) {
       return all.indexOf(label) === index;
