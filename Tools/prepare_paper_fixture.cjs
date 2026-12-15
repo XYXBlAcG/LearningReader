@@ -5,7 +5,7 @@ const root=path.resolve(__dirname,'..'),reader=path.join(root,'Sources/LearningC
 (async()=>{
  const dom=new JSDOM('<main id="article"></main>',{runScripts:'outside-only'});
  try{
-  for(const file of ['vendor/marked.min.js','vendor/marked-cjk-friendly.min.js','vendor/purify.min.js','vendor/turndown-7.2.2.js','vendor/turndown-plugin-gfm-1.0.2.js','selection-copy.js','markdown.js','exercise-copy.js','study-questions.js','exercise-paper.js'])dom.window.eval(fs.readFileSync(path.join(reader,file),'utf8'));
+  for(const file of ['vendor/marked.min.js','vendor/marked-cjk-friendly.min.js','vendor/purify.min.js','vendor/turndown-7.2.2.js','vendor/turndown-plugin-gfm-1.0.2.js','selection-copy.js','markdown.js','exercise-copy.js','study-questions.js','study-choices.js','exercise-paper.js'])dom.window.eval(fs.readFileSync(path.join(reader,file),'utf8'));
   const output=path.join(root,'build/paper-fixtures');fs.mkdirSync(output,{recursive:true});
   const course=fs.readFileSync(path.join(root,'Templates/machine-learning-course/exercises/01-introduction.md'),'utf8');
   const image='data:image/svg+xml;base64,'+Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><rect width="300" height="100" fill="white"/><path d="M10 90 L150 10 L290 90 Z" fill="none" stroke="black" stroke-width="3"/></svg>').toString('base64');
