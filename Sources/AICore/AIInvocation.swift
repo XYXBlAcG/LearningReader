@@ -5,6 +5,7 @@ import Combine
 public final class AIInvocation: ObservableObject, Identifiable {
     public let id = UUID()
     public let action: AISelectionAction
+    public let reasoning: AIReasoning?
     @Published public private(set) var preparing = true
     @Published public private(set) var material: AIMaterial?
     @Published public private(set) var issue: String?
@@ -16,14 +17,15 @@ public final class AIInvocation: ObservableObject, Identifiable {
     @Published public var conversation: AIConversation?
     private let askForContext: Bool
     public let autoSave: Bool
+    public let compact: Bool
     private var reading: Task<Void,Never>?
     private var deadline: Task<Void,Never>?
 
-    public init(action: AISelectionAction, askForContext: Bool, includeDocument: Bool, autoSave: Bool = true, requestsComment: Bool = false) {
-        self.action=action; self.askForContext=askForContext; self.includeDocument=includeDocument; self.autoSave=autoSave; self.requestsComment = requestsComment
+    public init(action: AISelectionAction, askForContext: Bool, includeDocument: Bool, autoSave: Bool = true, requestsComment: Bool = false, reasoning: AIReasoning? = nil, compact: Bool = false) {
+        self.action=action; self.askForContext=askForContext; self.includeDocument=includeDocument; self.autoSave=autoSave; self.requestsComment = requestsComment; self.reasoning = reasoning; self.compact = compact
     }
     public init(conversation:AIConversation) {
-        action=conversation.record.action;askForContext=false;includeDocument=true;autoSave=true;requestsComment=false
+        action=conversation.record.action;askForContext=false;includeDocument=true;autoSave=true;requestsComment=false;reasoning=conversation.reasoningOverride;compact=false
         preparing=false;self.conversation=conversation
     }
     public func prepare(timeoutNanoseconds: UInt64 = 8_000_000_000, load: @escaping @MainActor () async throws -> AIMaterial) {

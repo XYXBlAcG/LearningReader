@@ -96,6 +96,10 @@ struct EnglishReportUpload {
     }
 }
 
+enum PersonalSyncTransport: String, Codable, Hashable {
+    case github, iCloud
+}
+
 @MainActor
 final class PersonalSyncCoordinator: ObservableObject {
     nonisolated static let refreshID = (Bundle.main.bundleIdentifier ?? "chatgpt.nice114514.MathLearning") + ".personal-sync"
@@ -104,6 +108,8 @@ final class PersonalSyncCoordinator: ObservableObject {
     private static let configPath = ".zhixu/config/ai.json"
     private static let englishPath = ".zhixu/english/attempts.json"
     private static let configKey = "personalSyncConfiguration"
+    private static let iCloudConfigKey = "personalICloudSyncConfiguration"
+    private static let transportKey = "personalSyncTransport"
     private static let receiptKey = "personalSyncReceipt"
 
     private struct Receipt: Codable {
@@ -114,11 +120,14 @@ final class PersonalSyncCoordinator: ObservableObject {
     }
 
     @Published private(set) var configuration: PersonalSyncConfiguration?
+    @Published private(set) var iCloudConfiguration: ICloudSyncConfiguration?
+    @Published private(set) var transport: PersonalSyncTransport = .github
     @Published private(set) var syncing = false
     @Published private(set) var nextScheduled: Date?
     @Published private(set) var status = ""
     @Published private(set) var issue: String?
     @Published private(set) var externalPath: String?
+    @Published private(set) var lastConflictReport: SyncConflictReport?
     private let client: GitHubSyncClient
     private let github: GitHubClient
     private let defaults: UserDefaults
@@ -128,6 +137,7 @@ final class PersonalSyncCoordinator: ObservableObject {
     private var requestedWake: Date?
     private var readable = true
     private var preparedCredential = false
+    private var lastConflictSignature: String?
 
     init(client: GitHubSyncClient = GitHubSyncClient(), github: GitHubClient = GitHubClient(),
          defaults: UserDefaults = .standard, baselines: SyncBaselineStore = SyncBaselineStore()) {
@@ -135,21 +145,33 @@ final class PersonalSyncCoordinator: ObservableObject {
         self.github = github
         self.defaults = defaults
         self.baselines = baselines
+        var githubConfiguration: PersonalSyncConfiguration?
+        var cloudConfiguration: ICloudSyncConfiguration?
         do {
             if let data = defaults.data(forKey: Self.configKey) {
                 let stored = try JSONDecoder().decode(PersonalSyncConfiguration.self, from: data)
-                configuration = try PersonalSyncConfiguration(repository: stored.repository, branch: stored.branch,
+                githubConfiguration = try PersonalSyncConfiguration(repository: stored.repository, branch: stored.branch,
                     timeZoneID: stored.timeZoneID, automatic: stored.automatic, assessments: stored.assessments,
                     allowPublic: stored.allowPublic == true, englishRecords: stored.englishRecords == true, earliestTime: stored.earliestTime)
+            }
+            if let data = defaults.data(forKey: Self.iCloudConfigKey) {
+                cloudConfiguration = try JSONDecoder().decode(ICloudSyncConfiguration.self, from: data)
             }
             if let data = defaults.data(forKey: Self.receiptKey) { receipt = try JSONDecoder().decode(Receipt.self, from: data) }
         } catch {
             issue = "无法读取个人同步设置：" + error.localizedDescription
             readable = false
         }
+        configuration = githubConfiguration
+        iCloudConfiguration = cloudConfiguration
+        let storedTransport = defaults.string(forKey: Self.transportKey).flatMap(PersonalSyncTransport.init(rawValue:))
+        transport = storedTransport ?? (githubConfiguration == nil && cloudConfiguration != nil ? .iCloud : .github)
     }
 
-    var lastSuccess: Date? { receipt?.target == configuration?.key ? receipt?.date : nil }
+    private var activeKey: String? {
+        transport == .iCloud ? iCloudConfiguration?.identity : configuration?.key
+    }
+    var lastSuccess: Date? { receipt?.target == activeKey ? receipt?.date : nil }
     var effectiveTimeZoneID: String? {
         guard let configuration else { return nil }
         return (receipt?.target == configuration.key ? receipt?.zone : nil) ?? configuration.timeZoneID
@@ -159,19 +181,61 @@ final class PersonalSyncCoordinator: ObservableObject {
         guard !syncing else { return }
         defaults.set(try JSONEncoder().encode(configuration), forKey: Self.configKey)
         self.configuration = configuration
+        transport = .github
+        defaults.set(PersonalSyncTransport.github.rawValue, forKey: Self.transportKey)
         readable = true
         nextAttempt = nil
         requestedWake = nil
         issue = nil
         externalPath = nil
         status = ""
+        lastConflictReport = nil
+        lastConflictSignature = nil
         scheduleRefresh(now: .now)
+    }
+
+    func configureICloud(_ configuration: ICloudSyncConfiguration) throws {
+        guard !syncing else { return }
+        defaults.set(try JSONEncoder().encode(configuration), forKey: Self.iCloudConfigKey)
+        iCloudConfiguration = configuration
+        transport = .iCloud
+        defaults.set(PersonalSyncTransport.iCloud.rawValue, forKey: Self.transportKey)
+        readable = true
+        nextAttempt = nil
+        requestedWake = nil
+        issue = nil
+        externalPath = nil
+        status = ""
+        lastConflictReport = nil
+        lastConflictSignature = nil
+        scheduleRefresh(now: .now)
+    }
+
+    @discardableResult
+    func selectTransport(_ value: PersonalSyncTransport) -> Bool {
+        switch value {
+        case .github: guard configuration != nil else { return false }
+        case .iCloud: guard iCloudConfiguration != nil else { return false }
+        }
+        transport = value
+        defaults.set(value.rawValue, forKey: Self.transportKey)
+        issue = nil
+        scheduleRefresh(now: .now)
+        return true
     }
 
     func sync(model: ReaderModel, ai: AIWorkspace, journal: LearningJournal, classroom: ClassroomWorkspace,
               automatic: Bool, forcePath: String? = nil, background: Bool = false, now: Date = .now,
               scope: PersonalSyncScope = .all) async {
         if background { requestedWake = nil }
+        if transport == .iCloud {
+            guard !scope.englishOnly else {
+                issue = "iCloud 同步暂不支持单独同步英语成绩。"
+                return
+            }
+            await syncICloud(model: model, ai: ai, journal: journal, classroom: classroom, automatic: automatic, now: now)
+            return
+        }
         guard readable, !syncing, let configuration, !automatic || configuration.automatic else { return }
         if scope.englishOnly, scope.readsEnglishRecords, configuration.englishRecords != true {
             issue = "请先在个人数据同步中开启英语作答与成绩。"
@@ -242,7 +306,8 @@ final class PersonalSyncCoordinator: ObservableObject {
                 let eligibleTime = !automatic || now >= PersonalSyncDay.earliest(now, zone: zone, time: configuration.earliestTime, tomorrow: false)
                 let uploading = eligibleTime && !alreadyCommitted && PersonalSyncDay.permitsUpload(now, zone: zone,
                     previousDay: remote.manifest.lastAutomaticDay, automatic: automatic)
-                var payload = captured.recordingDeletions(since: baseline).merged(with: remote.payload)
+                let localPayload = captured.recordingDeletions(since: baseline)
+                var payload = localPayload.merged(with: remote.payload)
                 payload.courseKey = ""
                 var manifest = remote.manifest
                 var additions: [String: Data] = [:]
@@ -310,6 +375,8 @@ final class PersonalSyncCoordinator: ObservableObject {
                 if !scope.englishOnly {
                     let stillLocal = try capture(ai: ai, journal: journal, classroom: classroom)
                     let retained = stillLocal.recordingDeletions(since: captured).merged(with: payload)
+                    recordConflicts(local: localPayload, remote: remote.payload, baseline: baseline,
+                                    merged: retained, target: configuration.key)
                     try apply(retained, ai: ai, journal: journal, classroom: classroom)
                     if let remoteSettings, (remoteSettings.updatedAt ?? .distantPast) > (ai.settings.updatedAt ?? .distantPast) {
                         ai.update(remoteSettings)
@@ -343,6 +410,74 @@ final class PersonalSyncCoordinator: ObservableObject {
             if let ownership = error as? SyncOwnershipError, case .external(let path) = ownership {
                 externalPath = path
             }
+            issue = error is CancellationError ? "后台时间已用完，下次可继续同步。" : error.localizedDescription
+        }
+    }
+
+    /// Flushes local edits to the iCloud folder when the app leaves the foreground.
+    func syncICloudOnLeave(model: ReaderModel, ai: AIWorkspace, journal: LearningJournal, classroom: ClassroomWorkspace) async {
+        guard transport == .iCloud, iCloudConfiguration?.automatic == true else { return }
+        await syncICloud(model: model, ai: ai, journal: journal, classroom: classroom, automatic: false, now: .now)
+    }
+
+    private func syncICloud(model: ReaderModel, ai: AIWorkspace, journal: LearningJournal, classroom: ClassroomWorkspace,
+                            automatic: Bool, now: Date) async {
+        guard readable, !syncing, let configuration = iCloudConfiguration,
+              !automatic || configuration.automatic else { return }
+        if automatic, receipt?.target == configuration.identity, let date = receipt?.date,
+           now.timeIntervalSince(date) < 60 { return }
+
+        syncing = true
+        status = "正在读取 iCloud 记录…"
+        issue = nil
+        var scoped = false
+        var root: URL?
+        defer {
+            if scoped, let root { root.stopAccessingSecurityScopedResource() }
+            syncing = false
+            scheduleRefresh(now: .now)
+        }
+
+        do {
+            let resolved = try CourseBookmark.resolve(configuration.bookmark)
+            root = resolved.url
+            guard let root else { throw ReaderError.course("无法读取 iCloud 同步文件夹。") }
+            scoped = root.startAccessingSecurityScopedResource()
+
+            let captured = try capture(ai: ai, journal: journal, classroom: classroom)
+            let baselineKey = StudySource.hash(configuration.identity)
+            let baseline = try baselines.load(baselineKey)
+            let remotePayloads = try ICloudSyncStore.readPayloads(in: root)
+            var remote = SyncPayload()
+            for payload in remotePayloads { remote = remote.merged(with: payload) }
+            var local = captured.recordingDeletions(since: baseline)
+            local.courseKey = ""
+            let merged = local.merged(with: remote)
+            recordConflicts(local: local, remote: remote, baseline: baseline, merged: merged, target: configuration.identity)
+            try apply(merged, ai: ai, journal: journal, classroom: classroom)
+            let stillLocal = try capture(ai: ai, journal: journal, classroom: classroom)
+            let retained = stillLocal.recordingDeletions(since: captured).merged(with: merged)
+            try ICloudSyncStore.write(retained, deviceID: ICloudSyncStore.deviceID(), in: root)
+            try baselines.save(retained, key: baselineKey)
+
+            var identity = configuration.identity
+            if resolved.isStale, let bookmark = try? CourseBookmark.make(for: root) {
+                var updated = configuration
+                updated.bookmark = bookmark
+                updated.identity = ICloudSyncConfiguration.identity(for: root)
+                identity = updated.identity
+                defaults.set(try JSONEncoder().encode(updated), forKey: Self.iCloudConfigKey)
+                iCloudConfiguration = updated
+            }
+
+            let completed = Receipt(target: identity, date: .now, automaticDay: nil, zone: TimeZone.current.identifier)
+            defaults.set(try JSONEncoder().encode(completed), forKey: Self.receiptKey)
+            receipt = completed
+            nextAttempt = nil
+            status = "已同步 · \(configuration.folderName)"
+            await ai.consolidateLearningMemory()
+        } catch {
+            status = "同步未完成"
             issue = error is CancellationError ? "后台时间已用完，下次可继续同步。" : error.localizedDescription
         }
     }
@@ -425,6 +560,19 @@ final class PersonalSyncCoordinator: ObservableObject {
         return value
     }
 
+    private func recordConflicts(local: SyncPayload, remote: SyncPayload, baseline: SyncPayload?,
+                                 merged: SyncPayload, target: String) {
+        guard let baseline else { return }
+        let conflicts = local.conflicts(against: remote, baseline: baseline, merged: merged)
+        guard !conflicts.isEmpty else { return }
+        let report = SyncConflictReport(target: target, detectedAt: .now, conflicts: conflicts, archivePath: nil)
+        guard report.signature != lastConflictSignature else { return }
+        var saved = report
+        if let url = try? SyncConflictArchive.save(report) { saved.archivePath = url.path }
+        lastConflictSignature = report.signature
+        lastConflictReport = saved
+    }
+
     private func apply(_ payload: SyncPayload, ai: AIWorkspace, journal: LearningJournal, classroom: ClassroomWorkspace) throws {
         let deleted = payload.deletedKeys ?? [:]
         for item in ai.annotations.items where deleted["annotation:" + item.id.uuidString] != nil {
@@ -455,7 +603,7 @@ final class PersonalSyncCoordinator: ObservableObject {
     }
 
     private func scheduleRefresh(now: Date) {
-        guard let configuration, configuration.automatic else {
+        guard transport == .github, let configuration, configuration.automatic else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID)
             requestedWake = nil
             nextScheduled = nil

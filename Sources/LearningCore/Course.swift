@@ -101,8 +101,8 @@ public enum CoursePath {
 
 public enum ReaderAssets {
     public static var directory: URL {
-        if let url = Bundle.main.url(forResource: "LearningReader_LearningCore", withExtension: "bundle"), let bundle = Bundle(url: url), let resources = bundle.url(forResource: "Resources", withExtension: nil) { return resources }
-        return Bundle.module.url(forResource: "Resources", withExtension: nil)!
+        // 资源直接铺在 bundle 根目录：顶层 `Resources/` 会被 codesign 当成旧式 macOS bundle 而拒绝签名。
+        Bundle.module.resourceURL!
     }
     public static var reader: URL { directory.appendingPathComponent("Reader") }
     public static var nativeFetch: String { get throws { try String(contentsOf: directory.appendingPathComponent("native-fetch.js"), encoding: .utf8) } }

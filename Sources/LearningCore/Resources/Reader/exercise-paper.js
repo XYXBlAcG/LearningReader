@@ -294,6 +294,7 @@
   await document.fonts.ready;
   await MathJax.startup.promise;
   await MathJax.typesetPromise([article]);
+  ReaderMathSelection?.decorate(article);
   if(article.querySelector('[data-mjx-error],mjx-merror,[data-mml-node="merror"]'))throw new Error('存在无法排版的公式，请核对原文。');
   await Promise.all([...article.querySelectorAll('img')].map(image=>image.decode()));
   for(const container of article.querySelectorAll('mjx-container[display="true"]')){
@@ -379,6 +380,7 @@
   };
   const appendWritten=(parent,item)=>{
    const block=document.createElement('section');block.className='paper-sheet-response';
+   if(item.lines>=14)block.classList.add('paper-sheet-response--long');
    const heading=document.createElement('h3');
    heading.textContent=(/^\d+$/.test(item.label)?'第 '+item.label+' 题':item.label)+(item.hint?' · '+item.hint:'');
    block.append(heading);

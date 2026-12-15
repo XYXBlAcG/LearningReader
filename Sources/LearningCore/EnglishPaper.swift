@@ -7,6 +7,82 @@ public struct EnglishPaper: Codable, Equatable, Sendable, Identifiable {
         public var title: String { self == .practice ? "英语练习" : "英语试卷" }
     }
 
+    public struct Exam: Codable, Equatable, Sendable {
+        public enum Band: String, Codable, Sendable {
+            case cet4, cet6, other
+        }
+
+        public let band: Band?
+        public let year: Int?
+        public let month: Int?
+        public let set: String?
+
+        public init(band: Band? = nil, year: Int? = nil, month: Int? = nil, set: String? = nil) {
+            self.band = band
+            self.year = year
+            self.month = month
+            self.set = set
+        }
+    }
+
+    public struct AudioClip: Codable, Equatable, Sendable, Identifiable {
+        public let id: String
+        public let title: String
+        public let path: String?
+        public let sha256: String?
+        public let duration: Double?
+        public let start: Double?
+        public let end: Double?
+        public let pauseAfter: Double?
+        public let questionIDs: [String]?
+
+        public init(id: String, title: String, path: String? = nil, sha256: String? = nil,
+                    duration: Double? = nil, start: Double? = nil, end: Double? = nil,
+                    pauseAfter: Double? = nil, questionIDs: [String]? = nil) {
+            self.id = id
+            self.title = title
+            self.path = path
+            self.sha256 = sha256
+            self.duration = duration
+            self.start = start
+            self.end = end
+            self.pauseAfter = pauseAfter
+            self.questionIDs = questionIDs
+        }
+
+        public var begin: Double { max(0, start ?? 0) }
+    }
+
+    public struct Playback: Codable, Equatable, Sendable {
+        public enum Limit: String, Codable, Sendable {
+            case once, practice
+        }
+
+        public enum Transcript: String, Codable, Sendable {
+            case afterSubmit, afterAudio, always, never
+        }
+
+        public let limit: Limit?
+        public let allowPause: Bool?
+        public let allowSeek: Bool?
+        public let transcript: Transcript?
+        public let graceSeconds: Double?
+
+        public init(limit: Limit? = .once, allowPause: Bool? = nil, allowSeek: Bool? = nil,
+                    transcript: Transcript? = .afterSubmit, graceSeconds: Double? = nil) {
+            self.limit = limit
+            self.allowPause = allowPause
+            self.allowSeek = allowSeek
+            self.transcript = transcript
+            self.graceSeconds = graceSeconds
+        }
+
+        public var playLimit: Limit { limit ?? .once }
+        public var allowsPause: Bool { allowPause ?? true }
+        public var allowsSeek: Bool { allowSeek ?? false }
+        public var transcriptPolicy: Transcript { transcript ?? .afterSubmit }
+    }
+
     public struct Material: Codable, Equatable, Sendable, Identifiable {
         public let id: String
         public var markdown: String?
@@ -81,6 +157,10 @@ public struct EnglishPaper: Codable, Equatable, Sendable, Identifiable {
     }
 
     public struct Section: Codable, Equatable, Sendable, Identifiable {
+        public enum Kind: String, Codable, Sendable {
+            case reading, listening
+        }
+
         public let id: String
         public let title: String
         public let instructions: String?
@@ -88,6 +168,14 @@ public struct EnglishPaper: Codable, Equatable, Sendable, Identifiable {
         public let reuseChoices: Bool?
         public let choices: [Choice]?
         public let items: [Item]
+        public let kind: Kind?
+        public let audio: [AudioClip]?
+        public let playback: Playback?
+        public let transcript: String?
+
+        public var isListening: Bool { kind == .listening || !(audio ?? []).isEmpty }
+        public var audioClips: [AudioClip] { audio ?? [] }
+        public var playbackPolicy: Playback { playback ?? Playback() }
     }
 
     public struct Part: Codable, Equatable, Sendable, Identifiable {
@@ -126,6 +214,7 @@ public struct EnglishPaper: Codable, Equatable, Sendable, Identifiable {
     public let sections: [Section]
     public let parts: [Part]?
     public let mode: Mode?
+    public let exam: Exam?
 
     public var contentMode: Mode { mode ?? .exam }
 
@@ -159,6 +248,20 @@ public struct EnglishPaper: Codable, Equatable, Sendable, Identifiable {
         return documentParts.first { $0.sectionIDs.contains(question.section.id) }
     }
 
+    public func part(containingSection sectionID: String) -> Part? {
+        documentParts.first { $0.sectionIDs.contains(sectionID) }
+    }
+
+    public var audioClips: [(section: Section, clip: AudioClip)] {
+        sections.flatMap { section in section.audioClips.map { (section, $0) } }
+    }
+
+    public func audioClips(for part: Part) -> [(section: Section, clip: AudioClip)] {
+        sections.filter { part.sectionIDs.contains($0.id) }.flatMap { section in
+            section.audioClips.map { (section, $0) }
+        }
+    }
+
     public func material(for section: Section, blanks: [String: String] = [:]) -> String? {
         guard let id = section.materialID, let material = materials?.first(where: { $0.id == id }) else { return nil }
         let aliases = blanks.merging(Dictionary(uniqueKeysWithValues: questions.map { ($0.id, "(\($0.number)) ____") })) { first, _ in first }
@@ -186,11 +289,12 @@ public struct EnglishPaper: Codable, Equatable, Sendable, Identifiable {
                                     ignoreCase: item.ignoreCase, explanation: item.explanation, sample: item.sample,
                                     rubric: item.rubric, minWords: item.minWords, maxWords: item.maxWords,
                                     printLines: item.printLines)
-                    })
+                    },
+                    kind: section.kind, audio: section.audio, playback: section.playback, transcript: section.transcript)
         }
         return EnglishPaper(schemaVersion: schemaVersion, id: id, revision: revision, title: title, topicID: topicID,
                             instructions: instructions, source: source, materials: materials, sections: sections,
-                            parts: parts, mode: mode)
+                            parts: parts, mode: mode, exam: exam)
     }
 
     public static func read(markdown: String,
@@ -201,7 +305,114 @@ public struct EnglishPaper: Codable, Equatable, Sendable, Identifiable {
         do { paper = try JSONDecoder().decode(Self.self, from: payload) }
         catch { throw ReaderError.course("英语试卷 JSON 无效：\(error)") }
         try paper.validate()
-        let resolved = try paper.materials?.map { source in
+        let result = try paper.resolvedMaterials(loadMaterial: loadMaterial, loadImage: loadImage)
+        try result.validate()
+        return result
+    }
+
+    /// Imports a paper that may omit explanations, skill tags, rubrics, or revision metadata.
+    /// Correct answers and materials are never invented; missing answers still fail validation.
+    public static func readForImport(markdown: String,
+                                     loadMaterial: (String) throws -> String = { throw ReaderError.course("找不到阅读材料：\($0)") },
+                                     loadImage: (String) throws -> Data = { throw ReaderError.course("找不到配图：\($0)") }) throws -> EnglishPaper? {
+        let payload: Data
+        if let block = try MarkdownDataBlock.read("paper", in: markdown) {
+            payload = block
+        } else {
+            let trimmed = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.hasPrefix("{") else { return nil }
+            payload = Data(trimmed.utf8)
+        }
+        guard var object = try JSONSerialization.jsonObject(with: payload) as? [String: Any] else {
+            throw ReaderError.course("英语试卷 JSON 顶层必须是对象。")
+        }
+        if object["schemaVersion"] == nil { object["schemaVersion"] = 1 }
+        if object["revision"] == nil { object["revision"] = 1 }
+        if object["id"] == nil { object["id"] = "import-" + UUID().uuidString.lowercased() }
+        if let sections = object["sections"] as? [[String: Any]] {
+            object["sections"] = sections.map { section in
+                var section = section
+                if let items = section["items"] as? [[String: Any]] {
+                    section["items"] = items.map { item in
+                        var item = item
+                        if item["skills"] == nil { item["skills"] = [] }
+                        if item["points"] == nil { item["points"] = 1 }
+                        return item
+                    }
+                }
+                return section
+            }
+        }
+        let data = try JSONSerialization.data(withJSONObject: object)
+        let decoded: EnglishPaper
+        do { decoded = try JSONDecoder().decode(Self.self, from: data) }
+        catch { throw ReaderError.course("英语试卷 JSON 无效：\(error)") }
+        let prepared = decoded.preparedForImport()
+        try prepared.validate()
+        let result = try prepared.resolvedMaterials(loadMaterial: loadMaterial, loadImage: loadImage)
+        try result.validate()
+        return result
+    }
+
+    public func preparedForImport() -> EnglishPaper {
+        let preparedSections = sections.map { section -> Section in
+            let looksLikeListening = section.kind == .listening || !(section.audio ?? []).isEmpty
+                || section.title.localizedCaseInsensitiveContains("listening") || section.title.contains("听力")
+            let kind = section.kind ?? (looksLikeListening ? .listening : nil)
+            let choices = section.choices ?? section.items.first(where: {
+                $0.kind == .bankChoice && ($0.choices?.isEmpty == false)
+            })?.choices
+            let items = section.items.map { item -> Item in
+                let points = (1...100).contains(item.points) ? item.points : 1
+                var skills = item.skills
+                if skills.isEmpty { skills = [Self.importSkill(for: item.kind, listening: looksLikeListening)] }
+                var explanation = item.explanation
+                if !item.kind.extended, explanation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+                    explanation = "导入题目，解析待补充。"
+                }
+                var rubric = item.rubric
+                if item.kind.extended, rubric?.isEmpty != false {
+                    rubric = [Dimension(id: "overall", label: "整体", points: points, criteria: "按题目要求评分。")]
+                }
+                var minWords = item.minWords
+                var maxWords = item.maxWords
+                if item.kind.extended {
+                    let minimum = max(1, minWords ?? 1)
+                    minWords = minimum
+                    maxWords = max(minimum, maxWords ?? (item.kind == .writing ? 300 : 200))
+                } else {
+                    minWords = nil
+                    maxWords = nil
+                }
+                let printLines = item.printLines.map { (1...30).contains($0) ? $0 : 8 } ?? 8
+                return Item(id: item.id, kind: item.kind, prompt: item.prompt, points: points, skills: skills,
+                            choices: item.choices, correctChoiceID: item.correctChoiceID, accepted: item.accepted,
+                            ignoreCase: item.ignoreCase, explanation: explanation, sample: item.sample,
+                            rubric: rubric, minWords: minWords, maxWords: maxWords, printLines: printLines)
+            }
+            return Section(id: section.id, title: section.title, instructions: section.instructions,
+                           materialID: section.materialID, reuseChoices: section.reuseChoices, choices: choices,
+                           items: items, kind: kind, audio: section.audio, playback: section.playback,
+                           transcript: section.transcript)
+        }
+        return EnglishPaper(schemaVersion: schemaVersion, id: id, revision: revision, title: title, topicID: topicID,
+                            instructions: instructions, source: source, materials: materials, sections: preparedSections,
+                            parts: parts, mode: mode, exam: exam)
+    }
+
+    private static func importSkill(for kind: Item.Kind, listening: Bool) -> String {
+        switch kind {
+        case .singleChoice, .bankChoice: return listening ? "listening" : "reading.detail"
+        case .textEntry: return "language.vocabulary"
+        case .translation: return "translation.meaning"
+        case .writing: return "writing.task"
+        case .readingResponse: return "reading.inference"
+        }
+    }
+
+    private func resolvedMaterials(loadMaterial: (String) throws -> String,
+                                   loadImage: (String) throws -> Data) throws -> EnglishPaper {
+        let resolved = try materials?.map { source in
             var material = source
             if let path = source.markdownPath {
                 let content = try loadMaterial(path)
@@ -218,10 +429,9 @@ public struct EnglishPaper: Codable, Equatable, Sendable, Identifiable {
             }
             return material
         }
-        let result = EnglishPaper(schemaVersion: paper.schemaVersion, id: paper.id, revision: paper.revision, title: paper.title,
-                                  topicID: paper.topicID, instructions: paper.instructions, source: paper.source, materials: resolved, sections: paper.sections, parts: paper.parts, mode: paper.mode)
-        try result.validate()
-        return result
+        return EnglishPaper(schemaVersion: schemaVersion, id: id, revision: revision, title: title,
+                            topicID: topicID, instructions: instructions, source: source, materials: resolved,
+                            sections: sections, parts: parts, mode: mode, exam: exam)
     }
 
     public static func catalog(_ documents: [CourseDocument], root: URL? = nil) throws -> [String: EnglishPaper] {
@@ -299,6 +509,13 @@ public struct EnglishPaper: Codable, Equatable, Sendable, Identifiable {
         let covered = parts.flatMap(\.sectionIDs)
         try require(identifiers(parts.map(\.id)) && covered.sorted() == sections.map(\.id).sorted()
                     && parts.allSatisfy { !$0.sectionIDs.isEmpty && populated($0.title) && ($0.minutes ?? 1) > 0 }, "每个题组必须归入一个交卷部分。")
+        let clips = sections.flatMap { $0.audio ?? [] }
+        try require(identifiers(clips.map(\.id)), "听力片段 ID 格式错误或重复。")
+        if let exam {
+            if let year = exam.year { try require((2000...2100).contains(year), "试卷年份无效。") }
+            if let month = exam.month { try require((1...12).contains(month), "试卷月份无效。") }
+            if let set = exam.set { try require(populated(set), "试卷套数不能为空。") }
+        }
         for section in sections {
             try require(populated(section.title) && !section.items.isEmpty, "题组没有标题或题目：\(section.id)")
             if let materialID = section.materialID {
@@ -312,6 +529,29 @@ public struct EnglishPaper: Codable, Equatable, Sendable, Identifiable {
                 }
             }
             if let choices = section.choices { try validateChoices(choices, section.id) }
+            for clip in section.audio ?? [] {
+                try require(populated(clip.title), "听力片段没有标题：\(clip.id)")
+                if let path = clip.path {
+                    let ext = (path as NSString).pathExtension.lowercased()
+                    try require(CoursePath.valid(path) && ["mp3", "m4a", "aac", "wav", "caf", "aiff", "aif"].contains(ext),
+                                "听力文件路径无效：\(clip.id)")
+                }
+                if let sha = clip.sha256 {
+                    try require(sha.range(of: #"^[0-9a-fA-F]{64}$"#, options: .regularExpression) != nil,
+                                "听力文件校验值无效：\(clip.id)")
+                }
+                if let duration = clip.duration { try require(duration > 0, "听力时长无效：\(clip.id)") }
+                if let start = clip.start { try require(start >= 0, "听力起点无效：\(clip.id)") }
+                if let end = clip.end { try require(end > (clip.start ?? 0), "听力终点无效：\(clip.id)") }
+                if let pause = clip.pauseAfter { try require((0...120).contains(pause), "听力停顿时间无效：\(clip.id)") }
+                if let ids = clip.questionIDs {
+                    try require(identifiers(ids) && Set(ids).isSubset(of: Set(questions.map(\.id))),
+                                "听力片段题目引用无效：\(clip.id)")
+                }
+            }
+            if let grace = section.playback?.graceSeconds {
+                try require((0...600).contains(grace), "听力暂停宽限时间无效：\(section.id)")
+            }
             let bankKeys = section.items.filter { $0.kind == .bankChoice }.compactMap(\.correctChoiceID)
             if section.reuseChoices == false {
                 try require(Set(bankKeys).count == bankKeys.count, "此词库限制复用，但答案重复：\(section.id)")

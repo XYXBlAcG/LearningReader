@@ -8,6 +8,20 @@ import UIKit
 @testable import LearningReader
 
 final class LearningHomeTests:XCTestCase {
+    func testAskReasoningDefaultsToMaximumAndFallsBackWithinModelSupport() {
+        let openAI = AIProfile(name: "OpenAI", api: .chatCompletions, model: "m")
+        XCTAssertEqual(AIAskReasoning.resolved(rawValue: "", for: openAI), .max)
+        XCTAssertEqual(AIAskReasoning.max.reasoning(for: openAI)?.effort, .max)
+        XCTAssertEqual(AIAskReasoning.resolved(rawValue: AIAskReasoning.max.rawValue,
+                                               for: AIProfile(name: "Gemini", api: .gemini, model: "m")), .high)
+        var deepSeek = AIProfile(name: "DeepSeek", api: .chatCompletions, model: "m")
+        deepSeek.reasoning = AIReasoning(mode: .deepSeek, effort: .max)
+        XCTAssertEqual(AIAskReasoning.options(for: deepSeek), [.service, .none, .low, .high, .max])
+        XCTAssertEqual(AIAskReasoning.low.reasoning(for: deepSeek)?.mode, .deepSeek)
+        XCTAssertEqual(AIAskReasoning.low.reasoning(for: deepSeek)?.effort, .low)
+        XCTAssertNil(AIAskReasoning.service.reasoning(for: deepSeek))
+    }
+
     func testHomeDestinationsAvoidDuplicateCourseAndFilterCourseTools() {
         XCTAssertEqual(HomeDestination.shortcuts(nil), [.assistant, .englishReview, .records, .tools])
         XCTAssertEqual(HomeDestination.shortcuts("courses,englishReview,courses"), [.courses, .englishReview])
@@ -112,6 +126,20 @@ final class LearningHomeTests:XCTestCase {
         try store.complete(store.archive.chapters[0].id,at:Date(timeIntervalSince1970:400))
         XCTAssertTrue(store.archive.chapters.isEmpty)
         XCTAssertEqual(try LearningJournalStore(url:url).archive.events.count,1)
+    }
+
+    func testHomeReadingSummaryFiltersChaptersByCourse() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var store = try LearningJournalStore(url: url)
+        let math = LearningLocation(courseKey: "github:1", courseID: "math", kind: "note", path: "a.md", title: "数学")
+        let english = LearningLocation(courseKey: "github:2", courseID: "english", kind: "note", path: "b.md", title: "英语")
+        try store.schedule(math, date: Date(timeIntervalSince1970: 100))
+        try store.schedule(english, date: Date(timeIntervalSince1970: 200))
+
+        let summary = HomeReadingSummary(archive: store.archive, courseID: "math",
+                                         now: Date(timeIntervalSince1970: 300))
+        XCTAssertEqual(summary.chapters.map(\.source.courseID), ["math"])
     }
 
     private func documentPaths(_ nodes: [CourseNavigationNode]) -> [String] {
@@ -307,5 +335,12 @@ extension LearningHomeTests {
         let loaded=try ClassroomStore(root:url)
         XCTAssertEqual(loaded.lessons.first?.drafts.first?.sources.first?.id,attachment.id)
         XCTAssertEqual(try Data(contentsOf:loaded.file(attachment)),Data("课件原文".utf8))
+    }
+
+    func testChapterHideKeyMatchesRecommendationAndKeepsLegacyKey() {
+        let source = LearningLocation(courseKey: "github:1", courseID: "course", kind: "note", path: "A.md", title: "极限")
+        let review = ChapterReview(source: source, due: .now)
+        XCTAssertEqual(review.homeHideKey, "chapter:course:note:A.md")
+        XCTAssertEqual(review.legacyHomeHideKey, "chapter:" + review.id.uuidString)
     }
 }

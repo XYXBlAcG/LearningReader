@@ -20,7 +20,16 @@ li::marker { font-weight:600; }
 .paper-answers { break-before:page; page-break-before:always; }
 img,svg { max-width:100%; }
 img { display:block; height:auto; max-height:220mm; object-fit:contain; margin:8pt auto; break-inside:avoid; }
-.math-source { white-space:normal; }
+.math-source { position:relative; white-space:normal; }
+.math-select-layer {
+  position:absolute; top:0; bottom:0; left:-.45em; right:-.45em;
+  color:transparent; -webkit-text-fill-color:transparent;
+  overflow:hidden; white-space:nowrap;
+  user-select:text; -webkit-user-select:text; pointer-events:none;
+  font-size:1em; line-height:1.2;
+  text-align:justify; text-align-last:justify;
+}
+@media print { .math-select-layer { display:none; } }
 mjx-container[display="true"] { max-width:100%; margin:10pt 0; break-inside:avoid; page-break-inside:avoid; }
 mjx-container svg { max-width:100%; height:auto; min-width:0 !important; }
 table { width:100%; border-collapse:collapse; font-size:10pt; }
@@ -73,7 +82,9 @@ body[data-section="answers"] .paper-answers .math-source { break-inside:avoid; }
   margin:7pt 0; break-inside:avoid; page-break-inside:avoid;
 }
 .paper-sheet-blank { flex:1; min-height:15pt; border-bottom:0.5pt solid #777; }
-.paper-sheet-response { margin:10pt 0 14pt; }
+.paper-sheet-response { margin:10pt 0 14pt; break-inside:avoid; page-break-inside:avoid; }
+.paper-sheet-response--long { break-before:page; page-break-before:always; }
+.paper-sheet-written { break-inside:avoid; page-break-inside:avoid; }
 .paper-sheet-response h3 { font-size:11pt; margin:0 0 5pt; break-after:avoid; page-break-after:avoid; }
 .paper-sheet-line { height:23pt; }
 .paper-question-note { font-size:9pt; color:#666; margin:2pt 0 5pt; }

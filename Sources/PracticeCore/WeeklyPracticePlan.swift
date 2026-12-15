@@ -107,7 +107,8 @@ public struct WeeklyPracticePlan: Codable, Equatable, Sendable {
         return WeeklyPracticeQuestion(title: skill, question: question, answer: answer + "\n\n**检验**\n\n" + check,
             reason: slot.basis.reason, source: slot.basis.source,
             evidenceIDs: slot.basis.evidenceIDs, generated: true,
-            variant: .init(slotID: slot.id, focus: slot.focus, change: change, relatedSource: slot.related?.source))
+            variant: .init(slotID: slot.id, focus: slot.focus, change: change, relatedSource: slot.related?.source),
+            target: slot.basis.target)
     }
 
     private static func balancedMath(_ text: String) -> Bool {

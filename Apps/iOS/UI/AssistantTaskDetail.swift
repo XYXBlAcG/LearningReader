@@ -206,17 +206,15 @@ struct AssistantTaskDetail: View {
                     if let reasoning = weekly.streamingReasoning[destination.id], !reasoning.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("AI 思考").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                            Text(reasoning)
-                                .font(.system(.caption2, design: .monospaced))
-                                .textSelection(.enabled)
+                            SelectableTextView(text: reasoning)
+                                .frame(height: 220)
                         }
                     }
                     if let stream = weekly.streamingText[destination.id], !stream.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("正在生成").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                            Text(stream)
-                                .font(.system(.caption, design: .monospaced))
-                                .textSelection(.enabled)
+                            SelectableTextView(text: stream)
+                                .frame(height: 220)
                         }
                     }
                     if weekly.streamingText[destination.id] == nil, weekly.streamingReasoning[destination.id] == nil {

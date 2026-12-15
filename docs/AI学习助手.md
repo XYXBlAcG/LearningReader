@@ -66,6 +66,8 @@ DeepSeek 基础地址可直接填写 `https://api.deepseek.com`，请求地址�
 
 服务编辑页可启用自定义推理参数，按接口选择推理强度、DeepSeek 思考模式、Claude 自适应思考或思考 Token 预算；关闭时沿用服务默认。最大输出 Token 可留空；Claude 显式思考预算须小于输出上限。支持范围由所填模型与网关决定，使用连接测试验证。实际参数与约束见 [AIReasoning](../Sources/AICore/AIReasoning.swift) 和 [AIRequest](../Sources/AICore/AIRequest.swift)。官方协议：[OpenAI](https://developers.openai.com/api/docs/guides/reasoning)、[DeepSeek](https://api-docs.deepseek.com/guides/thinking_mode/)、[Claude](https://platform.claude.com/docs/en/build-with-claude/effort)、[Gemini](https://ai.google.dev/gemini-api/docs/generate-content/thinking)。
 
+问 AI 输入栏上方的「思考」标签可单独调整问 AI 的推理强度，默认「最高」，选择会记住并用于后续提问，不修改服务配置。选项按当前服务与模型的支持范围显示；切换服务后不支持的档位回退到最近可用档位。选「跟随服务」时不单独发送推理参数。数学试卷每题的「问 AI」先进入简短输入页，可写附言、附带参考答案、选择思考强度或填入快捷句；在题目/答案中选中文字可「标为重点」，提问时该段会作为「讲解重点」优先发送。数学试卷每题的「关键词解读 / 翻译 / 术语解读」固定使用低思考强度快速处理。实现见 [AIAskReasoning](../Apps/iOS/AI/AIAskReasoning.swift)、[HomeAIView](../Apps/iOS/AI/HomeAIView.swift) 与 [WeeklyPracticeAIAskView](../Apps/iOS/Study/WeeklyPracticeAIAskView.swift)。
+
 ## 教学与公式
 
 文字讲解、图片讲题、教学规范和公式规范均可在设置中编辑、保存及恢复默认；实际请求采用保存的内容，不附加隐藏的固定教学或公式要求。默认值只有一个定义源：[AIPrompts](../Sources/AICore/AIPrompts.swift)。默认数学教学依据 [MathLearning 项目要求](https://github.com/XYXBlAcG/MathLearning/blob/main/AGENTS.md) 与 [输出规范](https://github.com/XYXBlAcG/MathLearning/blob/main/输出规范.md) 选取与答疑相关的规则，不触发课程归档或每日出题流程。

@@ -59,6 +59,7 @@ public struct EnglishReport: Sendable {
         case "reading.main-idea": "主旨概括"
         case "reading.context": "上下文选词"
         case "reading.textbook": "课文理解"
+        case "listening": "听力理解"
         case "language.vocabulary": "词义与搭配"
         case "language.word-form": "词形变化"
         case "language.phrase": "短语补全"

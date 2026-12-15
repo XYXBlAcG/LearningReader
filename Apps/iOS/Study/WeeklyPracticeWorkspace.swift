@@ -44,7 +44,44 @@ final class WeeklyPracticeWorkspace: ObservableObject {
     var homeRuns: [WeeklyPracticeRun] {
         let ids = Set(schedules.filter(\.enabled).map(\.id))
         var seen = Set<UUID>()
-        return Array(runs.filter { ids.contains($0.taskID) && $0.state != .skipped && $0.dismissedAt == nil && seen.insert($0.taskID).inserted }.prefix(4))
+        return Array(runs.filter {
+            ($0.followUp != nil || ids.contains($0.taskID)) && $0.state != .skipped && $0.dismissedAt == nil
+                && seen.insert($0.taskID).inserted
+        }.prefix(4))
+    }
+
+    var latestReadyMathRun: WeeklyPracticeRun? {
+        runs.filter { $0.state == .ready && !$0.kind.isEnglish && !$0.visibleQuestions.isEmpty }
+            .max { $0.day < $1.day }
+    }
+
+    func followUpCandidate(assessments: QuestionAssessmentArchive, now: Date = .now) -> PracticeFollowUpCandidate? {
+        PracticeFollowUpPlanner.next(runs: runs, assessments: assessments, now: now)
+    }
+
+    @discardableResult
+    func startFollowUp(_ candidate: PracticeFollowUpCandidate, model: ReaderModel, ai: AIWorkspace,
+                       journal: LearningJournal) -> Bool {
+        guard let store, generation == nil else {
+            issue = generation == nil ? issue : "已有任务正在生成，请稍后再开始卡点练习。"
+            return false
+        }
+        let source = candidate.followUp.source
+        var schedule = StudySchedule(courseID: source.source.courseID, kind: .mathPractice,
+                                     timeZoneID: TimeZone.current.identifier)
+        schedule.count = 1
+        schedule.scope = candidate.followUp.basis.title
+        do {
+            guard let created = try store.beginFollowUp(candidate.followUp, schedule: schedule) else {
+                issue = "这道题的次日卡点练习已生成过，不重复出题。"
+                return false
+            }
+            refresh()
+            return check(model: model, ai: ai, journal: journal, automatic: false, retry: created)
+        } catch {
+            issue = error.localizedDescription
+            return false
+        }
     }
 
     var nextScheduled: Date? {
@@ -96,12 +133,31 @@ final class WeeklyPracticeWorkspace: ObservableObject {
         }
     }
 
-    func complete(_ run: WeeklyPracticeRun) {
-        guard let store else { return }
+    @discardableResult
+    func complete(_ run: WeeklyPracticeRun) -> Bool {
+        guard let store else { return false }
         do {
             try store.dismiss(run.id)
             refresh()
-        } catch { issue = error.localizedDescription }
+            return true
+        } catch {
+            issue = error.localizedDescription
+            return false
+        }
+    }
+
+    @discardableResult
+    func saveProgress(_ id: UUID, _ edit: (inout WeeklyPracticeRun) -> Void) -> Bool {
+        guard let store else { return false }
+        do {
+            try store.updateProgress(id, edit)
+            refresh()
+            issue = nil
+            return true
+        } catch {
+            issue = error.localizedDescription
+            return false
+        }
     }
 
     func pendingDay(_ schedule: StudySchedule, now: Date = .now) -> String? {
@@ -432,15 +488,21 @@ final class WeeklyPracticeWorkspace: ObservableObject {
                 source.questionNumber = item.number
                 guard let reference = QuestionAssessmentReference(source: source, title: item.label, question: item.request),
                       knownDigests.insert(reference.questionDigest).inserted else { continue }
-                let attempts = byQuestion[reference.questionKey] ?? []
+                let attempts = (byQuestion[reference.questionKey] ?? []).sorted { $0.date > $1.date }
                 let newest = attempts.first
                 if let newest, newest.mastery != .independent {
                     let obstacle = newest.obstacle
                     let samples = Array(attempts.prefix(while: { $0.mastery != .independent }).filter { $0.obstacle == obstacle })
                     let reason = obstacle.map { "本题或关联变式近期 \(samples.count) 次自评卡在「\($0.title)」。" }
                         ?? "最近一次自评为「\(newest.mastery.title)」。"
+                    let evidence = samples.map(\.id)
                     weak.append(.init(title: item.label, question: item.question, answer: item.answer, reason: reason,
-                                      source: reference, evidenceIDs: samples.map(\.id)))
+                                      source: reference, evidenceIDs: evidence,
+                                      target: PracticeTarget(obstacle: obstacle, firstStep: newest.firstStep,
+                                                             hintLevel: newest.evidence.hintLevel,
+                                                             error: newest.evidence.error,
+                                                             reflection: newest.reflection,
+                                                             evidenceIDs: evidence)))
                 } else {
                     let reason = priority(file.path) <= 2 ? "回顾近期读过的练习或章节。" : "补充课程中的其他考点。"
                     if other[file.path] == nil { paths.append(file.path) }
@@ -489,15 +551,29 @@ final class WeeklyPracticeWorkspace: ObservableObject {
                                  runID: UUID, schedule: StudySchedule, ai: AIWorkspace,
                                  onThinking: @escaping @MainActor (String) -> Void,
                                  onUpdate: @escaping @MainActor (String) -> Void) async throws -> [WeeklyPracticeVariant] {
+        struct TargetContext: Encodable {
+            let obstacle: String?
+            let firstStep: String?
+            let hintLevel: Int?
+            let error: String?
+            let reflection: String?
+        }
         struct Basis: Encodable {
             let question: String
             let answer: String
             let reason: String
+            let target: TargetContext?
 
             init(_ question: WeeklyPracticeQuestion) {
                 self.question = String(question.question.prefix(1400))
                 answer = String(question.answer.prefix(1200))
                 reason = question.reason
+                target = question.target.map { value in
+                    TargetContext(obstacle: value.obstacle?.rawValue, firstStep: value.firstStep?.rawValue,
+                                  hintLevel: value.hintLevel,
+                                  error: value.error.map { String($0.prefix(500)) },
+                                  reflection: value.reflection.map { String($0.prefix(800)) })
+                }
             }
         }
         struct Target: Encodable {
@@ -523,6 +599,7 @@ final class WeeklyPracticeWorkspace: ObservableObject {
         let system = """
         你在为知序生成一道数学新题。本轮 targets 只有一题，逐字保留 slotID，只输出一个 variants 元素。
         只使用输入中的课程题、解答、章节摘录与卡点作为命题依据；strengthen 用新的对象或问题结构检验同一方法，transfer 改变条件、表示或求解方向并说明原方法在哪些条件下仍适用，synthesis 结合 basis 与 related 的两个知识点，难度以课程为限。
+        若 basis.target 给出学习者的具体卡点（obstacle、firstStep、hintLevel、error、reflection），要把 change 设计成直接针对这个卡点的台阶或变式：concept 先澄清条件或概念辨析，method 换一个能识别该方法的问题结构，reasoning 补一段关键推导，calculation 设计容易出错的运算，verification 要求独立检验或严谨表达。不要照抄 reflection 原文作为题面。
         禁止复用原题、只换常数、只换记号或与 alreadyAsked 重复；给齐已知条件和作答要求。
         answer 写关键步骤与结论，能核对即可，不写长篇讲解；check 只写一步可独立复核的检验。
         回复必须是一个 JSON 对象，不要代码围栏、不要任何解释性文字，整体结构为：

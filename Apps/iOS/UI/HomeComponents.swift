@@ -89,8 +89,8 @@ struct HomeActionPanel: View {
                     }
                     Section("显示区域") {
                         displayToggle("继续学习", id: "continue")
-                        displayToggle("开始专注", id: "focus")
-                        displayToggle("学习目标", id: "goal")
+                        displayToggle("专注入口", id: "focus")
+                        displayToggle("今日清单与安排", id: "goal")
                         displayToggle("现在可以做什么", id: "recommendations")
                     }
                     if !hidden.isEmpty {

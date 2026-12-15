@@ -61,7 +61,7 @@ public struct QuestionAssessment: Codable, Equatable, Identifiable, Sendable {
     }
 
     public enum Obstacle: String, Codable, CaseIterable, Sendable {
-        case concept, method, reasoning, calculation, verification
+        case concept, method, reasoning, calculation, verification, other
         public var title: String {
             switch self {
             case .concept: "概念或条件"
@@ -69,6 +69,7 @@ public struct QuestionAssessment: Codable, Equatable, Identifiable, Sendable {
             case .reasoning: "构造或推导"
             case .calculation: "运算"
             case .verification: "验算或表达"
+            case .other: "其他"
             }
         }
     }
@@ -83,11 +84,19 @@ public struct QuestionAssessment: Codable, Equatable, Identifiable, Sendable {
             case .over30: "超过 30 分钟"
             }
         }
+        public var minutes: Double {
+            switch self {
+            case .under5: 3
+            case .fiveTo15: 10
+            case .fifteenTo30: 22
+            case .over30: 35
+            }
+        }
     }
 
     public let id: UUID
     public var reference: QuestionAssessmentReference
-    public let date: Date
+    public var date: Date
     public var updatedAt: Date
     public var mastery: Mastery
     public var firstStep: FirstStep?
@@ -169,6 +178,7 @@ public struct QuestionAssessmentArchive: Codable, Equatable, Sendable {
 
     public func attempts(for reference: QuestionAssessmentReference) -> [QuestionAssessment] {
         records.filter { $0.reference.questionKey == reference.questionKey }
+            .sorted { $0.date == $1.date ? $0.updatedAt < $1.updatedAt : $0.date < $1.date }
     }
 
     public func matching(courseKey: String? = nil, query: String = "", since: Date? = nil,

@@ -226,7 +226,15 @@ struct WeeklyPracticeRows: View {
         workspace.homeRuns.filter { !hidden.contains("weekly:" + $0.id.uuidString) }
     }
 
-    var hasRows: Bool { next != nil || !runs.isEmpty }
+    private var recent: WeeklyPracticeRun? {
+        guard !hidden.contains("weekly-recent"),
+              !runs.contains(where: { !$0.kind.isEnglish && $0.state == .ready }),
+              let latest = workspace.latestReadyMathRun,
+              !hidden.contains("weekly:" + latest.id.uuidString) else { return nil }
+        return latest
+    }
+
+    var hasRows: Bool { next != nil || !runs.isEmpty || recent != nil }
 
     var body: some View {
         if let next {
@@ -243,6 +251,12 @@ struct WeeklyPracticeRows: View {
                     }
                 }
         }
+        if let recent {
+            CatalogRow(title: "最近数学试卷",
+                       subtitle: recent.day + " · \(recent.visibleQuestions.count) 题",
+                       symbol: "doc.text", tint: AppTheme.classroom, action: { onOpen(recent) })
+                .homeHideAction { onHide("weekly-recent", "最近数学试卷") }
+        }
     }
 }
 
@@ -252,17 +266,20 @@ private struct ScheduledStudyRow: View {
     let onOpen: (WeeklyPracticeRun) -> Void
     let onRetry: () -> Void
 
+    private var title: String { run.followUp == nil ? run.kind.title : "卡点练习" }
+
     var body: some View {
         let count = run.visibleQuestions.count
         switch run.state {
         case .ready:
-            CatalogRow(title: run.kind.title, subtitle: run.day + (count > 0 ? " · \(count) 题" : ""),
+            CatalogRow(title: title,
+                       subtitle: (run.followUp.map { "针对「\($0.obstacle.title)」 · " } ?? "") + run.day + (count > 0 ? " · \(count) 题" : ""),
                        symbol: "doc.text", tint: AppTheme.classroom, action: { onOpen(run) })
         case .preparing:
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
-                    Text("正在生成" + run.kind.title).font(.subheadline)
+                    Text("正在生成" + title).font(.subheadline)
                     if let total = run.plan?.slots.count { Text("\(count) / \(total)").font(.caption).foregroundStyle(.secondary) }
                     Spacer()
                     Button("暂停") { workspace.cancel() }.buttonStyle(.borderless)
@@ -273,14 +290,14 @@ private struct ScheduledStudyRow: View {
             }
         case .waitingForNetwork, .retry:
             VStack(alignment: .leading, spacing: 3) {
-                CatalogRow(title: "继续生成" + run.kind.title, subtitle: run.issue ?? run.day,
+                CatalogRow(title: "继续生成" + title, subtitle: run.issue ?? run.day,
                            symbol: "doc.text", tint: AppTheme.classroom, subtitleLineLimit: 2, action: onRetry)
                 if count > 0 {
                     Button("查看已生成的 \(count) 题") { onOpen(run) }.font(.subheadline).buttonStyle(.borderless)
                 }
             }
         case .skipped:
-            LabeledContent(run.kind.title, value: run.day + " · 已跳过")
+            LabeledContent(title, value: run.day + " · 已跳过")
         }
     }
 }
@@ -303,46 +320,142 @@ struct ScheduledActionClock: View {
     }
 }
 
+private struct PaperMarkdownFace: View {
+    let markdown: String
+    let onQuote: (String) -> Void
+    @State private var height: Double = 1
+
+    var body: some View {
+        MarkdownContentView(markdown: markdown, onHeight: { height = $0 },
+                            onQuote: onQuote, quoteMenuTitle: "标为重点")
+            .frame(height: max(1, height))
+    }
+}
+
 struct WeeklyPracticePaperView: View {
     let run: WeeklyPracticeRun
     @ObservedObject private var workspace = WeeklyPracticeWorkspace.shared
     @ObservedObject var assessments: QuestionAssessmentWorkspace
     let onOpenSource: (StudySource) -> Void
+    @EnvironmentObject private var ai: AIWorkspace
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var selection: UUID?
-    @State private var reveal = false
     @State private var includeAnswers = false
+    @State private var askRequest: WeeklyPracticeAskRequest?
     @State private var export = false
     @State private var preview: ExportedExercise?
+    @State private var analysis: ExportedExercise?
     @State private var issue: String?
+    @State private var showResult = false
+    @State private var reasoningSheet = false
+    @State private var draft = ""
+    @State private var draftQuestionID: UUID?
+    @State private var draftSaveTask: Task<Void, Never>?
     @State private var renderer = ExercisePDFRenderer()
-    private var title: String { run.kind.title }
+    @StateObject private var interaction = AIInteraction()
+    @AppStorage(AIAskReasoning.storageKey) private var askReasoningRaw = AIAskReasoning.defaultSelection.rawValue
+    private var title: String { run.followUp == nil ? run.kind.title : "卡点练习" }
     private var live: WeeklyPracticeRun { workspace.runs.first { $0.id == run.id } ?? run }
     private var selected: WeeklyPracticeQuestion? {
         live.visibleQuestions.first { $0.id == selection } ?? live.visibleQuestions.first
     }
+    private var askProfile: AIProfile? { ai.settings.profile(forImage: false) }
+    private var askReasoningSelection: AIAskReasoning { .resolved(rawValue: askReasoningRaw, for: askProfile) }
 
     var body: some View {
         NavigationStack {
             if let item = selected {
-                VStack(alignment: .leading, spacing: 12) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
                     generationBanner
-                    Picker("题目", selection: $selection) {
-                        ForEach(Array(live.visibleQuestions.enumerated()), id: \.element.id) { index, question in
-                            Text("第 \(index + 1) 题").tag(Optional(question.id))
+                    HStack(spacing: 10) {
+                        Picker("题目", selection: $selection) {
+                            ForEach(Array(live.visibleQuestions.enumerated()), id: \.element.id) { index, question in
+                                Text(isQuestioned(question) ? "第 \(index + 1) 题 · 疑问" : "第 \(index + 1) 题")
+                                    .tag(Optional(question.id))
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        Button {
+                            toggleQuestioned(item)
+                        } label: {
+                            Image(systemName: isQuestioned(item) ? "questionmark.bubble.fill" : "questionmark.bubble")
+                                .foregroundStyle(isQuestioned(item) ? AppTheme.accent : Color.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(isQuestioned(item) ? "取消疑问标记" : "标记为疑问")
+                        Spacer(minLength: 0)
+                    }
+                    if let focus = focus(for: item) {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "text.marker")
+                                .foregroundStyle(AppTheme.accent)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("已标为重点").font(.caption.weight(.semibold))
+                                Text(focus).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                            }
+                            Spacer(minLength: 4)
+                            Button {
+                                setFocus(nil, for: item.id)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("取消重点段落")
+                        }
+                        .padding(10)
+                        .background(AppTheme.accent.opacity(0.09), in: .rect(cornerRadius: 12))
+                    }
+                    if horizontalSizeClass == .regular, isRevealed(item) {
+                        HStack(alignment: .top, spacing: 16) {
+                            questionFace(item)
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                            Divider()
+                            answerFace(item)
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                        }
+                    } else {
+                        questionFace(item)
+                        if isRevealed(item) {
+                            answerFace(item)
                         }
                     }
-                    .pickerStyle(.menu)
-                    if reveal {
-                        DisclosureGroup("命题与来源") { details(for: item) }
-                            .font(.footnote)
-                    }
-                    MarkdownContentView(markdown: reveal ? (item.answer.isEmpty ? "原课程未提供参考答案。" : item.answer) : item.question)
-                        .id(item.id)
                     HStack {
-                        Button(reveal ? "查看题目" : "显示答案") { reveal.toggle() }
-                            .buttonStyle(.borderedProminent)
+                        Button(isRevealed(item) ? "收起答案" : "显示答案") {
+                            setRevealed(!isRevealed(item), for: item.id)
+                        }
+                        .buttonStyle(.borderedProminent)
                         Spacer()
+                        Menu {
+                            Button("问 AI · " + askReasoningSelection.title, systemImage: "sparkles") {
+                                askRequest = WeeklyPracticeAskRequest(
+                                    paperTitle: title, item: item,
+                                    index: (live.visibleQuestions.firstIndex { $0.id == item.id } ?? 0) + 1,
+                                    source: reference(for: item)?.source, includeAnswer: isRevealed(item))
+                            }
+                            Section("分级提示") {
+                                ForEach(AIHintTier.allCases) { tier in
+                                    Button(tier.title, systemImage: "lightbulb") {
+                                        askHint(item, tier)
+                                    }
+                                }
+                            }
+                            Section("快速解决 · 低思考") {
+                                Button("关键词解读", systemImage: "magnifyingglass") {
+                                    ask(item, action: .keywords, reasoning: quickReasoning)
+                                }
+                                Button("翻译", systemImage: "character.book.closed") {
+                                    ask(item, action: .translate, reasoning: quickReasoning)
+                                }
+                                Button("术语解读", systemImage: "book.closed") {
+                                    ask(item, action: .terminology, reasoning: quickReasoning)
+                                }
+                            }
+                        } label: {
+                            Label("问 AI", systemImage: "sparkles")
+                        }
+                        .buttonStyle(.bordered)
                         let context = IntegralQuestionContext(title: item.title, stem: item.question,
                                                               referenceAnswer: item.answer, assessment: reference(for: item))
                         QuestionOperationMenu(question: item.question, verification: context)
@@ -351,15 +464,20 @@ struct WeeklyPracticePaperView: View {
                                 .buttonStyle(.bordered)
                         }
                     }
+                    if let ref = reference(for: item) {
+                        QuickAssessmentBar(reference: ref, workspace: assessments, issue: $issue,
+                                           revealed: hasSeenAnswer(item), baseline: baseline(for: item))
+                            .id(ref.questionKey)
+                    }
                 }
                 .padding()
+                }
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("完成") {
-                            WeeklyPracticeWorkspace.shared.complete(run)
-                            dismiss()
+                            finish()
                         }
                     }
                     ToolbarItem(placement: .primaryAction) { AssistantQuickLauncher() }
@@ -367,6 +485,7 @@ struct WeeklyPracticePaperView: View {
                         Menu {
                             Button("导出题目 PDF") { includeAnswers = false; export = true }
                             Button("导出题目与答案 PDF") { includeAnswers = true; export = true }
+                            Button("导出试卷与自评 Markdown", systemImage: "doc.badge.arrow.up") { exportAnalysis() }
                             Divider()
                             Button("标记完成并移出首页", systemImage: "checkmark.circle") {
                                 WeeklyPracticeWorkspace.shared.complete(run)
@@ -381,12 +500,85 @@ struct WeeklyPracticePaperView: View {
                 }
                 .background { ExerciseRenderHost(renderer: renderer).frame(width: 1, height: 1).accessibilityHidden(true) }
                 .sheet(item: $preview) { ExercisePDFPreview(url: $0.url) }
-                .alert("导出试卷失败", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
+                .sheet(isPresented: $reasoningSheet) {
+                    NavigationStack {
+                        SelectableTextView(text: workspace.streamingReasoning[run.id] ?? "")
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .padding(12)
+                            .navigationTitle("AI 思考")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button("完成") { reasoningSheet = false }
+                                }
+                            }
+                    }
+                }
+                .sheet(item: $askRequest) { request in
+                    WeeklyPracticeAIAskView(request: request, focus: focusBinding(for: request.item))
+                }
+                .sheet(item: $analysis) { file in
+                    NavigationStack {
+                        VStack(alignment: .leading, spacing: 14) {
+                            Label("试卷、参考答案与全部自评", systemImage: "doc.richtext")
+                                .font(.headline)
+                            Text("Markdown 文件包含每道题的来源、参考答案、每次自评记录，以及选题依据里的原题自评，适合交给外部 AI 分析。")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                            ShareLink(item: file.url) { Label("分享 Markdown", systemImage: "square.and.arrow.up") }
+                                .buttonStyle(.borderedProminent)
+                            Spacer()
+                        }
+                        .padding(24)
+                        .navigationTitle(title + "与自评")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { analysis = nil } } }
+                    }
+                    .presentationDetents([.medium])
+                }
+                .navigationDestination(isPresented: $showResult) {
+                    WeeklyPracticeResultView(run: live, title: title, assessments: assessments.archive,
+                                             onOpenQuestion: { id in
+                                                 showResult = false
+                                                 selection = id
+                                             },
+                                             onDone: { dismiss() })
+                }
+                .alert("操作失败", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
                     Button("好", role: .cancel) {}
                 } message: { Text(issue ?? "") }
                 .onChange(of: selection, initial: true) {
-                    if selection == nil { selection = live.visibleQuestions.first?.id }
-                    reveal = false
+                    if selection == nil || !live.visibleQuestions.contains(where: { $0.id == selection }) {
+                        selection = live.resumedQuestionID
+                    }
+                    if let selection {
+                        workspace.saveProgress(run.id) { $0.selectedQuestionID = selection }
+                    }
+                    askRequest = nil
+                }
+                .onChange(of: live.visibleQuestions.map(\.id)) { _, ids in
+                    guard let current = selection else {
+                        selection = live.resumedQuestionID
+                        return
+                    }
+                    guard !ids.contains(current) else { return }
+                    selection = live.resumedQuestionID
+                }
+                .task(id: selection) {
+                    guard let item = selected else { return }
+                    draftSaveTask?.cancel()
+                    if let previous = draftQuestionID, previous != item.id {
+                        saveDraft(draft, for: previous)
+                    }
+                    draftQuestionID = item.id
+                    draft = live.drafts?[item.id] ?? ""
+                }
+                .onChange(of: draft) { _, value in
+                    scheduleDraftSave(value)
+                }
+                .onDisappear {
+                    draftSaveTask?.cancel()
+                    if let id = draftQuestionID { saveDraft(draft, for: id) }
                 }
                 .task(id: export) { if export { await exportPDF() } }
             } else {
@@ -395,6 +587,7 @@ struct WeeklyPracticePaperView: View {
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } } }
             }
         }
+        .modifier(AIHost(interaction: interaction))
         .modifier(AssistantResultHost())
     }
 
@@ -409,19 +602,21 @@ struct WeeklyPracticePaperView: View {
                 }
                 if let reasoning = workspace.streamingReasoning[run.id], !reasoning.isEmpty {
                     DisclosureGroup("查看 AI 思考") {
-                        Text(reasoning)
-                            .font(.system(.caption2, design: .monospaced))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button("全屏查看", systemImage: "arrow.up.left.and.arrow.down.right") {
+                            reasoningSheet = true
+                        }
+                        .font(.caption)
+                        SelectableTextView(text: reasoning)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 220)
                     }
                     .font(.caption)
                 }
                 if let stream = workspace.streamingText[run.id], !stream.isEmpty {
                     DisclosureGroup("查看实时生成内容") {
-                        Text(stream)
-                            .font(.system(.caption2, design: .monospaced))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        SelectableTextView(text: stream)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 220)
                     }
                     .font(.caption)
                 }
@@ -429,6 +624,115 @@ struct WeeklyPracticePaperView: View {
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+
+    private func isRevealed(_ item: WeeklyPracticeQuestion) -> Bool {
+        live.revealedQuestionIDs?.contains(item.id) == true
+    }
+
+    private func hasSeenAnswer(_ item: WeeklyPracticeQuestion) -> Bool {
+        live.seenAnswerQuestionIDs?.contains(item.id) == true
+    }
+
+    private func isQuestioned(_ item: WeeklyPracticeQuestion) -> Bool {
+        live.questionedQuestionIDs?.contains(item.id) == true
+    }
+
+    private func setRevealed(_ value: Bool, for id: UUID) {
+        workspace.saveProgress(run.id) { current in
+            var revealed = current.revealedQuestionIDs ?? []
+            var seen = current.seenAnswerQuestionIDs ?? []
+            if value {
+                revealed.insert(id)
+                seen.insert(id)
+            } else {
+                revealed.remove(id)
+            }
+            current.revealedQuestionIDs = revealed
+            current.seenAnswerQuestionIDs = seen
+            current.selectedQuestionID = id
+        }
+    }
+
+    private func toggleQuestioned(_ item: WeeklyPracticeQuestion) {
+        workspace.saveProgress(run.id) { current in
+            var questioned = current.questionedQuestionIDs ?? []
+            if questioned.contains(item.id) { questioned.remove(item.id) } else { questioned.insert(item.id) }
+            current.questionedQuestionIDs = questioned
+            current.selectedQuestionID = item.id
+        }
+    }
+
+    private func focus(for item: WeeklyPracticeQuestion) -> String? {
+        let value = live.focusByQuestion?[item.id]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return value.isEmpty ? nil : value
+    }
+
+    private func setFocus(_ value: String?, for id: UUID) {
+        workspace.saveProgress(run.id) { current in
+            var focus = current.focusByQuestion ?? [:]
+            let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            focus[id] = trimmed.isEmpty ? nil : String(trimmed.prefix(2_000))
+            current.focusByQuestion = focus
+            current.selectedQuestionID = id
+        }
+    }
+
+    private func focusBinding(for item: WeeklyPracticeQuestion) -> Binding<String?> {
+        Binding(get: { focus(for: item) }, set: { setFocus($0, for: item.id) })
+    }
+
+    private func scheduleDraftSave(_ value: String) {
+        guard let id = draftQuestionID else { return }
+        draftSaveTask?.cancel()
+        draftSaveTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            saveDraft(value, for: id)
+        }
+    }
+
+    private func saveDraft(_ value: String, for id: UUID) {
+        workspace.saveProgress(run.id) { current in
+            var drafts = current.drafts ?? [:]
+            drafts[id] = value.isEmpty ? nil : String(value.prefix(20_000))
+            current.drafts = drafts
+        }
+    }
+
+    @ViewBuilder private func questionFace(_ item: WeeklyPracticeQuestion) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            PaperMarkdownFace(markdown: item.question) { text in
+                setFocus(text, for: item.id)
+            }
+            .id("question-\(item.id)")
+            DisclosureGroup("我的草稿") {
+                TextEditor(text: $draft)
+                    .font(.callout)
+                    .frame(minHeight: 100)
+                    .scrollContentBackground(.hidden)
+                    .padding(8)
+                    .background(Color.primary.opacity(0.04), in: .rect(cornerRadius: 10))
+                    .accessibilityLabel("我的草稿")
+            }
+            .font(.caption)
+            if isRevealed(item) {
+                DisclosureGroup("命题与来源") { details(for: item) }
+                    .font(.footnote)
+            }
+        }
+    }
+
+    @ViewBuilder private func answerFace(_ item: WeeklyPracticeQuestion) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("参考答案")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            PaperMarkdownFace(markdown: item.answer.isEmpty ? "原课程未提供参考答案。" : item.answer) { text in
+                setFocus(text, for: item.id)
+            }
+            .id("answer-\(item.id)")
         }
     }
 
@@ -461,11 +765,54 @@ struct WeeklyPracticePaperView: View {
         }
     }
 
+    private func baseline(for item: WeeklyPracticeQuestion) -> QuestionAssessment? {
+        guard item.generated else { return nil }
+        let records = item.evidenceIDs.compactMap { id in assessments.archive.records.first { $0.id == id } }
+        if let latest = records.max(by: { $0.date < $1.date }) { return latest }
+        guard let source = item.source else { return nil }
+        let current = self.reference(for: item)?.questionKey
+        return assessments.archive.attempts(for: source).last { $0.reference.questionKey != current }
+    }
+
     private func reference(for item: WeeklyPracticeQuestion) -> QuestionAssessmentReference? {
-        if !item.generated { return item.source }
-        let source = StudySource(courseID: run.courseID, kind: "weeklyPaper", path: (item.variant == nil ? "周日自习卷 " : "每周自习卷 ") + run.period, anchor: item.id.uuidString,
-                                 courseKey: item.source?.courseKey ?? run.courseID)
-        return .init(source: source, title: item.title, question: item.question, basis: item.source.map(QuestionAssessmentReference.Basis.init))
+        live.assessmentReference(for: item)
+    }
+
+    private var quickReasoning: AIReasoning {
+        AIAskReasoning.low.reasoning(for: askProfile) ?? AIReasoning(effort: .low)
+    }
+
+    private func askHint(_ item: WeeklyPracticeQuestion, _ tier: AIHintTier) {
+        let index = (live.visibleQuestions.firstIndex { $0.id == item.id } ?? 0) + 1
+        let material = WeeklyPracticeAsk.material(title: title, item: item, index: index,
+                                                  includeAnswer: isRevealed(item), focus: focus(for: item),
+                                                  source: reference(for: item)?.source)
+        interaction.begin(AISelectionCommand(action: tier.action, requestsComment: tier.requestsComment,
+                                             reasoning: quickReasoning, load: { material }), workspace: ai)
+    }
+
+    private func ask(_ item: WeeklyPracticeQuestion, action: AISelectionAction, reasoning: AIReasoning?) {
+        let index = (live.visibleQuestions.firstIndex { $0.id == item.id } ?? 0) + 1
+        let material = WeeklyPracticeAsk.material(title: title, item: item, index: index,
+                                                  includeAnswer: isRevealed(item), focus: focus(for: item),
+                                                  source: reference(for: item)?.source)
+        interaction.begin(AISelectionCommand(action: action, reasoning: reasoning, load: { material }), workspace: ai)
+    }
+
+    private func finish() {
+        guard live.state == .ready else {
+            dismiss()
+            return
+        }
+        guard WeeklyPracticeWorkspace.shared.complete(run) else {
+            issue = WeeklyPracticeWorkspace.shared.issue ?? "无法完成试卷。"
+            return
+        }
+        if live.kind.isEnglish {
+            dismiss()
+        } else {
+            showResult = true
+        }
     }
 
     private func exportPDF() async {
@@ -479,5 +826,12 @@ struct WeeklyPracticePaperView: View {
             try data.write(to: file, options: .atomic)
             preview = .init(url: file)
         } catch is CancellationError {} catch { issue = error.localizedDescription }
+    }
+
+    private func exportAnalysis() {
+        do {
+            let markdown = WeeklyPracticeAnalysis.markdown(run: live, title: title, assessments: assessments.archive)
+            analysis = .init(url: try EnglishPaperPrint.file(Data(markdown.utf8), title: title + "与自评", ext: "md"))
+        } catch { issue = error.localizedDescription }
     }
 }

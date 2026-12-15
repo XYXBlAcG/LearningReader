@@ -1,5 +1,6 @@
 import XCTest
 import PDFKit
+import SwiftUI
 import AICore
 import LearningCore
 import PracticeCore
@@ -96,6 +97,153 @@ final class WeeklyPracticeIntegrationTests: XCTestCase {
         XCTAssertEqual(mathLatest.body, "复合函数的一致连续性 · 1 题")
     }
 
+    func testLatestReadyMathPaperSkipsDraftsAndEnglishPapers() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("weekly.json")
+        let store = try WeeklyPracticeStore(url: url)
+        let schedule = StudySchedule(courseID: "math", kind: .mathPaper, timeZoneID: "Asia/Shanghai")
+        try store.configure(schedule)
+        func finishMath(day: String) throws -> WeeklyPracticeRun {
+            let run = try XCTUnwrap(store.begin(schedule: schedule, day: day, automatic: false))
+            let basis = WeeklyPracticeQuestion(title: "题", question: "题干", answer: "答案", reason: "理由", source: nil)
+            let plan = try WeeklyPracticePlan(count: 1, bases: [basis])
+            try store.savePlan(run.id, plan: plan)
+            let variant = try plan.accept(.init(slotID: plan.slots[0].id, skill: "技能", change: "改动",
+                                                question: "新题 " + day, answer: "新答案", check: "核对"), excluding: [])
+            try store.append(run.id, questions: [variant])
+            try store.finish(run.id)
+            return try XCTUnwrap(store.runs.first { $0.id == run.id })
+        }
+        let older = try finishMath(day: "2026-12-07")
+        let newer = try finishMath(day: "2026-12-08")
+        _ = try store.begin(schedule: schedule, day: "2026-12-09", automatic: false)
+        let english = StudySchedule(courseID: "english", kind: .englishPaper, timeZoneID: "Asia/Shanghai")
+        try store.configure(english)
+        let englishRun = try XCTUnwrap(store.begin(schedule: english, day: "2026-12-10", automatic: false))
+        try store.finishEnglish(englishRun.id)
+        let latest = try XCTUnwrap(WeeklyPracticeWorkspace(url: url).latestReadyMathRun)
+        XCTAssertEqual(latest.id, newer.id)
+        XCTAssertNotEqual(latest.id, older.id)
+    }
+
+    func testPaperExportIncludesEverySelfAssessmentAndLinkedSourceEvidence() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try WeeklyPracticeStore(url: directory.appendingPathComponent("weekly.json"))
+        let schedule = StudySchedule(courseID: "math", kind: .mathPaper, timeZoneID: "Asia/Shanghai")
+        try store.configure(schedule)
+        let run = try XCTUnwrap(store.begin(schedule: schedule, day: "2026-12-07", automatic: false))
+        let source = StudySource(courseID: "math", kind: "exercise", path: "连续函数.md", anchor: "one", courseKey: "math")
+        let sourceReference = try XCTUnwrap(QuestionAssessmentReference(source: source, title: "一致连续", question: "证明 $x^2$ 在 $[0,1]$ 上一致连续。"))
+        var sourceAttempt = QuestionAssessment(reference: sourceReference, mastery: .unable, firstStep: .stuck,
+                                               obstacle: .method, date: Date(timeIntervalSince1970: 1_795_000_000))
+        sourceAttempt.evidence.hintLevel = 4
+        sourceAttempt.reflection = "完全没想到用 $|x^2-y^2|$ 分解。"
+        let basis = WeeklyPracticeQuestion(title: "一致连续", question: sourceReference.title + "原题",
+                                           answer: "利用平方差分解。", reason: "回顾一致连续的定义与估计",
+                                           source: sourceReference, evidenceIDs: [sourceAttempt.id])
+        let plan = try WeeklyPracticePlan(count: 1, bases: [basis])
+        try store.savePlan(run.id, plan: plan)
+        let variant = try plan.accept(.init(slotID: plan.slots[0].id, skill: "绝对值函数的一致连续",
+                                            change: "把平方函数换成绝对值函数", question: "证明 $f(x)=|x|$ 在实数轴上一致连续。",
+                                            answer: "由反三角不等式得到 $|f(x)-f(y)|\\leq|x-y|$。", check: "取 $\\delta=\\varepsilon$。"),
+                                   excluding: [])
+        try store.append(run.id, questions: [variant])
+        try store.finish(run.id, at: Date(timeIntervalSince1970: 1_795_100_000))
+        let finished = try XCTUnwrap(store.runs.first { $0.id == run.id })
+        let reference = try XCTUnwrap(finished.assessmentReference(for: try XCTUnwrap(finished.visibleQuestions.first)))
+        var attempt = QuestionAssessment(reference: reference, mastery: .developing, firstStep: .prompted,
+                                         obstacle: .reasoning, date: Date(timeIntervalSince1970: 1_795_200_000))
+        attempt.duration = .fiveTo15
+        attempt.evidence = .init(firstStepIndependent: false, hintLevel: 2, resultCorrect: true, proofComplete: false,
+                                 minutes: 9.5, error: "没有写清取 $\\delta$ 的依据。")
+        attempt.reflection = "知道要用反三角不等式，但没写出取 $\\delta$ 的过程。"
+        let markdown = WeeklyPracticeAnalysis.markdown(run: finished, title: "数学试卷",
+                                                       assessments: .init(records: [sourceAttempt, attempt]))
+        XCTAssertTrue(markdown.contains("# 数学试卷与作答自评"))
+        XCTAssertTrue(markdown.contains("证明 $f(x)=|x|$ 在实数轴上一致连续。"))
+        XCTAssertTrue(markdown.contains("参考答案"))
+        XCTAssertTrue(markdown.contains("知道要用反三角不等式"))
+        XCTAssertTrue(markdown.contains("没有写清取 $\\delta$ 的依据"))
+        XCTAssertTrue(markdown.contains("选题依据自评"))
+        XCTAssertTrue(markdown.contains("完全没想到用 $|x^2-y^2|$ 分解"))
+        XCTAssertTrue(markdown.contains("原题来源"))
+        XCTAssertEqual(markdown.components(separatedBy: "### 自评记录").count - 1, 1)
+    }
+
+    func testPaperReportUsesLatestAssessmentForWeakAndUnassessedQuestions() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try WeeklyPracticeStore(url: directory.appendingPathComponent("weekly.json"))
+        let schedule = StudySchedule(courseID: "math", kind: .mathPaper, timeZoneID: "Asia/Shanghai")
+        try store.configure(schedule)
+        let run = try XCTUnwrap(store.begin(schedule: schedule, day: "2026-12-07", automatic: false))
+        let source = StudySource(courseID: "math", kind: "exercise", path: "连续函数.md", anchor: "one", courseKey: "math")
+        let sourceReference = try XCTUnwrap(QuestionAssessmentReference(source: source, title: "一致连续", question: "证明一致连续。"))
+        let basis = WeeklyPracticeQuestion(title: "一致连续", question: "证明一致连续。", answer: "答案", reason: "复习",
+                                           source: sourceReference)
+        let plan = try WeeklyPracticePlan(count: 4, bases: [basis])
+        try store.savePlan(run.id, plan: plan)
+        let stems = ["证明常数函数一致连续。", "证明线性函数一致连续。", "证明正弦函数一致连续。", "证明指数函数在闭区间一致连续。"]
+        let variants = try plan.slots.enumerated().map { index, slot in
+            try plan.accept(.init(slotID: slot.id, skill: "一致连续第 \(index + 1) 题", change: "改变函数",
+                                  question: stems[index], answer: "变式答案 \(index + 1)", check: "核对"), excluding: [])
+        }
+        try store.append(run.id, questions: variants)
+        try store.finish(run.id)
+        let finished = try XCTUnwrap(store.runs.first { $0.id == run.id })
+        let questions = finished.visibleQuestions
+        XCTAssertEqual(questions.count, 4)
+        let references = try questions.map { try XCTUnwrap(finished.assessmentReference(for: $0)) }
+        let older = QuestionAssessment(reference: references[0], mastery: .independent,
+                                       date: Date(timeIntervalSince1970: 1_795_200_000))
+        let latest = QuestionAssessment(reference: references[0], mastery: .developing, firstStep: .prompted,
+                                        obstacle: .reasoning, date: Date(timeIntervalSince1970: 1_795_300_000))
+        let independent = QuestionAssessment(reference: references[1], mastery: .independent,
+                                             date: Date(timeIntervalSince1970: 1_795_200_000))
+        let unable = QuestionAssessment(reference: references[2], mastery: .unable, firstStep: .stuck,
+                                        obstacle: .calculation, date: Date(timeIntervalSince1970: 1_795_200_000))
+        let report = WeeklyPracticeReport(run: finished,
+                                          assessments: .init(records: [latest, older, independent, unable]))
+        XCTAssertEqual(report.questionCount, 4)
+        XCTAssertEqual(report.assessedCount, 3)
+        XCTAssertEqual(report.attemptCount, 4)
+        XCTAssertEqual(report.masteryCount(.independent), 1)
+        XCTAssertEqual(report.masteryCount(.developing), 1)
+        XCTAssertEqual(report.masteryCount(.unable), 1)
+        XCTAssertEqual(report.weakEntries.map(\.index), [3, 1])
+        XCTAssertEqual(report.weakEntries.first?.latest?.mastery, .unable)
+        XCTAssertEqual(report.unassessedEntries.map(\.index), [4])
+        XCTAssertEqual(report.obstacleCounts.map(\.obstacle), [.reasoning, .calculation])
+        XCTAssertEqual(report.obstacleCounts.map(\.count), [1, 1])
+        XCTAssertEqual(finished.finishedAt, finished.completedAt)
+        let dismissedAt = Date(timeIntervalSince1970: 1_795_400_000)
+        try store.dismiss(finished.id, at: dismissedAt)
+        XCTAssertEqual(store.runs.first { $0.id == run.id }?.finishedAt, dismissedAt)
+    }
+
+    func testPaperAskMaterialIncludesOnlyRequestedContext() throws {
+        let reference = try XCTUnwrap(QuestionAssessmentReference(
+            source: .init(courseID: "math", kind: "exercise", path: "A.md", anchor: "one"), title: "绝对值", question: "证明绝对值函数一致连续。"))
+        let item = WeeklyPracticeQuestion(title: "绝对值函数", question: "证明 $f(x)=|x|$ 一致连续。",
+                                          answer: "由反三角不等式可证。", reason: "复习", source: reference)
+        let full = WeeklyPracticeAsk.material(title: "数学试卷", item: item, index: 2, includeAnswer: true,
+                                              focus: "取 $\\delta=\\varepsilon$ 这一步", source: reference.source)
+        XCTAssertTrue(full.text.contains("重点段落（请优先讲解）"))
+        XCTAssertTrue(full.text.contains("> 取 $\\delta=\\varepsilon$ 这一步"))
+        XCTAssertTrue(full.text.contains("参考答案"))
+        XCTAssertTrue(full.text.contains("由反三角不等式可证"))
+        XCTAssertEqual(full.title, "数学试卷 · 第 2 题")
+        let minimal = WeeklyPracticeAsk.material(title: "数学试卷", item: item, index: 2, includeAnswer: false,
+                                                 focus: "  ", source: nil)
+        XCTAssertFalse(minimal.text.contains("参考答案"))
+        XCTAssertFalse(minimal.text.contains("由反三角不等式可证"))
+        XCTAssertFalse(minimal.text.contains("重点段落"))
+        XCTAssertNil(minimal.source)
+        XCTAssertEqual(WeeklyPracticeAsk.suggestions(hasFocus: true).first, "重点讲讲我标出的这一段")
+    }
+
     func testCourseQuestionsComposeAPrintablePaperWithSeparateAnswers() async throws {
         let renderer = ExercisePDFRenderer()
         let source = #"""
@@ -120,7 +268,7 @@ final class WeeklyPracticeIntegrationTests: XCTestCase {
         XCTAssertFalse(question.question.contains("得证"))
         let basis = WeeklyPracticeQuestion(title: question.label, question: question.question, answer: question.answer,
                                            reason: "复习一致连续", source: nil)
-        let plan = try WeeklyPracticePlan(count: 3, bases: [basis])
+        let plan = try WeeklyPracticePlan(count: 4, bases: [basis])
         let variant = try plan.accept(.init(slotID: plan.slots[0].id, skill: "一致连续与复合",
             change: "改用奇偶对称的分段函数", question: "证明 $f(x)=|x|$ 在整个实数轴上一致连续。",
             answer: "由反三角不等式，有 $|f(x)-f(y)|\\leq|x-y|$，因此一致连续。",
@@ -172,4 +320,139 @@ final class WeeklyPracticeIntegrationTests: XCTestCase {
         try workspace.delete(item.id)
         XCTAssertTrue(workspace.states(courseID: "course", courseKey: "github:1", path: "A.md", questions: questions).isEmpty)
     }
+
+    func testQuickAssessmentReusesOneAttemptAndUndoRestoresIt() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let workspace = QuestionAssessmentWorkspace(url: directory.appendingPathComponent("records.json"))
+        let source = StudySource(courseID: "course", kind: "exercise", path: "A.md", anchor: "one", courseKey: "github:1")
+        let reference = try XCTUnwrap(QuestionAssessmentReference(source: source, title: "极限", question: "原题"))
+
+        let started = Date(timeIntervalSince1970: 1_700_000_000)
+        let first = try workspace.quickSave(reference, mastery: .developing, firstStep: .prompted, now: started)
+        XCTAssertEqual(workspace.latest(for: reference)?.mastery, .developing)
+        XCTAssertEqual(workspace.latest(for: reference)?.date, started)
+        XCTAssertEqual(workspace.archive.attempts(for: reference).count, 1)
+
+        let later = started.addingTimeInterval(3_600)
+        let second = try workspace.quickSave(reference, mastery: .unable, firstStep: .stuck,
+                                             obstacle: .method, now: later)
+        XCTAssertEqual(workspace.latest(for: reference)?.mastery, .unable)
+        XCTAssertEqual(workspace.latest(for: reference)?.obstacle, .method)
+        XCTAssertEqual(workspace.latest(for: reference)?.date, later)
+        XCTAssertEqual(workspace.archive.matching(since: started.addingTimeInterval(1_800)).count, 1)
+        XCTAssertEqual(workspace.archive.attempts(for: reference).count, 1)
+
+        try workspace.revert(second)
+        XCTAssertEqual(workspace.latest(for: reference)?.mastery, .developing)
+        XCTAssertEqual(workspace.latest(for: reference)?.date, started)
+        XCTAssertNil(workspace.latest(for: reference)?.obstacle)
+
+        try workspace.revert(first)
+        XCTAssertNil(workspace.latest(for: reference))
+    }
+
+    func testQuickAssessmentBarRenders() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let workspace = QuestionAssessmentWorkspace(url: directory.appendingPathComponent("records.json"))
+        let source = StudySource(courseID: "course", kind: "exercise", path: "A.md", anchor: "one", courseKey: "github:1")
+        let reference = try XCTUnwrap(QuestionAssessmentReference(source: source, title: "极限", question: "原题"))
+
+        func render(_ bar: QuickAssessmentBar, name: String) throws {
+            let controller = UIHostingController(rootView: bar
+                .frame(width: 360)
+                .padding(16)
+                .background(Color(uiColor: .systemBackground)))
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 392, height: 260))
+            window.rootViewController = controller
+            window.isHidden = false
+            controller.view.frame = window.bounds
+            controller.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            let renderer = UIGraphicsImageRenderer(bounds: controller.view.bounds)
+            let image = renderer.image { context in controller.view.layer.render(in: context.cgContext) }
+            XCTAssertGreaterThan(try XCTUnwrap(image.pngData()).count, 1000)
+            let attachment = XCTAttachment(image: image)
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            window.isHidden = true
+        }
+
+        try render(QuickAssessmentBar(reference: reference, workspace: workspace, issue: .constant(nil)),
+                   name: "QuickAssessment-default")
+        try workspace.quickSave(reference, mastery: .developing, firstStep: .prompted, obstacle: .method)
+        XCTAssertEqual(workspace.latest(for: reference)?.mastery, .developing)
+        try render(QuickAssessmentBar(reference: reference, workspace: workspace, issue: .constant(nil)),
+                   name: "QuickAssessment-selected")
+    }
+
+    func testFollowUpRunStaysVisibleOnHomeWithoutRecurringScheduleAndCanComplete() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("weekly.json")
+        let store = try WeeklyPracticeStore(url: url)
+        let source = StudySource(courseID: "math", kind: "exercise", path: "连续函数.md", anchor: "one", courseKey: "math")
+        let reference = try XCTUnwrap(QuestionAssessmentReference(source: source, title: "一致连续",
+                                                                  question: "证明 $x^2$ 在 $[0,1]$ 上一致连续。"))
+        let basis = WeeklyPracticeQuestion(title: "一致连续", question: reference.title + "原题",
+                                           answer: "利用平方差分解。", reason: "针对上次卡点「选方法」",
+                                           source: reference,
+                                           target: PracticeTarget(obstacle: .method, firstStep: .stuck))
+        let createdAt = Date(timeIntervalSince1970: 1_795_400_000)
+        let followUp = try JSONDecoder().decode(PracticeFollowUp.self, from: JSONEncoder().encode(
+            FollowUpFixture(id: UUID(), source: reference, lineageKey: reference.questionKey, obstacle: .method,
+                            error: nil, reflection: "没想到用平方差分解。", hintLevel: 2, firstStep: .stuck,
+                            evidenceIDs: [], originRunID: nil, originDay: "2026-12-14", day: "2026-12-15",
+                            createdAt: createdAt, basis: basis)))
+        var schedule = StudySchedule(courseID: "math", kind: .mathPractice, timeZoneID: "Asia/Shanghai")
+        schedule.count = 1
+        schedule.scope = basis.title
+        let run = try XCTUnwrap(store.beginFollowUp(followUp, schedule: schedule))
+        XCTAssertEqual(run.state, .retry)
+        XCTAssertTrue(store.schedules.isEmpty)
+
+        let workspace = WeeklyPracticeWorkspace(url: url)
+        XCTAssertTrue(workspace.schedules.isEmpty)
+        XCTAssertEqual(workspace.homeRuns.map(\.id), [run.id])
+        XCTAssertEqual(workspace.homeRuns.first?.state, .retry)
+
+        let reopened = WeeklyPracticeWorkspace(url: url)
+        XCTAssertTrue(reopened.schedules.isEmpty)
+        XCTAssertEqual(reopened.homeRuns.map(\.id), [run.id])
+        XCTAssertEqual(reopened.homeRuns.first?.followUp?.id, followUp.id)
+
+        let readyAt = Date(timeIntervalSince1970: 1_795_500_000)
+        try store.updateProgress(run.id) { current in
+            current.state = .ready
+            current.issue = nil
+            current.completedAt = readyAt
+        }
+        let updated = WeeklyPracticeWorkspace(url: url)
+        let homeRun = try XCTUnwrap(updated.homeRuns.first)
+        XCTAssertEqual(homeRun.id, run.id)
+        XCTAssertEqual(homeRun.state, .ready)
+        XCTAssertTrue(updated.complete(homeRun))
+        XCTAssertTrue(updated.homeRuns.isEmpty)
+        XCTAssertTrue(WeeklyPracticeWorkspace(url: url).homeRuns.isEmpty)
+        XCTAssertTrue(store.schedules.isEmpty)
+    }
+}
+
+private struct FollowUpFixture: Encodable {
+    let id: UUID
+    let source: QuestionAssessmentReference
+    let lineageKey: String
+    let obstacle: QuestionAssessment.Obstacle
+    let error: String?
+    let reflection: String?
+    let hintLevel: Int?
+    let firstStep: QuestionAssessment.FirstStep?
+    let evidenceIDs: [UUID]
+    let originRunID: UUID?
+    let originDay: String
+    let day: String
+    let createdAt: Date
+    let basis: WeeklyPracticeQuestion
 }

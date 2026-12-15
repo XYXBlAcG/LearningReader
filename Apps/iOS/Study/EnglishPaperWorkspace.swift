@@ -45,14 +45,44 @@ final class EnglishPaperWorkspace: ObservableObject {
         }
     }
 
-    func open(_ paper: EnglishPaper, courseKey: String, fresh: Bool = false, onPaper: Bool = false) throws -> UUID {
+    func open(_ paper: EnglishPaper, courseKey: String, fresh: Bool = false, onPaper: Bool = false,
+              mode: EnglishAttempt.Mode? = nil) throws -> UUID {
         let matches = attempts.filter {
             $0.courseKey == courseKey && $0.paper.id == paper.id && $0.paper.revision == paper.revision
         }
         if !fresh, let existing = matches.first { return existing.id }
-        let attempt = EnglishAttempt(courseKey: courseKey, paper: paper, onPaper: onPaper)
+        var attempt = EnglishAttempt(courseKey: courseKey, paper: paper, onPaper: onPaper)
+        attempt.setMode(mode)
         try save(attempt)
         return attempt.id
+    }
+
+    func reset(_ id: UUID) throws {
+        guard var value = attempt(id) else { throw ReaderError.course("找不到这次英语作答。") }
+        try? FileManager.default.removeItem(at: store.directory.appendingPathComponent(id.uuidString, isDirectory: true))
+        value.reset()
+        try save(value)
+    }
+
+    func reopen(_ partID: String, in id: UUID) throws {
+        guard let value = attempt(id), let part = value.paper.submissionParts.first(where: { $0.id == partID }) else {
+            throw ReaderError.invalidIndex
+        }
+        for question in value.paper.questions where value.paper.part(for: question)?.id == part.id {
+            for page in value.pageIDs[question.id] ?? [] {
+                try? FileManager.default.removeItem(at: pageURL(page, in: id))
+            }
+        }
+        try update(id) { try $0.reopen(partID) }
+    }
+
+    @discardableResult
+    func removeAttempts(paperID: String, courseKey: String) throws -> Int {
+        let matches = attempts.filter { $0.paper.id == paperID && $0.courseKey == courseKey }
+        for value in matches { try store.delete(value.id) }
+        let removed = Set(matches.map(\.id))
+        attempts.removeAll { removed.contains($0.id) }
+        return matches.count
     }
 
     func update(_ id: UUID, _ edit: (inout EnglishAttempt) throws -> Void) throws {

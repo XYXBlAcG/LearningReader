@@ -49,8 +49,17 @@ struct EnglishPaperLibraryView: View {
     @State private var loaded = false
     @State private var refreshing = false
     @State private var generating: CourseSource?
+    @State private var importing: CourseSource?
+    @State private var showingCETLibrary = false
     @State private var generated: GeneratedEnglishPaper?
     @State private var pendingQuiz: EnglishQuizIncoming?
+    @State private var clearTarget: ClearTarget?
+
+    private struct ClearTarget: Identifiable {
+        let paper: EnglishPaper
+        let course: String
+        var id: String { course + "#" + paper.id }
+    }
 
     private var sources: [CourseSource] { model.library.sources.filter { $0.repository != nil } }
     private var source: CourseSource? { sources.first { $0.id == selection } }
@@ -109,6 +118,18 @@ struct EnglishPaperLibraryView: View {
             .sheet(item: $generating) { source in
                 EnglishPaperGeneratorView(source: source) { _ in toast.show("已开始生成试卷", icon: "sparkles") }
             }
+            .sheet(item: $importing) { source in
+                EnglishPaperImportView(source: source) { _ in
+                    Task { await read(source) }
+                }
+            }
+            .sheet(isPresented: $showingCETLibrary) {
+                if let source {
+                    CETPaperLibraryView(source: source) { _ in
+                        Task { await read(source) }
+                    }
+                }
+            }
             .sheet(item: $generated, onDismiss: {
                 if let source { Task { await read(source) } }
             }) { draft in
@@ -117,6 +138,18 @@ struct EnglishPaperLibraryView: View {
             .alert("英语试卷", isPresented: Binding(get: { issue != nil || workspace.issue != nil }, set: { if !$0 { issue = nil } })) {
                 Button("完成") { if workspace.issue != nil { dismiss() } }
             } message: { Text(issue ?? workspace.issue ?? "") }
+            .confirmationDialog("清空历史作答？", isPresented: Binding(get: { clearTarget != nil }, set: { if !$0 { clearTarget = nil } }),
+                                titleVisibility: .visible, presenting: clearTarget) { target in
+                Button("清空", role: .destructive) {
+                    do {
+                        let count = try workspace.removeAttempts(paperID: target.paper.id, courseKey: target.course)
+                        toast.show(count > 0 ? "已清空 \(count) 次作答" : "没有需要清空的作答")
+                    } catch { issue = error.localizedDescription }
+                }
+                Button("取消", role: .cancel) {}
+            } message: { target in
+                Text("会删除《\(target.paper.title)》在本课程内的全部作答记录，试卷本身不受影响。")
+            }
         }
         .task {
             guard !loaded else { return }
@@ -171,6 +204,8 @@ struct EnglishPaperLibraryView: View {
                             Label("课文复习", systemImage: "text.book.closed")
                         }
                         Button("新建试卷", systemImage: "sparkles") { generating = source }
+                        Button("导入试卷", systemImage: "square.and.arrow.down") { importing = source }
+                        Button("四六级真题库", systemImage: "graduationcap") { showingCETLibrary = true }
                     }
                 }
                 Button("从 GitHub 导入", systemImage: "plus") { adding = true }
@@ -216,7 +251,8 @@ struct EnglishPaperLibraryView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(attempt.paper.title)
                                 Text([attempt.createdAt.formatted(date: .abbreviated, time: .shortened),
-                                      attempt.onPaper ? "纸笔" : "在线", attempt.isComplete ? "已交卷" : "草稿"].joined(separator: " · "))
+                                      attempt.onPaper ? "纸笔" : "在线", attempt.runMode.title,
+                                      attempt.isComplete ? "已交卷" : "草稿"].joined(separator: " · "))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -312,16 +348,25 @@ struct EnglishPaperLibraryView: View {
             .buttonStyle(.borderless)
             Menu {
                 Button("重新做一份") { open(paper, course: course, fresh: true) }
+                Button("练习模式", systemImage: "pencil.and.outline") { open(paper, course: course, fresh: true, mode: .practice) }
+                Button("调试模式", systemImage: "ladybug") { open(paper, course: course, fresh: true, mode: .debug) }
                 Button("录入纸笔作答") { open(paper, course: course, fresh: true, onPaper: true) }
+                if workspace.attempts.contains(where: { $0.paper.id == paper.id && $0.courseKey == course }) {
+                    Button("清空历史作答", systemImage: "trash", role: .destructive) {
+                        clearTarget = ClearTarget(paper: paper, course: course)
+                    }
+                }
             } label: { Image(systemName: "ellipsis.circle").appMenuIcon() }
             .buttonStyle(.borderless)
             .accessibilityLabel("试卷操作")
         }
     }
 
-    private func open(_ paper: EnglishPaper, course: String, fresh: Bool = false, onPaper: Bool = false) {
-        do { path.append(.attempt(try workspace.open(paper, courseKey: course, fresh: fresh, onPaper: onPaper))) }
-        catch { issue = error.localizedDescription }
+    private func open(_ paper: EnglishPaper, course: String, fresh: Bool = false, onPaper: Bool = false,
+                      mode: EnglishAttempt.Mode? = nil) {
+        do {
+            path.append(.attempt(try workspace.open(paper, courseKey: course, fresh: fresh, onPaper: onPaper, mode: mode)))
+        } catch { issue = error.localizedDescription }
     }
 }
 
@@ -334,8 +379,16 @@ struct EnglishMarkdown: View {
                 let trimmed = paragraph.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty {
                     if trimmed.hasPrefix("#") {
-                        let heading = trimmed.drop(while: { $0 == "#" || $0 == " " })
+                        let lines = trimmed.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+                        let heading = lines[0].drop(while: { $0 == "#" || $0 == " " })
                         Text(heading).font(.headline)
+                        if lines.count > 1 {
+                            let body = String(lines[1]).trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !body.isEmpty {
+                                let value = (try? AttributedString(markdown: body, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(body)
+                                Text(value).textSelection(.enabled)
+                            }
+                        }
                     } else {
                         let value = (try? AttributedString(markdown: trimmed, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(trimmed)
                         Text(value).textSelection(.enabled)

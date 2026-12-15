@@ -89,9 +89,12 @@
     <aside id="outline" aria-label="阅读辅助栏">
       <div id="outlineResize" role="separator" tabindex="0" aria-label="调整右侧栏宽度"
            aria-orientation="vertical" aria-valuemin="280" aria-valuemax="720"></div>
-      <div class="outline-tabs" role="tablist" aria-label="阅读辅助">
-        <button id="outlineTab" class="outline-tab active" role="tab" aria-selected="true">本页目录</button>
-        <button id="graphTab" class="outline-tab" role="tab" aria-selected="false">知识关联</button>
+      <div class="outline-head">
+        <div class="outline-tabs" role="tablist" aria-label="阅读辅助">
+          <button id="outlineTab" class="outline-tab active" role="tab" aria-selected="true">本页目录</button>
+          <button id="graphTab" class="outline-tab" role="tab" aria-selected="false">知识关联</button>
+        </div>
+        <button id="outlineClose" class="outline-close" type="button" aria-label="收起本页目录" title="收起本页目录">×</button>
       </div>
       <section id="outlinePanel" class="outline-panel" role="tabpanel">
         <nav id="outlineList"></nav>
@@ -121,6 +124,8 @@
 <script src="/reader/vendor/turndown-7.2.2.js"></script>
 <script src="/reader/vendor/turndown-plugin-gfm-1.0.2.js"></script>
 <script src="/reader/selection-copy.js"></script>
+<script src="/reader/math-selection.js"></script>
+<script src="/reader/selection-highlight.js"></script>
 <script src="/reader/explanation.js"></script>
 <script src="/reader/vendor/highlight/highlight.min.js"></script>
 <script src="/reader/vendor/cytoscape.min.js"></script>

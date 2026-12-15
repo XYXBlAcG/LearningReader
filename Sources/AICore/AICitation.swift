@@ -4,29 +4,83 @@ public struct AICitationSource:Codable,Equatable,Identifiable,Sendable {
     public let id:String
     public let title:String
     public let path:String
+    /// DOM anchor in the reader document. New answers use a stable heading id;
+    /// older records may contain a selection anchor or an empty string.
     public let anchor:String
-    public init(id:String,title:String,path:String,anchor:String=""){self.id=id;self.title=title;self.path=path;self.anchor=anchor}
+    public let courseID:String?
+    public let kind:String?
+    public let courseKey:String?
+    /// Plain text immediately under the cited heading, for source previews.
+    public let snippet:String?
+
+    public init(id:String,title:String,path:String,anchor:String="",courseID:String?=nil,
+                kind:String?=nil,courseKey:String?=nil,snippet:String?=nil){
+        self.id=id
+        self.title=title
+        self.path=path
+        self.anchor=anchor
+        self.courseID=courseID
+        self.kind=kind
+        self.courseKey=courseKey
+        self.snippet=snippet
+    }
+
+    public var canOpen:Bool { courseID?.isEmpty == false && kind?.isEmpty == false && !path.isEmpty }
 }
 
 public enum AICitationBuilder {
     public static func sources(for material:AIMaterial)->[AICitationSource] {
-        let path=material.source?.path ?? "",anchor=material.source?.anchor ?? ""
+        let source=material.source ?? material.chapter?.source
+        let path=source?.path ?? ""
         guard !material.document.isEmpty else{return []}
-        var titles:[String]=[]
+
+        var sections:[(title:String,anchor:String,snippet:String)]=[]
+        var used=Set<String>()
+        var current:(title:String,body:[String])?
+        var fence:String?
+        func flush(){
+            guard let current else{return}
+            let snippet=plainText(current.body.joined(separator:"\n"))
+            sections.append((current.title,headingID(current.title,used:&used),String(snippet.prefix(600))))
+        }
         for line in material.document.split(separator:"\n",omittingEmptySubsequences:false) {
-            let text=String(line).trimmingCharacters(in:.whitespaces)
+            var text=String(line).trimmingCharacters(in:.whitespaces)
+            if let marker=fence {
+                if text.hasPrefix(marker) { fence=nil }
+                continue
+            }
+            if text.hasPrefix("```") || text.hasPrefix("~~~") {
+                fence=String(text.prefix(3))
+                continue
+            }
+            while text.hasPrefix(">") { text=String(text.dropFirst()).trimmingCharacters(in:.whitespaces) }
             var marks=0
             for character in text {
                 if character=="#" {marks+=1}else{break}
             }
-            guard (1...6).contains(marks) else{continue}
-            let title=String(text.dropFirst(marks)).trimmingCharacters(in:.whitespaces)
-            guard !title.isEmpty else{continue}
-            titles.append(title)
-            if titles.count==24 {break}
+            if (1...4).contains(marks) {
+                flush()
+                let title=plainHeading(String(text.dropFirst(marks)))
+                current=title.isEmpty ? nil : (title,[])
+            } else if current != nil {
+                if var item = current {
+                    item.body.append(text)
+                    current = item
+                }
+            }
+            if sections.count >= 24 { break }
         }
-        if titles.isEmpty {titles=[material.title]}
-        return titles.enumerated().map{.init(id:"S\($0.offset+1)",title:$0.element,path:path,anchor:anchor)}
+        flush()
+        if sections.isEmpty {
+            sections=[(material.title,headingID(material.title,used:&used),String(plainText(material.document).prefix(600)))]
+        }
+        return sections.enumerated().map { index, section in
+            .init(id:"S\(index+1)",
+                  title:section.title.isEmpty ? material.title : section.title,
+                  path:path,anchor:section.anchor,
+                  courseID:source?.courseID,kind:source?.kind,courseKey:source?.courseKey,
+                  snippet:section.snippet)
+        }
     }
 
     public static func instruction(_ sources:[AICitationSource])->String {
@@ -43,5 +97,34 @@ public enum AICitationBuilder {
             return "S"+answer[value]
         })
         return sources.filter{ids.contains($0.id)}
+    }
+
+    private static func plainHeading(_ value:String)->String {
+        var text=value
+        for token in ["**","__","*","_","`"] { text=text.replacingOccurrences(of:token,with:"") }
+        text=text.replacingOccurrences(of:#"\[([^\]]+)\]\([^)]+\)"#,with:"$1",options:.regularExpression)
+        return text.trimmingCharacters(in:.whitespacesAndNewlines)
+    }
+
+    private static func plainText(_ value:String)->String {
+        var text=value
+        text=text.replacingOccurrences(of:#"!\[([^\]]*)\]\([^)]+\)"#,with:"$1",options:.regularExpression)
+        text=text.replacingOccurrences(of:#"\[([^\]]+)\]\([^)]+\)"#,with:"$1",options:.regularExpression)
+        text=text.replacingOccurrences(of:#"[`*_>#]"#,with:"",options:.regularExpression)
+        return text.split(whereSeparator:{ $0.isWhitespace }).joined(separator:" ")
+    }
+
+    /// Mirrors Reader's heading id normalization so a citation can use
+    /// `document.getElementById(anchor)` in app.js.
+    private static func headingID(_ value:String,used:inout Set<String>)->String {
+        let allowed=CharacterSet(charactersIn:"abcdefghijklmnopqrstuvwxyz0123456789-")
+            .union(CharacterSet(charactersIn:"\u{4E00}"..."\u{9FFF}"))
+        let base=value.lowercased().split(whereSeparator:{ $0.isWhitespace }).joined(separator:"-")
+            .unicodeScalars.filter{allowed.contains($0)}.map(String.init).joined()
+        let normalized=base.isEmpty ? "section" : base
+        var id=normalized,n=2
+        while used.contains(id){id=normalized+"-\(n)";n+=1}
+        used.insert(id)
+        return id
     }
 }

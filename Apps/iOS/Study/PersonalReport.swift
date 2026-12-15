@@ -148,7 +148,7 @@ enum PersonalReportBuilder {
         return (try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])) ?? Data()
     }
 
-    private static func isQuestionNote(_ value: String) -> Bool {
+    static func isQuestionNote(_ value: String) -> Bool {
         ["?", "？", "没懂", "不懂", "为什么", "为何", "卡住", "不会", "待核实"].contains { value.localizedCaseInsensitiveContains($0) }
     }
 }

@@ -1,11 +1,17 @@
 import SwiftUI
 import LearningCore
+import AICore
+import PracticeCore
 
 struct CourseCatalogView: View {
     let snapshot: CourseSnapshot
     let courseID: String
+    let courseKey: String
     @ObservedObject var reader: ReaderController
+    @ObservedObject var classroom: ClassroomWorkspace
     @EnvironmentObject private var pins: CoursePinnedStore
+    @EnvironmentObject private var ai: AIWorkspace
+    @EnvironmentObject private var journal: LearningJournal
     @ObservedObject var visibility: CatalogVisibilityStore
     @ObservedObject var notes: HandwrittenNoteStore
     let onOpen: (ReaderDocumentTarget) -> Void
@@ -17,6 +23,11 @@ struct CourseCatalogView: View {
     var refreshing = false
     var onRefresh: () async -> Void = {}
     var onSettings: () -> Void = {}
+    var onOpenSource: (StudySource) -> Void = { _ in }
+    var onOpenWeeklyPaper: (WeeklyPracticeRun) -> Void = { _ in }
+    var onReview: (UUID) -> Void = { _ in }
+    var onOpenClassroom: () -> Void = {}
+    var onOpenHomeChat: (UUID) -> Void = { _ in }
     @State private var index: CourseNavigationIndex?
     @State private var managing = false
     @State private var expansion = CourseTreeExpansion()
@@ -25,6 +36,8 @@ struct CourseCatalogView: View {
     @State private var visibleResults: [ReaderSearchResult] = []
     @State private var issue: String?
     @State private var searchReady = false
+    @State private var chapterPresentation: ChapterCatalogPresentation?
+    @State private var revision = 0
 
     private var currentTarget: ReaderDocumentTarget? {
         guard let state = reader.state, let raw = state.documentKind, let kind = DocumentKind(rawValue: raw) else { return nil }
@@ -76,6 +89,27 @@ struct CourseCatalogView: View {
             }
         }
         .sheet(isPresented: $managing) { CatalogVisibilityView(snapshot: snapshot, courseID: courseID, store: visibility) }
+        .sheet(item: $chapterPresentation) { presentation in
+            ChapterDetailView(courseID: courseID, courseKey: courseKey, snapshot: snapshot,
+                              scope: presentation.scope, readerTarget: currentTarget,
+                              study: ai.study, annotations: ai.annotations, practice: ai.practice,
+                              assessments: ai.assessments, weekly: ai.weeklyPapers,
+                              journal: journal, classroom: classroom, homeChats: ai.homeHistory,
+                              onOpenDocument: onOpen,
+                              onOpenSource: onOpenSource,
+                              onOpenWeeklyPaper: onOpenWeeklyPaper,
+                              onReview: onReview,
+                              onOpenClassroom: onOpenClassroom,
+                              onOpenHomeChat: onOpenHomeChat)
+        }
+        .onReceive(ai.assessments.$archive) { _ in revision += 1 }
+        .onReceive(ai.annotations.$items) { _ in revision += 1 }
+        .onReceive(ai.practice.$items) { _ in revision += 1 }
+        .onReceive(ai.weeklyPapers.$runs) { _ in revision += 1 }
+        .onReceive(journal.$archive) { _ in revision += 1 }
+        .onReceive(classroom.$lessons) { _ in revision += 1 }
+        .onReceive(ai.study.$records) { _ in revision += 1 }
+        .onReceive(ai.$homeHistory) { _ in revision += 1 }
         .task(id: snapshot.id) {
             if let cached = CatalogIndexCache.shared.cachedIndex(for: snapshot) {
                 index = cached
@@ -107,12 +141,15 @@ struct CourseCatalogView: View {
         if let index {
             let hidden = visibility.visibility(for: courseID)
             let byID = Dictionary(index.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let statuses = makeStatusSnapshot()
             let pinned = pins.keys(for: courseID).compactMap { byID[$0] }
                 .filter { !hidden.hides(path: $0.target.path, kind: $0.target.kind.rawValue) }
             if !pinned.isEmpty {
                 Section("置顶") {
                     ForEach(pinned) { item in
-                        CatalogDocumentRow(item: item, reader: reader, visibility: visibility, courseID: courseID, onOpen: onOpen)
+                        CatalogDocumentRow(item: item, reader: reader, visibility: visibility, courseID: courseID, onOpen: onOpen,
+                                           chapterStatus: chapterStatus(for: item.target, snapshot: statuses),
+                                           onShowChapter: { showChapter(for: item.target) })
                     }
                 }
             }
@@ -133,7 +170,10 @@ struct CourseCatalogView: View {
                                     if expanded { collapsedSections.remove(key) } else { collapsedSections.insert(key) }
                                 }
                             )) {
-                                CourseDirectoryRows(nodes: nodes, expansion: $expansion, reader: reader, visibility: visibility, courseID: courseID, sectionKind: section.kind, sectionRoot: section.path, onOpen: onOpen)
+                                CourseDirectoryRows(nodes: nodes, expansion: $expansion, reader: reader, visibility: visibility,
+                                                    courseID: courseID, sectionKind: section.kind, sectionRoot: section.path, onOpen: onOpen,
+                                                    chapterStatus: { chapterStatus(for: $0, snapshot: statuses) },
+                                                    onShowChapter: { showChapter(for: $0) })
                             } label: {
                                 Label {
                                     HStack(spacing: 6) {
@@ -195,12 +235,85 @@ struct CourseCatalogView: View {
         }
     }
 
+    private struct StatusSnapshot {
+        var read = Set<String>()
+        var doubts: [String: Set<String>] = [:]
+        var weak: [String: Set<String>] = [:]
+    }
+
+    private func makeStatusSnapshot() -> StatusSnapshot {
+        _ = revision
+        var snapshot = StatusSnapshot()
+        func matches(_ id: String, _ key: String) -> Bool {
+            id == courseID || id == courseKey || (!key.isEmpty && (key == courseKey || key == courseID))
+        }
+        func pathKey(_ kind: String, _ path: String) -> String { kind + ":" + path }
+        for event in journal.archive.events where event.kind == .opened || event.kind == .chapterReviewed {
+            let source = event.source
+            guard matches(source.courseID, source.courseKey) else { continue }
+            snapshot.read.insert(pathKey(source.kind, source.path))
+        }
+        var latest: [String: QuestionAssessment] = [:]
+        for record in ai.assessments.archive.records where matches(record.reference.source.courseID, record.reference.source.courseKey) {
+            let key = record.reference.basis?.questionKey ?? record.reference.questionKey
+            if let current = latest[key] {
+                if record.date > current.date || (record.date == current.date && record.updatedAt > current.updatedAt) { latest[key] = record }
+            } else { latest[key] = record }
+        }
+        for (key, record) in latest where record.mastery != .independent {
+            let path = record.reference.basis?.path ?? record.reference.source.path
+            snapshot.weak[path, default: []].insert(key)
+        }
+        for annotation in ai.annotations.items where matches(annotation.source.courseID, annotation.source.courseKey) {
+            let note = annotation.note.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !note.isEmpty, PersonalReportBuilder.isQuestionNote(note) else { continue }
+            snapshot.doubts[annotation.source.path, default: []].insert("annotation:" + annotation.id.uuidString)
+        }
+        for run in ai.weeklyPapers.runs where run.state == .ready && (run.courseID == courseID || matches(run.courseID, "")) {
+            for item in run.visibleQuestions {
+                guard run.questionedQuestionIDs?.contains(item.id) == true,
+                      let reference = run.assessmentReference(for: item) else { continue }
+                let path = reference.basis?.path ?? reference.source.path
+                snapshot.doubts[path, default: []].insert("weekly:\(run.id.uuidString):\(item.id.uuidString)")
+            }
+        }
+        for item in ai.practice.items where !item.isRemoved && item.subject == .general {
+            guard let source = item.source, matches(source.courseID, source.courseKey) else { continue }
+            let last = item.reviews.last
+            guard item.mistake || last?.grade == 1 || last?.evidence?.resultCorrect == false else { continue }
+            snapshot.weak[source.path, default: []].insert("practice:" + item.id.uuidString)
+        }
+        return snapshot
+    }
+
+    private func chapterStatus(for target: ReaderDocumentTarget, snapshot: StatusSnapshot) -> CatalogChapterStatus {
+        let key = target.kind.rawValue + ":" + target.path
+        let state: ChapterLearningMap.ReadingState
+        if currentTarget == target { state = .reading }
+        else if snapshot.read.contains(key) { state = .read }
+        else { state = .unread }
+        return .init(state: state,
+                     doubtCount: snapshot.doubts[target.path]?.count ?? 0,
+                     weakCount: snapshot.weak[target.path]?.count ?? 0)
+    }
+
+    private func showChapter(for target: ReaderDocumentTarget) {
+        guard let index,
+              let scope = CourseChapterScope(manifest: snapshot.course.manifest, items: index.items, target: target) else { return }
+        chapterPresentation = .init(scope: scope)
+    }
+
     private func revealCurrent() {
         guard let index, let target = currentTarget else { return }
         for section in snapshot.course.manifest.sections {
             expansion.reveal(target, in: index.tree(kind: section.kind, sectionRoot: section.path))
         }
     }
+}
+
+private struct ChapterCatalogPresentation: Identifiable {
+    let id = UUID()
+    let scope: CourseChapterScope
 }
 
 struct CourseCatalogEmptyView: View {
@@ -247,6 +360,8 @@ struct CourseDirectoryRows: View {
     let sectionKind: DocumentKind
     let sectionRoot: String
     let onOpen: (ReaderDocumentTarget) -> Void
+    var chapterStatus: (ReaderDocumentTarget) -> CatalogChapterStatus = { _ in .init(state: .unread, doubtCount: 0, weakCount: 0) }
+    var onShowChapter: (ReaderDocumentTarget) -> Void = { _ in }
 
     var body: some View {
         ForEach(expansion.rows(nodes)) { row in
@@ -259,7 +374,9 @@ struct CourseDirectoryRows: View {
                 sectionKind: sectionKind,
                 sectionRoot: sectionRoot,
                 onToggle: { expansion.toggle(row.id) },
-                onOpen: onOpen
+                onOpen: onOpen,
+                chapterStatus: chapterStatus,
+                onShowChapter: onShowChapter
             )
             .padding(.leading, CGFloat(row.depth) * 16)
         }
@@ -276,11 +393,15 @@ struct CourseDirectoryEntry: View {
     let sectionRoot: String
     let onToggle: () -> Void
     let onOpen: (ReaderDocumentTarget) -> Void
+    var chapterStatus: (ReaderDocumentTarget) -> CatalogChapterStatus = { _ in .init(state: .unread, doubtCount: 0, weakCount: 0) }
+    var onShowChapter: (ReaderDocumentTarget) -> Void = { _ in }
     private var isSectionRoot: Bool { !sectionRoot.isEmpty && sectionRoot != "." && node.path == sectionRoot }
 
     var body: some View {
         if let item = node.item {
-            CatalogDocumentRow(item: item, reader: reader, visibility: visibility, courseID: courseID, onOpen: onOpen)
+            CatalogDocumentRow(item: item, reader: reader, visibility: visibility, courseID: courseID, onOpen: onOpen,
+                               chapterStatus: chapterStatus(item.target),
+                               onShowChapter: { onShowChapter(item.target) })
         } else {
             Button {
                 withAnimation(.snappy(duration: 0.25)) { onToggle() }
@@ -308,6 +429,12 @@ struct CourseDirectoryEntry: View {
     }
 }
 
+struct CatalogChapterStatus {
+    let state: ChapterLearningMap.ReadingState
+    let doubtCount: Int
+    let weakCount: Int
+}
+
 struct CatalogDocumentRow: View {
     let item: CourseNavigationItem
     @ObservedObject var reader: ReaderController
@@ -316,6 +443,8 @@ struct CatalogDocumentRow: View {
     @ObservedObject var visibility: CatalogVisibilityStore
     let courseID: String
     let onOpen: (ReaderDocumentTarget) -> Void
+    var chapterStatus: CatalogChapterStatus? = nil
+    var onShowChapter: (() -> Void)? = nil
     private var selected: Bool { reader.state?.path == item.target.path && reader.state?.documentKind == item.target.kind.rawValue }
 
     var body: some View {
@@ -324,6 +453,27 @@ struct CatalogDocumentRow: View {
                 Label(item.label, systemImage: item.target.kind == .note ? "doc.text" : "pencil.and.list.clipboard")
                     .lineLimit(2)
                     .foregroundStyle(selected ? AppTheme.accent : Color.primary)
+                if let chapterStatus {
+                    if chapterStatus.state == .read {
+                        Image(systemName: "checkmark.circle")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("已读")
+                    } else if chapterStatus.state == .reading {
+                        Image(systemName: "book.fill")
+                            .font(.caption2)
+                            .foregroundStyle(AppTheme.accent)
+                            .accessibilityLabel("在读")
+                    }
+                    if chapterStatus.doubtCount > 0 || chapterStatus.weakCount > 0 {
+                        Text([chapterStatus.doubtCount > 0 ? "疑\(chapterStatus.doubtCount)" : nil,
+                              chapterStatus.weakCount > 0 ? "弱\(chapterStatus.weakCount)" : nil]
+                            .compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption2)
+                            .foregroundStyle(AppTheme.review)
+                            .lineLimit(1)
+                    }
+                }
                 Spacer(minLength: 8)
                 if selected {
                     Image(systemName: "checkmark")
@@ -335,6 +485,9 @@ struct CatalogDocumentRow: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
+            if let onShowChapter {
+                Button("查看本章关联", systemImage: "info.circle") { onShowChapter() }
+            }
             Button(pins.keys(for: courseID).contains(item.id) ? "取消置顶" : "置顶", systemImage: "pin") {
                 do { try pins.toggle(item.id, courseID: courseID) }
                 catch { toast.show("置顶保存失败：" + error.localizedDescription) }

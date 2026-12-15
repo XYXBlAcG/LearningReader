@@ -11,6 +11,7 @@ struct HomeChatStore {
         let id: UUID
         let title: String
         let updatedAt: Date
+        let source: StudySource?
     }
 
     struct Index: Codable {
@@ -41,7 +42,8 @@ struct HomeChatStore {
     func save(_ draft: AIConversationDraft, in index: inout Index) throws {
         try write(draft, to: url(draft.record.id))
         index.entries.removeAll { $0.id == draft.record.id }
-        index.entries.append(.init(id: draft.record.id, title: draft.record.title, updatedAt: draft.record.updatedAt))
+        index.entries.append(.init(id: draft.record.id, title: draft.record.title,
+                                   updatedAt: draft.record.updatedAt, source: draft.record.source))
         index.entries.sort { $0.updatedAt > $1.updatedAt }
     }
 

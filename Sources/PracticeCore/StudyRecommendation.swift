@@ -6,15 +6,33 @@ public struct StudyDocumentRef: Equatable, Sendable {
     public let kind: String
     public let path: String
     public let title: String
+    /// Estimated reading or review time for this document. Nil keeps the
+    /// engine's historical fallback.
+    public let minutes: Int?
 
-    public init(courseID: String, kind: String, path: String, title: String) {
+    public init(courseID: String, kind: String, path: String, title: String, minutes: Int? = nil) {
         self.courseID = courseID
         self.kind = kind
         self.path = path
         self.title = title
+        self.minutes = minutes
     }
 
     public var key: String { courseID + ":" + kind + ":" + path }
+}
+
+public struct StudyFollowUpPrompt: Equatable, Sendable {
+    public let id: String
+    public let title: String
+    public let reason: String
+    public let minutes: Int
+
+    public init(id: String, title: String, reason: String, minutes: Int = 8) {
+        self.id = id
+        self.title = title
+        self.reason = reason
+        self.minutes = minutes
+    }
 }
 
 public struct StudyRecommendation: Identifiable, Equatable, Sendable {
@@ -24,6 +42,7 @@ public struct StudyRecommendation: Identifiable, Equatable, Sendable {
         case englishReview
         case classroom
         case browseCourses
+        case followUp(String)
     }
 
     public let id: String
@@ -43,11 +62,15 @@ public struct StudyRecommendationContext: Sendable {
     public var availableMinutes: Int?
     public var seed: UInt64
     public var now: Date
+    public var rotation: Int
+    public var currentDocumentKey: String?
+    public var followUp: StudyFollowUpPrompt?
 
     public init(items: [PracticeItem] = [], documents: [StudyDocumentRef] = [],
                 recentDocumentKeys: Set<String> = [], chaptersDue: [StudyDocumentRef] = [],
                 englishDue: Int = 0, classroomDrafts: Int = 0, availableMinutes: Int? = nil,
-                seed: UInt64 = 0, now: Date = Date()) {
+                seed: UInt64 = 0, now: Date = Date(), rotation: Int = 0,
+                currentDocumentKey: String? = nil, followUp: StudyFollowUpPrompt? = nil) {
         self.items = items
         self.documents = documents
         self.recentDocumentKeys = recentDocumentKeys
@@ -57,6 +80,9 @@ public struct StudyRecommendationContext: Sendable {
         self.availableMinutes = availableMinutes
         self.seed = seed
         self.now = now
+        self.rotation = rotation
+        self.currentDocumentKey = currentDocumentKey
+        self.followUp = followUp
     }
 }
 
@@ -68,32 +94,49 @@ public enum StudyRecommendationEngine {
 
         let due = general.filter { !$0.isRemoved && $0.scheduled && $0.card.due <= context.now }
             .sorted { $0.card.due < $1.card.due }
-        var duePaths = Set<String>()
-        for item in due where duePaths.insert(item.source?.path ?? item.id.uuidString).inserted && duePaths.count <= 1 {
+        let rotation = max(0, context.rotation)
+        let duePool = due.filter { fits($0, context.availableMinutes) }
+        for (offset, item) in rotated(duePool, by: rotation).prefix(2).enumerated() {
             let overdueDays = max(0, Calendar.current.dateComponents([.day], from: item.card.due, to: context.now).day ?? 0)
+            let cue = item.reviews.last?.evidence?.error?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let detail = cue.map { "上次卡在：\($0)" } ?? "今天到期，趁记忆还在"
             candidates.append((.init(id: "review:" + item.id.uuidString,
                                      title: "复习：\(item.title)",
-                                     reason: due.count > 1 ? "今天有 \(due.count) 道到期题，先做这一道" : "今天到期，趁记忆还在",
-                                     minutes: 5, action: .review(item.id)),
-                               100 + min(10, overdueDays)))
+                                     reason: due.count > 1 ? "今天有 \(due.count) 道到期题，可以做这一道；\(detail)" : detail,
+                                     minutes: estimatedMinutes(for: item), action: .review(item.id)),
+                               100 - offset * 10 + min(10, overdueDays)))
         }
 
         let weak = general.filter { item in
             !item.isRemoved && !due.contains(where: { $0.id == item.id })
                 && (item.mistake || item.reviews.last?.grade == 1 || item.reviews.last?.evidence?.resultCorrect == false)
         }
-        if let item = weak.first {
+        let weakPool = weak.filter { fits($0, context.availableMinutes) }
+        for (offset, item) in rotated(weakPool, by: rotation).prefix(2).enumerated() {
+            let cue = item.reviews.last?.evidence?.error?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let reason = cue.map { "最近一次评为不会或有错题，上次卡在：\($0)" }
+                ?? "最近一次评为不会或有错题，先把它弄懂"
             candidates.append((.init(id: "weak:" + item.id.uuidString,
                                      title: "重做：\(item.title)",
-                                     reason: "最近一次评为不会或有错题，先把它弄懂",
-                                     minutes: 5, action: .review(item.id)), 70))
+                                     reason: reason,
+                                     minutes: estimatedMinutes(for: item), action: .review(item.id)), 70 - offset * 10))
         }
 
-        if let chapter = context.chaptersDue.first {
-            candidates.append((.init(id: "chapter:" + chapter.key,
-                                     title: "回顾：\(chapter.title)",
-                                     reason: "章节回顾到期，花几分钟重新过一遍",
-                                     minutes: 20, action: .openDocument(chapter)), 62))
+        if let followUp = context.followUp {
+            candidates.append((.init(id: "followup:" + followUp.id,
+                                     title: "针对卡点再练一题：\(followUp.title)",
+                                     reason: followUp.reason,
+                                     minutes: followUp.minutes,
+                                     action: .followUp(followUp.id)), 76))
+        }
+
+        if !context.chaptersDue.isEmpty {
+            for (offset, chapter) in rotated(context.chaptersDue, by: rotation).prefix(2).enumerated() {
+                candidates.append((.init(id: "chapter:" + chapter.key,
+                                         title: "回顾：\(chapter.title)",
+                                         reason: "章节回顾到期，花几分钟重新过一遍",
+                                         minutes: chapter.minutes ?? 20, action: .openDocument(chapter)), 62 - offset * 10))
+            }
         }
 
         if context.englishDue > 0 {
@@ -110,14 +153,13 @@ public enum StudyRecommendationEngine {
                                      minutes: 5, action: .classroom), 58))
         }
 
-        let notes = context.documents.filter { $0.kind == "note" }
-        let next = notes.first { !context.recentDocumentKeys.contains($0.key) }
-            ?? context.documents.first { !context.recentDocumentKeys.contains($0.key) }
-        if let next {
+        let documentPool = context.documents
+        if let next = nextDocument(in: documentPool, currentKey: context.currentDocumentKey,
+                                   recent: context.recentDocumentKeys) {
             candidates.append((.init(id: "next:" + next.key,
                                      title: "继续读：\(next.title)",
-                                     reason: "最近没读这一节，接着往下走一点",
-                                     minutes: 20, action: .openDocument(next)), 42))
+                                     reason: "接着当前进度往下走一点",
+                                     minutes: next.minutes ?? 20, action: .openDocument(next)), 42))
         }
 
         if context.documents.isEmpty && due.isEmpty && weak.isEmpty {
@@ -141,12 +183,44 @@ public enum StudyRecommendationEngine {
         }.prefix(limit).map(\.recommendation)
     }
 
+    private static func nextDocument(in documents: [StudyDocumentRef], currentKey: String?,
+                                     recent: Set<String>) -> StudyDocumentRef? {
+        guard !documents.isEmpty else { return nil }
+        if let currentKey, let index = documents.firstIndex(where: { $0.key == currentKey }) {
+            let after = Array(documents[(index + 1)...])
+            if let unread = after.first(where: { !recent.contains($0.key) }) { return unread }
+            if let unread = documents.first(where: { !recent.contains($0.key) }) { return unread }
+            return nil
+        }
+        return documents.first { !recent.contains($0.key) }
+    }
+
+    private static func rotated<T>(_ values: [T], by offset: Int) -> [T] {
+        guard !values.isEmpty else { return [] }
+        let start = max(0, offset) % values.count
+        return Array(values[start...]) + Array(values[..<start])
+    }
+
+    private static func estimatedMinutes(for item: PracticeItem, fallback: Int = 5) -> Int {
+        let values = item.reviews.compactMap { $0.evidence?.minutes }.filter { $0 > 0 }.sorted()
+        guard !values.isEmpty else { return fallback }
+        let median = values[values.count / 2]
+        return Int(min(30, max(1, median)).rounded())
+    }
+
+    private static func fits(_ item: PracticeItem, _ availableMinutes: Int?) -> Bool {
+        guard let availableMinutes else { return true }
+        return estimatedMinutes(for: item) <= availableMinutes
+    }
+
     private static func fallback(_ context: StudyRecommendationContext) -> [(recommendation: StudyRecommendation, score: Int)] {
-        if let item = context.items.first(where: { $0.subject == .general }) {
+        let active = context.items.filter { !$0.isRemoved && $0.subject == .general }
+        if let item = active.filter({ fits($0, context.availableMinutes) })
+            .min(by: { estimatedMinutes(for: $0) < estimatedMinutes(for: $1) }) {
             return [(.init(id: "fallback:" + item.id.uuidString,
                            title: "做一道旧题：\(item.title)",
                            reason: "时间不多，先做一道小题热热身",
-                           minutes: 1, action: .review(item.id)), 5)]
+                           minutes: estimatedMinutes(for: item), action: .review(item.id)), 5)]
         }
         return [(.init(id: "fallback-browse", title: "浏览课程目录",
                        reason: "随便翻一翻，看到感兴趣的再开始",

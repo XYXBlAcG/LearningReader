@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>知序 · GitHub 登录</title>
+<body style="font: 16px -apple-system, sans-serif; padding: 40px; max-width: 560px; margin: auto;">
+<p id="status">正在返回知序…</p>
+<p style="color: #666; font-size: 14px;">如果没有自动跳转，请<a id="manual" href="#">点这里</a>。这个页面只负责把 GitHub 的一次性授权码转交给知序，不会保存任何信息。</p>
+<script>
+  (function () {
+    var target = "zhixu://github-oauth" + location.search;
+    document.getElementById("manual").href = target;
+    location.replace(target);
+  })();
+</script>
+</body>
+</html>

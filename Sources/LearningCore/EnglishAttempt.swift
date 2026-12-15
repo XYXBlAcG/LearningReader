@@ -69,12 +69,47 @@ public struct EnglishGrade: Codable, Equatable, Sendable {
 }
 
 public struct EnglishAttempt: Codable, Equatable, Sendable, Identifiable {
+    public enum Mode: String, Codable, CaseIterable, Sendable {
+        case exam, practice, debug
+
+        public var title: String {
+            switch self {
+            case .exam: "考试"
+            case .practice: "练习"
+            case .debug: "调试"
+            }
+        }
+
+        public var detail: String {
+            switch self {
+            case .exam: "交卷后锁定，听力按原卷规则播放"
+            case .practice: "可反复作答和播放，交卷不锁定"
+            case .debug: "可反复作答，并显示听力与状态信息"
+            }
+        }
+    }
+
     public struct PartState: Codable, Equatable, Sendable {
         public let startedAt: Date?
         public var submittedAt: Date?
         public var seconds: Int? {
             guard let startedAt, let submittedAt else { return nil }
             return Int(max(0, submittedAt.timeIntervalSince(startedAt)))
+        }
+    }
+
+    public struct AudioState: Codable, Equatable, Sendable {
+        public var started: Set<String>
+        public var completed: Set<String>
+        public var positions: [String: Double]
+        public var updatedAt: Date
+
+        public init(started: Set<String> = [], completed: Set<String> = [],
+                    positions: [String: Double] = [:], updatedAt: Date = .distantPast) {
+            self.started = started
+            self.completed = completed
+            self.positions = positions
+            self.updatedAt = updatedAt
         }
     }
 
@@ -95,9 +130,11 @@ public struct EnglishAttempt: Codable, Equatable, Sendable, Identifiable {
     public let paper: EnglishPaper
     public let createdAt: Date
     public let onPaper: Bool
+    public private(set) var mode: Mode?
     public private(set) var responses: [String: String] = [:]
     public private(set) var guesses: Set<String> = []
     public private(set) var parts: [String: PartState] = [:]
+    public private(set) var audio: AudioState?
     public private(set) var grades: [String: [EnglishGrade]] = [:]
     public private(set) var pageIDs: [String: [UUID]] = [:]
     public private(set) var selectedQuestionID: String?
@@ -114,6 +151,14 @@ public struct EnglishAttempt: Codable, Equatable, Sendable, Identifiable {
     }
 
     public var isComplete: Bool { paper.submissionParts.allSatisfy { parts[$0.id]?.submittedAt != nil } }
+
+    public var runMode: Mode { mode ?? .exam }
+
+    public mutating func setMode(_ mode: Mode?) {
+        guard self.mode != mode else { return }
+        self.mode = mode
+        updatedAt = .now
+    }
 
     public var unansweredQuestions: [EnglishPaper.Question] {
         paper.questions.filter {
@@ -220,7 +265,8 @@ public struct EnglishAttempt: Codable, Equatable, Sendable, Identifiable {
     }
 
     public mutating func submit(_ partID: String, now: Date = .now) throws {
-        guard parts[partID]?.submittedAt == nil else { return }
+        if runMode == .exam, parts[partID]?.submittedAt != nil { return }
+        guard paper.submissionParts.contains(where: { $0.id == partID }) else { throw ReaderError.invalidIndex }
         if let unfinished = paper.questions.first(where: {
             paper.part(for: $0)?.id == partID && !(pageIDs[$0.id] ?? []).isEmpty &&
             (responses[$0.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -234,14 +280,17 @@ public struct EnglishAttempt: Codable, Equatable, Sendable, Identifiable {
 
     @discardableResult
     public mutating func submitAll(now: Date = .now) throws -> [String] {
-        let remaining = paper.submissionParts.filter { parts[$0.id]?.submittedAt == nil }
-        guard !remaining.isEmpty else { return [] }
-        if let first = unansweredQuestions.first {
+        let targets = paper.submissionParts.filter { parts[$0.id]?.submittedAt == nil }
+        guard !targets.isEmpty else { return [] }
+        if runMode == .exam, let first = unansweredQuestions.first {
             throw ReaderError.course("还有未作答的题目，请先完成第 \(first.number) 题。")
         }
-        let newQuestions = paper.questions.filter(editable).map(\.id)
+        let newQuestions = paper.questions.filter {
+            guard let part = paper.part(for: $0) else { return false }
+            return targets.contains(where: { $0.id == part.id })
+        }.map(\.id)
         var next = self
-        for part in remaining { try next.submit(part.id, now: now) }
+        for part in targets { try next.submit(part.id, now: now) }
         self = next
         return newQuestions
     }
@@ -251,6 +300,75 @@ public struct EnglishAttempt: Codable, Equatable, Sendable, Identifiable {
               Set(ids).count == ids.count, ids.count <= 12 else { throw ReaderError.course("每题可附最多 12 页，交卷后保留当时的照片。") }
         pageIDs[questionID] = ids.isEmpty ? nil : ids
         updatedAt = .now
+    }
+
+    public func hasPlayedAudio(_ clipID: String) -> Bool {
+        audio?.started.contains(clipID) == true || audio?.completed.contains(clipID) == true
+    }
+
+    public func audioPosition(_ clipID: String) -> Double? {
+        audio?.positions[clipID]
+    }
+
+    public mutating func startAudio(_ clipID: String, now: Date = .now) throws {
+        guard paper.audioClips.contains(where: { $0.clip.id == clipID }) else { throw ReaderError.invalidIndex }
+        if runMode == .exam,
+           let section = paper.sections.first(where: { $0.audioClips.contains(where: { $0.id == clipID }) }),
+           let part = paper.part(containingSection: section.id),
+           parts[part.id]?.submittedAt != nil {
+            throw ReaderError.course("这部分已经交卷。")
+        }
+        if audio == nil { audio = AudioState() }
+        audio?.started.insert(clipID)
+        audio?.updatedAt = now
+        updatedAt = now
+    }
+
+    public mutating func updateAudio(_ clipID: String, position: Double, now: Date = .now) throws {
+        guard paper.audioClips.contains(where: { $0.clip.id == clipID }), position.isFinite else {
+            throw ReaderError.invalidIndex
+        }
+        if audio == nil { audio = AudioState() }
+        audio?.positions[clipID] = min(max(0, position), 86_400)
+        audio?.updatedAt = now
+        updatedAt = now
+    }
+
+    public mutating func completeAudio(_ clipID: String, now: Date = .now) throws {
+        guard paper.audioClips.contains(where: { $0.clip.id == clipID }) else { throw ReaderError.invalidIndex }
+        if audio == nil { audio = AudioState() }
+        audio?.started.insert(clipID)
+        audio?.completed.insert(clipID)
+        audio?.updatedAt = now
+        updatedAt = now
+    }
+
+    public mutating func reset(now: Date = .now) {
+        responses = [:]
+        guesses = []
+        parts = [:]
+        audio = nil
+        grades = [:]
+        pageIDs = [:]
+        selectedQuestionID = paper.questions.first?.id
+        responseDates = nil
+        updatedAt = now
+    }
+
+    public mutating func reopen(_ partID: String, now: Date = .now) throws {
+        guard runMode != .exam || paper.contentMode == .practice else {
+            throw ReaderError.course("考试模式交卷后不能重新作答。")
+        }
+        guard let part = paper.submissionParts.first(where: { $0.id == partID }) else { throw ReaderError.invalidIndex }
+        for question in paper.questions where paper.part(for: question)?.id == part.id {
+            responses[question.id] = nil
+            guesses.remove(question.id)
+            grades[question.id] = nil
+            pageIDs[question.id] = nil
+        }
+        parts[partID] = nil
+        selectedQuestionID = paper.questions.first { paper.part(for: $0)?.id == part.id }?.id
+        updatedAt = now
     }
 
     public mutating func record(_ grade: EnglishGrade, for questionID: String, now: Date = .now) throws {
@@ -287,6 +405,7 @@ public struct EnglishAttempt: Codable, Equatable, Sendable, Identifiable {
         }
         var merged = self
         if courseKey == "english-practice-samples" { merged.courseKey = incoming.courseKey }
+        if merged.mode == nil { merged.mode = incoming.mode }
         func stamp(_ attempt: Self, _ key: String) -> Date {
             attempt.responseDates?[key] ?? ((attempt.responses[key] != nil || attempt.guesses.contains(key)) ? attempt.updatedAt : .distantPast)
         }
@@ -335,6 +454,18 @@ public struct EnglishAttempt: Codable, Equatable, Sendable, Identifiable {
             }
         }
         if incoming.updatedAt > updatedAt { merged.selectedQuestionID = incoming.selectedQuestionID }
+        if let local = audio, let remote = incoming.audio {
+            var positions = local.positions
+            for (key, value) in remote.positions {
+                positions[key] = min(86_400, max(positions[key] ?? 0, value))
+            }
+            merged.audio = AudioState(started: local.started.union(remote.started),
+                                      completed: local.completed.union(remote.completed),
+                                      positions: positions,
+                                      updatedAt: max(local.updatedAt, remote.updatedAt))
+        } else if let remote = incoming.audio {
+            merged.audio = remote
+        }
         merged.updatedAt = max(updatedAt, incoming.updatedAt)
         return merged
     }
@@ -362,5 +493,13 @@ public struct EnglishAttemptStore: Sendable {
     public func save(_ attempt: EnglishAttempt) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try JSONEncoder().encode(attempt).write(to: directory.appendingPathComponent(attempt.id.uuidString + ".json"), options: .atomic)
+    }
+
+    public func delete(_ id: UUID) throws {
+        let manager = FileManager.default
+        let url = directory.appendingPathComponent(id.uuidString + ".json")
+        if manager.fileExists(atPath: url.path) { try manager.removeItem(at: url) }
+        let pages = directory.appendingPathComponent(id.uuidString, isDirectory: true)
+        if manager.fileExists(atPath: pages.path) { try manager.removeItem(at: pages) }
     }
 }

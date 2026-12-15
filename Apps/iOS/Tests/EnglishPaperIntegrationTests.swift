@@ -315,4 +315,44 @@ final class EnglishPaperIntegrationTests: XCTestCase {
         XCTAssertEqual(reopened.attempt(id)?.pageIDs["q11"], [photoID])
         XCTAssertEqual(try reopened.page(photoID, in: id).transcript, transcript.text)
     }
+
+    func testTranslationBatchRejectsMergedParagraphs() {
+        let items = (0..<3).map { EnglishTranslationParagraph(id: $0, text: "p\($0)") }
+        let merged = [EnglishTranslationParagraph(id: 0, text: "p0 p1"),
+                      EnglishTranslationParagraph(id: 2, text: "p2")]
+        XCTAssertFalse(EnglishTranslationBatch.isComplete(merged, for: items))
+    }
+
+    func testTranslationBatchMapsByIDAndFindsMissing() {
+        let items = (0..<3).map { EnglishTranslationParagraph(id: $0, text: "p\($0)") }
+        let reply = [EnglishTranslationParagraph(id: 2, text: " 译文2 "),
+                     EnglishTranslationParagraph(id: 0, text: "译文0"),
+                     EnglishTranslationParagraph(id: 1, text: " ")]
+        XCTAssertTrue(EnglishTranslationBatch.isComplete(reply, for: items))
+        let mapping = EnglishTranslationBatch.mapping(reply)
+        XCTAssertEqual(mapping[0], "译文0")
+        XCTAssertEqual(mapping[2], "译文2")
+        XCTAssertEqual(EnglishTranslationBatch.missing(in: mapping, for: items).map(\.id), [1])
+    }
+
+    func testTranslationBatchRejectsDuplicateIDs() {
+        let items = (0..<2).map { EnglishTranslationParagraph(id: $0, text: "p\($0)") }
+        let reply = [EnglishTranslationParagraph(id: 0, text: "a"),
+                     EnglishTranslationParagraph(id: 0, text: "b")]
+        XCTAssertFalse(EnglishTranslationBatch.isComplete(reply, for: items))
+        XCTAssertTrue(EnglishTranslationBatch.mapping(reply).isEmpty)
+    }
+
+    func testTranslationParagraphsNormalizeCRLFAndLoneCR() {
+        XCTAssertEqual(EnglishTranslationBatch.paragraphs(from: "a\r\n\r\nb"), ["a", "b"])
+        XCTAssertEqual(EnglishTranslationBatch.paragraphs(from: "a\r\rb"), ["a", "b"])
+    }
+
+    func testTranslationBatchNormalizesOneBasedIDs() {
+        let items = (0..<2).map { EnglishTranslationParagraph(id: $0, text: "p\($0)") }
+        let reply = [EnglishTranslationParagraph(id: 1, text: "A"),
+                     EnglishTranslationParagraph(id: 2, text: "B")]
+        let normalized = EnglishTranslationBatch.normalized(reply, for: items)
+        XCTAssertEqual(EnglishTranslationBatch.mapping(normalized), [0: "A", 1: "B"])
+    }
 }

@@ -27,6 +27,14 @@ final class StudyRecommendationTests: XCTestCase {
         .init(courseID: "course", kind: "note", path: path, title: title)
     }
 
+    private func setMinutes(_ store: PracticeStore, id: UUID, minutes: Double) throws {
+        let card = try XCTUnwrap(store.items.first { $0.id == id }?.card)
+        try store.update(id) { item in
+            item.reviews = [PracticeReview(date: Date(), grade: 3, previous: card,
+                                           evidence: .init(minutes: minutes))]
+        }
+    }
+
     func testDueReviewComesFirst() throws {
         let store = try store()
         let now = Date()
@@ -68,6 +76,23 @@ final class StudyRecommendationTests: XCTestCase {
         XCTAssertTrue(actions.contains(.classroom))
     }
 
+    func testFollowUpObstacleRecommendationRespectsTimeFilter() {
+        let now = Date()
+        let prompt = StudyFollowUpPrompt(id: "lineage:2026-12-14", title: "导数题", reason: "昨天卡在「选方法」，今天换一道题")
+        let full = StudyRecommendationEngine.make(.init(now: now, followUp: prompt))
+        guard case .followUp(let id)? = full.first?.action else {
+            return XCTFail("应优先推荐卡点练习")
+        }
+        XCTAssertEqual(id, "lineage:2026-12-14")
+        XCTAssertTrue(full.first?.title.contains("导数题") == true)
+        XCTAssertTrue(full.first?.reason.contains("选方法") == true)
+        let limited = StudyRecommendationEngine.make(.init(availableMinutes: 3, now: now, followUp: prompt))
+        XCTAssertFalse(limited.contains { item in
+            if case .followUp = item.action { return true }
+            return false
+        })
+    }
+
     func testEmptyContextSuggestsAddingACourse() {
         let result = StudyRecommendationEngine.make(.init(now: Date()))
         XCTAssertEqual(result.first?.action, .browseCourses)
@@ -83,5 +108,149 @@ final class StudyRecommendationTests: XCTestCase {
                                                           englishDue: 3, classroomDrafts: 1, now: now), limit: 3)
         XCTAssertLessThanOrEqual(result.count, 3)
         XCTAssertEqual(Set(result.map(\.id)).count, result.count)
+    }
+
+    func testRefreshRotationChangesDueCandidate() throws {
+        let store = try store()
+        let now = Date()
+        let first = try dueItem(store, title: "第一题", due: now.addingTimeInterval(-300))
+        let second = try dueItem(store, title: "第二题", due: now.addingTimeInterval(-200))
+        let third = try dueItem(store, title: "第三题", due: now.addingTimeInterval(-100))
+        let documents = [document("讲义")]
+        XCTAssertEqual(StudyRecommendationEngine.make(.init(items: store.items, documents: documents, now: now), limit: 1).first?.action,
+                       .review(first))
+        XCTAssertEqual(StudyRecommendationEngine.make(.init(items: store.items, documents: documents, now: now, rotation: 1), limit: 1).first?.action,
+                       .review(second))
+        XCTAssertEqual(StudyRecommendationEngine.make(.init(items: store.items, documents: documents, now: now, rotation: 2), limit: 1).first?.action,
+                       .review(third))
+    }
+
+    func testNextDocumentFollowsCourseOrderInsteadOfSkippingToSameKind() {
+        let note = document("笔记一", path: "a.md")
+        let exercise = StudyDocumentRef(courseID: "course", kind: "exercise", path: "b.md", title: "练习")
+        let secondNote = document("笔记二", path: "c.md")
+        let afterNote = StudyRecommendationEngine.make(.init(
+            documents: [note, exercise, secondNote],
+            now: Date(),
+            currentDocumentKey: note.key), limit: 1)
+        XCTAssertEqual(afterNote.first?.action, .openDocument(exercise))
+
+        let skippedRead = StudyRecommendationEngine.make(.init(
+            documents: [note, exercise, secondNote],
+            recentDocumentKeys: [exercise.key],
+            now: Date(),
+            currentDocumentKey: note.key), limit: 1)
+        XCTAssertEqual(skippedRead.first?.action, .openDocument(secondNote))
+    }
+
+    func testDocumentRecommendationsKeepProvidedReadingMinutes() {
+        let chapter = StudyDocumentRef(courseID: "course", kind: "note", path: "a.md",
+                                       title: "章节回顾", minutes: 7)
+        let fromChapter = StudyRecommendationEngine.make(.init(chaptersDue: [chapter], now: Date()), limit: 1)
+        XCTAssertEqual(fromChapter.first?.action, .openDocument(chapter))
+        XCTAssertEqual(fromChapter.first?.minutes, 7)
+
+        let next = StudyDocumentRef(courseID: "course", kind: "note", path: "b.md",
+                                    title: "下一节", minutes: 12)
+        let fromDocument = StudyRecommendationEngine.make(.init(documents: [next], now: Date()), limit: 1)
+        XCTAssertEqual(fromDocument.first?.action, .openDocument(next))
+        XCTAssertEqual(fromDocument.first?.minutes, 12)
+    }
+
+    func testNextDocumentFollowsCurrentPosition() {
+        let first = document("第一节", path: "a.md")
+        let second = document("第二节", path: "b.md")
+        let third = document("第三节", path: "c.md")
+        let result = StudyRecommendationEngine.make(.init(
+            documents: [first, second, third],
+            now: Date(),
+            currentDocumentKey: second.key), limit: 1)
+        XCTAssertEqual(result.first?.action, .openDocument(third))
+    }
+
+    func testNextDocumentDisappearsWhenEverythingWasRead() {
+        let first = document("第一节", path: "a.md")
+        let second = document("第二节", path: "b.md")
+        let result = StudyRecommendationEngine.make(.init(
+            documents: [first, second],
+            recentDocumentKeys: [first.key, second.key],
+            now: Date(),
+            currentDocumentKey: second.key), limit: 3)
+        XCTAssertFalse(result.contains { recommendation in
+            if case .openDocument = recommendation.action { return true }
+            return false
+        })
+    }
+
+    func testReviewEstimateUsesRecordedMinutes() throws {
+        let store = try store()
+        let now = Date()
+        let id = try dueItem(store, title: "计时题", due: now.addingTimeInterval(-100))
+        let card = try XCTUnwrap(store.items.first { $0.id == id }?.card)
+        try store.update(id) { item in
+            item.reviews = [
+                PracticeReview(date: now.addingTimeInterval(-300), grade: 3, previous: card,
+                               evidence: .init(minutes: 12)),
+                PracticeReview(date: now.addingTimeInterval(-200), grade: 3, previous: card,
+                               evidence: .init(minutes: 14)),
+                PracticeReview(date: now.addingTimeInterval(-100), grade: 3, previous: card,
+                               evidence: .init(minutes: 20))
+            ]
+        }
+        let result = StudyRecommendationEngine.make(.init(items: store.items, now: now), limit: 1)
+        XCTAssertEqual(result.first?.minutes, 14)
+    }
+
+    func testFallbackSkipsRemovedItems() throws {
+        let store = try store()
+        let active = try store.capture(title: "保留题", question: "保留题问", answer: "答", source: nil)
+        let removed = try store.capture(title: "已移除", question: "已移除问", answer: "答", source: nil)
+        try store.update(removed) { $0.removed = true }
+        let result = StudyRecommendationEngine.make(.init(items: store.items, documents: [document("长章节")],
+                                                          chaptersDue: [document("长章节")],
+                                                          availableMinutes: 5, now: Date()), limit: 1)
+        XCTAssertEqual(result.first?.action, .review(active))
+    }
+
+    func testTimeFilterChoosesShortDueItemBeforeRotation() throws {
+        let store = try store()
+        let now = Date()
+        let long = try dueItem(store, title: "长题", due: now.addingTimeInterval(-200))
+        let short = try dueItem(store, title: "短题", due: now.addingTimeInterval(-100))
+        try setMinutes(store, id: long, minutes: 20)
+        try setMinutes(store, id: short, minutes: 3)
+        let result = StudyRecommendationEngine.make(.init(items: store.items, documents: [document("讲义")],
+                                                          availableMinutes: 5, now: now), limit: 1)
+        XCTAssertEqual(result.first?.action, .review(short))
+        XCTAssertEqual(result.first?.minutes, 3)
+    }
+
+    func testEstimateClampsHugeMinutes() throws {
+        let store = try store()
+        let now = Date()
+        let id = try dueItem(store, title: "异常计时", due: now.addingTimeInterval(-100))
+        try setMinutes(store, id: id, minutes: 1e19)
+        let result = StudyRecommendationEngine.make(.init(items: store.items, now: now), limit: 1)
+        XCTAssertEqual(result.first?.action, .review(id))
+        XCTAssertEqual(result.first?.minutes, 30)
+    }
+
+    func testNotesAllReadFallsBackToExercise() {
+        let note = document("笔记", path: "a.md")
+        let exercise = StudyDocumentRef(courseID: "course", kind: "exercise", path: "b.md", title: "练习")
+        let result = StudyRecommendationEngine.make(.init(
+            documents: [note, exercise],
+            recentDocumentKeys: [note.key],
+            now: Date()), limit: 1)
+        XCTAssertEqual(result.first?.action, .openDocument(exercise))
+    }
+
+    func testChapterRotationChangesReview() {
+        let first = document("第一章", path: "a.md")
+        let second = document("第二章", path: "b.md")
+        XCTAssertEqual(StudyRecommendationEngine.make(.init(chaptersDue: [first, second], now: Date()), limit: 1).first?.action,
+                       .openDocument(first))
+        XCTAssertEqual(StudyRecommendationEngine.make(.init(chaptersDue: [first, second], now: Date(), rotation: 1), limit: 1).first?.action,
+                       .openDocument(second))
     }
 }

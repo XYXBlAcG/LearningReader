@@ -4,6 +4,7 @@ import AICore
 import Combine
 import LearningCore
 import PracticeCore
+import UniformTypeIdentifiers
 
 struct HomeAIContext {
     let title: String
@@ -28,6 +29,7 @@ struct HomeAIView: View {
     var hubTab: Binding<AssistantTab>? = nil
     var onOpenHistory: (() -> Void)? = nil
     var onHandoffToAgent: ((String) -> Void)? = nil
+    var onOpenCitation: ((AICitationSource) -> Void)? = nil
     @EnvironmentObject private var workspace: AIWorkspace
     @EnvironmentObject private var library: StudyWorkspace
     @EnvironmentObject private var practice: PracticeWorkspace
@@ -38,7 +40,15 @@ struct HomeAIView: View {
     @State private var question = ""
     @State private var includeContext = true
     @StateObject private var local = TemporaryAIChat()
-    private var conversation: AIConversation? { temporary ? local.session : (viewingOriginal ? presentedSession : nil) ?? workspace.homeConversation }
+    @ObservedObject private var relay = AssistantRelayClient.shared
+    @State private var relayConversation: AIConversation?
+    @State private var relayFallbackResult: AssistantRelayResult?
+    @State private var relayError: String?
+    @State private var choosingRelayFolder = false
+    private var conversation: AIConversation? {
+        if !temporary, let relayConversation { return relayConversation }
+        return temporary ? local.session : (viewingOriginal ? presentedSession : nil) ?? workspace.homeConversation
+    }
     private var visibleConversation: AIConversation? { choosingNew ? nil : conversation }
     @State private var choosingNew = false
     @State private var showingOriginal = false
@@ -58,8 +68,12 @@ struct HomeAIView: View {
     @State private var transcriptHeight: Double = 1
     @State private var runStartedAt: Date?
     @State private var showsContext = false
+    @AppStorage(AIAskReasoning.storageKey) private var askReasoningRaw = AIAskReasoning.defaultSelection.rawValue
 
     private var embedded: Bool { hubTab != nil }
+    private var askProfile: AIProfile? { workspace.settings.profile(forImage: false) }
+    private var reasoningProfile: AIProfile? { visibleConversation?.profile ?? askProfile }
+    private var askReasoning: AIAskReasoning { .resolved(rawValue: askReasoningRaw, for: reasoningProfile) }
 
     var body: some View {
         let _ = update
@@ -105,6 +119,42 @@ struct HomeAIView: View {
                 }
             }
             .task { if !temporary && presentedSession == nil { workspace.restoreHomeConversation() } }
+            .task { if !temporary { await relay.poll(); relay.refreshFolderName() } }
+            .onReceive(relay.$unreadResults) { if !temporary { importRelayResults($0) } }
+            .fileImporter(isPresented: $choosingRelayFolder, allowedContentTypes: [.folder]) { result in
+                switch result {
+                case .success(let url):
+                    do {
+                        try relay.chooseFolder(url)
+                        toast.show("已设置 Mac 接力文件夹", icon: "desktopcomputer")
+                        Task { await relay.poll() }
+                    } catch { relayError = error.localizedDescription }
+                case .failure(let error):
+                    relayError = error.localizedDescription
+                }
+            }
+            .alert("Mac 接力", isPresented: Binding(
+                get: { relayError != nil },
+                set: { if !$0 { relayError = nil } }
+            )) {
+                Button("知道了") { relayError = nil }
+            } message: {
+                Text(relayError ?? "")
+            }
+            .sheet(item: $relayFallbackResult) { result in
+                NavigationStack {
+                    MarkdownContentView(markdown: result.markdown ?? "")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .ignoresSafeArea(edges: .bottom)
+                        .navigationTitle(result.title ?? "Mac 的回答")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("完成") { relayFallbackResult = nil }
+                            }
+                        }
+                }
+            }
             .onChange(of: workspace.homeConversation?.id) { _, id in
                 guard embedded else { return }
                 if id == nil {
@@ -119,6 +169,7 @@ struct HomeAIView: View {
                 update &+= 1
             }
             .onChange(of: scenePhase) { _, phase in
+                if phase == .active, !temporary { Task { await relay.poll() } }
                 if !temporary && phase != .active {
                     workspace.flushHomeConversation()
                     if let conversation { library.flush(conversation.id) }
@@ -209,12 +260,19 @@ struct HomeAIView: View {
         }
         if !session.citations.isEmpty {
             DisclosureGroup("来源") {
+                Text("以下编号对应课程原文段落；未标注编号的内容由 AI 补充，请对照原文核实。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                 ForEach(session.citations) { source in
                     Button {
-                        UIPasteboard.general.string = [source.path, source.title].filter { !$0.isEmpty }.joined(separator: "\n")
-                        toast.show("已复制来源", icon: QuestionActionIcon.copy.symbol)
+                        if let onOpenCitation, source.canOpen {
+                            onOpenCitation(source)
+                        } else {
+                            UIPasteboard.general.string = [source.path, source.title].filter { !$0.isEmpty }.joined(separator: "\n")
+                            toast.show("已复制来源", icon: QuestionActionIcon.copy.symbol)
+                        }
                     } label: {
-                        LabeledContent(source.title, value: "[\(source.id)]")
+                        LabeledContent(source.title, value: source.canOpen ? "[\(source.id)]  原文 ›" : "[\(source.id)]")
                     }.buttonStyle(.plain)
                 }
             }.font(.caption)
@@ -326,6 +384,20 @@ struct HomeAIView: View {
                 .focused($typing)
                 .submitLabel(.send)
                 .onSubmit { send() }
+            if !temporary {
+                Button { sendToMac() } label: {
+                    Image(systemName: "desktopcomputer")
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 40, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || attachments.loading || visibleConversation?.running == true)
+                .accessibilityLabel("交给 Mac 回答")
+                .contextMenu {
+                    Button("选择 Mac 接力文件夹…", systemImage: "folder") { choosingRelayFolder = true }
+                }
+            }
             Button { send() } label: {
                 Image(systemName: "arrow.up.circle.fill")
                     .font(.system(size: 30))
@@ -340,7 +412,37 @@ struct HomeAIView: View {
                                      buttonSymbol: "plus.circle"))
         .safeAreaInset(edge: .top, spacing: 6) {
             VStack(alignment: .leading, spacing: 5) {
-                contextChip
+                HStack(spacing: 8) {
+                    contextChip
+                    reasoningChip
+                    if let session = visibleConversation, session.canRequestHint {
+                        Menu {
+                            ForEach(AIHintTier.allCases) { tier in
+                                Button(tier.title) {
+                                    let attempt = question.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    session.requestHint(tier, attempt: tier == .check ? attempt : nil)
+                                    if tier == .check { question = "" }
+                                }
+                            }
+                        } label: {
+                            Label("分级提示", systemImage: "lightbulb")
+                                .lineLimit(1)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(.thinMaterial, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("分级提示")
+                    }
+                    if !temporary, let status = relay.statusText {
+                        Label(status, systemImage: "desktopcomputer")
+                            .lineLimit(1)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(.thinMaterial, in: Capsule())
+                    }
+                    Spacer(minLength: 0)
+                }
                 AIQuotePreview(quote: $quote)
             }
             .font(.caption)
@@ -410,10 +512,33 @@ struct HomeAIView: View {
         return "未带入本节"
     }
 
+    private var reasoningChip: some View {
+        Menu {
+            Picker("思考强度", selection: Binding(get: { askReasoning }, set: { askReasoningRaw = $0.rawValue })) {
+                ForEach(AIAskReasoning.options(for: reasoningProfile)) { option in
+                    Text(option.title).tag(option)
+                }
+            }
+        } label: {
+            Label("思考 · " + askReasoning.title, systemImage: "brain")
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(.thinMaterial, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(reasoningProfile == nil)
+        .accessibilityLabel("思考强度")
+        .accessibilityValue(askReasoning.title)
+    }
+
     private var chatActions: some View {
         HStack(spacing: 8) {
             if !temporary, let onOpenHistory {
-                Button(action: onOpenHistory) {
+                Button {
+                    relayConversation = nil
+                    onOpenHistory()
+                } label: {
                     Image(systemName: "list.bullet")
                         .font(.subheadline.weight(.semibold))
                         .frame(width: 38, height: 38)
@@ -480,24 +605,103 @@ struct HomeAIView: View {
         }
     }
 
+    private func sendToMac() {
+        let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        guard attachments.isEmpty else {
+            relayError = "Mac 接力暂不支持图片或附件，请只发送文字问题。"
+            return
+        }
+        guard relay.isConfigured else {
+            relayError = AssistantRelayError.notConfigured.localizedDescription
+            choosingRelayFolder = true
+            return
+        }
+        let quoteText = quote.map { "引用内容：\n" + $0 }
+        let prompt = [text, quoteText].compactMap { $0 }.joined(separator: "\n\n")
+        do {
+            try relay.enqueue(prompt: prompt,
+                              document: includeContext ? context?.document : nil,
+                              title: context?.title)
+            resetComposer()
+            toast.show("已交给 Mac，等待回答", icon: "desktopcomputer")
+        } catch {
+            relayError = error.localizedDescription
+        }
+    }
+
+    private func importRelayResults(_ results: [AssistantRelayResult]) {
+        for result in results {
+            // CET artifacts are reviewed and imported from the paper library,
+            // not turned into an AI answer.
+            guard result.artifacts == nil else { continue }
+            guard relay.unreadResults.contains(where: { $0.taskID == result.taskID }) else { continue }
+            relay.consume(result)
+            switch result.status {
+            case .failed:
+                relayError = result.error ?? "Mac 未能回答这个问题。"
+                toast.show("Mac 接力失败", icon: "exclamationmark.triangle")
+            case .done:
+                guard let markdown = result.markdown?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !markdown.isEmpty else { continue }
+                let prompt = (result.prompt?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap {
+                    $0.isEmpty ? nil : $0
+                } ?? (result.title ?? "Mac 接力回答")
+                let title = (result.title?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap {
+                    $0.isEmpty ? nil : $0
+                } ?? String(prompt.prefix(60))
+                var record = StudyRecord(
+                    material: AIMaterial(title: title, text: prompt),
+                    initial: AIMessage(role: .user, text: prompt),
+                    system: "这是由 Mac 接力回答的内容。",
+                    action: AISelectionAction(title: "Mac 接力", prompt: "")
+                )
+                record.id = result.taskID
+                record.createdAt = result.completedAt
+                record.updatedAt = result.completedAt
+                var version = StudyVersion(input: [], model: "Mac", service: "Mac 接力")
+                version.answer = markdown
+                version.status = .complete
+                record.versions = [version]
+                workspace.study.save(record)
+                if !temporary, let profile = workspace.settings.profile(forImage: false),
+                   let key = try? workspace.key(for: profile) {
+                    let session = AIConversation(title: record.title, profile: profile, key: key,
+                                                 system: record.system, initial: record.initial,
+                                                 actionTitle: "Mac 接力", restored: record)
+                    relayConversation = session
+                    choosingNew = false
+                    viewingOriginal = true
+                    toast.show("Mac 已回答", icon: "desktopcomputer")
+                } else {
+                    relayFallbackResult = result
+                }
+            }
+        }
+    }
+
     private func send(_ value: String? = nil) {
         let text = (value ?? question).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !attachments.loading, !text.isEmpty || !attachments.isEmpty || quote != nil else { return }
+        if !temporary { relayConversation = nil }
         do {
             if let conversation = visibleConversation {
                 guard !conversation.running, !conversation.answer.isEmpty else { return }
+                conversation.reasoningOverride = askReasoning.reasoning(for: conversation.profile)
                 try conversation.followUp(attachments.message(text, quote: quote))
             } else {
                 let chapter = includeContext ? context : nil
                 let material = try attachments.material(text, title: chapter?.title ?? "问 AI",
                                                         context: chapter?.document ?? "", quote: quote,
                                                         chapter: chapter.map { .init(source: $0.source, title: $0.title) })
+                let reasoning = askReasoning.reasoning(for: askProfile)
                 if temporary {
                     let session = try workspace.conversation(for: material, action: .home, includeDocument: !material.document.isEmpty,
-                                                            autoSave: false, temporary: true)
+                                                            autoSave: false, temporary: true, reasoning: reasoning)
                     local.start(session)
                 } else {
-                    try workspace.beginHomeConversation(for: material, includeDocument: !material.document.isEmpty)
+                    try workspace.beginHomeConversation(for: material, includeDocument: !material.document.isEmpty,
+                                                       reasoning: reasoning)
                     viewingOriginal = false
                 }
                 choosingNew = false
@@ -517,6 +721,7 @@ struct HomeAIView: View {
     }
 
     private func newConversation() {
+        relayConversation = nil
         if temporary { local.close() }
         else { workspace.deselectHomeConversation() }
         choosingNew = true

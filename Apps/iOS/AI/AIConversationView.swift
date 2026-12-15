@@ -4,6 +4,7 @@ import AICore
 
 struct AIHost: ViewModifier {
     @ObservedObject var interaction: AIInteraction
+    var onOpenSource: ((StudySource) -> Void)? = nil
     @EnvironmentObject private var workspace: AIWorkspace
     func body(content: Content) -> some View {
         content
@@ -11,7 +12,12 @@ struct AIHost: ViewModifier {
                 if value == nil, interaction.invocation?.conversation == nil { interaction.invocation?.cancel() }
                 interaction.invocation=value
             })) { invocation in
-                AIInvocationView(invocation: invocation)
+                AIInvocationView(invocation: invocation, onOpenSource: onOpenSource.map { handler in
+                    { source in
+                        interaction.invocation = nil
+                        handler(source)
+                    }
+                })
                     .presentationDragIndicator(.visible)
             }
             .modifier(AIPhotoHost(source: $interaction.media) { interaction.explain($0, workspace: workspace) })

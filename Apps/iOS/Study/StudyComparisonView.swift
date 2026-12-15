@@ -99,6 +99,18 @@ struct ReferenceStudyView:View {
                             let source=item.source
                             interaction.explain(.init(title:item.label,text:item.request,document:study.document,question:item.question,source:source),workspace:ai)
                         }
+                        Menu("提示", systemImage: "lightbulb") {
+                            ForEach(AIHintTier.allCases) { tier in
+                                Button(tier.title) {
+                                    let material = AIMaterial(title: item.label, text: item.request,
+                                                              document: study.document, question: item.question,
+                                                              source: item.source)
+                                    interaction.begin(AISelectionCommand(action: tier.action,
+                                                                         requestsComment: tier.requestsComment,
+                                                                         load: { material }), workspace: ai)
+                                }
+                            }
+                        }
                         if library.records.contains(where:{$0.questionDigest==StudySource.hash(item.question) && $0.source?.courseID==item.source?.courseID && $0.source?.path==item.source?.path && $0.source?.anchor==item.source?.anchor}) { Button("已有讲解"){saved=true} }
                         Spacer()
                         Button("下一题"){selected+=1}.disabled(selected==study.questions.count-1)

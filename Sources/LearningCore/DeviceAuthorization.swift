@@ -18,11 +18,13 @@ public struct DeviceChallenge: Decodable, Sendable {
 
 public enum AuthorizationError: LocalizedError {
     case invalidClient, declined, expired, invalidResponse
+    case oauth(String)
     public var errorDescription: String? {
         switch self {
         case .invalidClient: return "请检查 GitHub App 的 Client ID，并在该应用设置中启用 Device Flow。"
         case .declined: return "你已取消 GitHub 授权。"
         case .expired: return "授权已过期，请重新登录 GitHub。"
+        case .oauth(let message): return "GitHub 登录失败：\(message)"
         case .invalidResponse: return "GitHub 授权响应无效，请稍后重试。"
         }
     }

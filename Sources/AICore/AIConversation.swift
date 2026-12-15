@@ -33,14 +33,18 @@ public final class AIConversation:ObservableObject,Identifiable {
     public var transcript:String {current?.transcript ?? ""}
     public var chatTurns: [AIChatTurn] { AIChatTurn.thread(question: record.initial.displayMarkdown(fallback: record.question), input: current?.input ?? [], answer: answer) }
     public let socratic:Bool
+    public let initialHintLevel: AIHintTier?
     public let citationSources:[AICitationSource]
     public var canContinueHint:Bool {!running && !answer.isEmpty && current?.stage == .hint}
+    public var canRequestHint:Bool {!running && !answer.isEmpty}
+    public var currentHintLevel: AIHintTier? {current?.hintLevel}
     public var citations:[AICitationSource] {current?.citations ?? []}
     public var currentVersion: StudyVersion? { current }
     private var selectedVersionID:UUID?
     private var currentIndex:Int? {if let selectedVersionID {return record.versions.firstIndex{$0.id==selectedVersionID}};return record.versions.indices.last}
     private var current:StudyVersion? {currentIndex.map{record.versions[$0]}}
     public var supportsInteractiveChoices = false
+    public var reasoningOverride: AIReasoning?
     public var onUpdate:((StudyRecord)->Void)?
     public var onUsage:((AIUsage,StudyVersion)->Void)?
     private let client:AIClient
@@ -48,14 +52,24 @@ public final class AIConversation:ObservableObject,Identifiable {
     private var task:Task<Void,Never>?
     private var generation=UUID()
 
-    public init(title:String,profile:AIProfile,key:String,system:String,initial:AIMessage,actionTitle:String="讲一讲",client:AIClient=AIClient(),material:AIMaterial?=nil,action:AISelectionAction?=nil,socratic:Bool=false,citationSources:[AICitationSource]=[],restored:StudyRecord?=nil,selectedVersionID:UUID?=nil) {
+    public init(title:String,profile:AIProfile,key:String,system:String,initial:AIMessage,actionTitle:String="讲一讲",client:AIClient=AIClient(),material:AIMaterial?=nil,action:AISelectionAction?=nil,socratic:Bool=false,citationSources:[AICitationSource]=[],restored:StudyRecord?=nil,selectedVersionID:UUID?=nil,reasoning:AIReasoning?=nil,hintLevel:AIHintTier?=nil) {
         self.selectedVersionID=selectedVersionID
-        self.client=client;self.profile=profile;self.key=key;self.socratic=socratic
-        var value=restored ?? StudyRecord(material:material ?? AIMaterial(title:title,text:title),initial:initial,system:system,action:action ?? AISelectionAction(title:actionTitle,prompt:""))
+        self.client=client;self.profile=profile;self.key=key;self.socratic=socratic;self.reasoningOverride=reasoning
+        let incomingSystem = system.isEmpty ? (restored?.system ?? "") : system
+        let initialLevel = hintLevel
+            ?? AIContextBuilder.detectedHintLevel(in: incomingSystem)
+            ?? restored?.action.hintTier
+            ?? restored?.versions.reversed().compactMap(\.hintLevel).first
+        self.initialHintLevel = initialLevel
+        var value=restored ?? StudyRecord(material:material ?? AIMaterial(title:title,text:title),initial:initial,system:incomingSystem,action:action ?? AISelectionAction(title:actionTitle,prompt:""))
         self.citationSources=value.citationSources ?? citationSources
         if !self.citationSources.isEmpty {value.citationSources=self.citationSources}
         record=value;id=value.id
-        record.system=system
+        var baseSystem = AIContextBuilder.strippingHintInstruction(from: incomingSystem)
+        if initialLevel != nil {
+            baseSystem = AIContextBuilder.strippingPrompt(value.action.prompt, from: baseSystem)
+        }
+        record.system=baseSystem
     }
     public func stop() { endGeneration(status: .stopped, issue: nil) }
 
@@ -80,34 +94,72 @@ public final class AIConversation:ObservableObject,Identifiable {
     }
     public func retry() {
         if resumeInterrupted() { return }
-        generate(input:current?.input ?? [], stage:current?.stage ?? (socratic ? .hint:nil))
+        let level = current?.hintLevel ?? initialHintLevel
+        let stage = current?.stage ?? level.map { $0 == .full ? .full : .hint } ?? (socratic ? .hint : nil)
+        generate(input:current?.input ?? [], stage:stage, hintLevel:level)
     }
     public func continueExplanation() {
         guard canContinueHint,let current else{return}
         let request="我已经思考过上面的提示。请给出完整、严谨的解答，包含必要推导、结论和易错点。"
         let input=current.input+[.init(role:.assistant,text:current.answer),.init(role:.user,text:request)]
-        do{try AIInputBudget.validate([record.initial]+input);generate(input:input,stage:.full)}
+        do{try AIInputBudget.validate([record.initial]+input);generate(input:input,stage:.full,hintLevel:.full)}
         catch {
             if let index=currentIndex {record.versions[index].issue=error.localizedDescription;publish()}
         }
     }
-    private func generate(input:[AIMessage],stage:StudyStage?=nil,resuming:Int?=nil) {
+
+    public func requestHint(_ tier: AIHintTier, attempt: String? = nil) {
+        guard canRequestHint, let current else { return }
+        var parts = [tier.prompt]
+        let trimmed = attempt?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !trimmed.isEmpty {
+            parts.append("我的思路或作答：\n" + String(trimmed.prefix(4_000)))
+        }
+        let input = current.input + [.init(role: .assistant, text: current.answer),
+                                     .init(role: .user, text: parts.joined(separator: "\n\n"))]
+        do {
+            try AIInputBudget.validate([record.initial] + input)
+            generate(input: input, stage: tier == .full ? .full : .hint, hintLevel: tier)
+        } catch {
+            if let index = currentIndex {
+                record.versions[index].issue = error.localizedDescription
+                publish()
+            }
+        }
+    }
+    private func generate(input:[AIMessage],stage:StudyStage?=nil,hintLevel:AIHintTier?=nil,resuming:Int?=nil) {
         stop()
         thinking=false;thoughtCompleted=false
         interruption = nil
         let index = resuming ?? record.versions.count
+        let effectiveHintLevel: AIHintTier?
+        if let hintLevel {
+            effectiveHintLevel = hintLevel
+        } else if let resuming {
+            effectiveHintLevel = record.versions[resuming].hintLevel ?? initialHintLevel
+        } else {
+            effectiveHintLevel = current?.hintLevel
+                ?? record.versions.reversed().compactMap(\.hintLevel).first
+                ?? initialHintLevel
+        }
         if resuming != nil {
             record.versions[index].status = .generating
             record.versions[index].issue = nil
+            if record.versions[index].hintLevel == nil {
+                record.versions[index].hintLevel = effectiveHintLevel
+            }
         } else {
             selectedVersionID = nil
-            record.versions.append(.init(input:input,model:profile.modelID,service:profile.name,stage:stage))
+            var version = StudyVersion(input:input,model:profile.modelID,service:profile.name,stage:stage)
+            version.hintLevel = effectiveHintLevel
+            record.versions.append(version)
         }
         publish()
         let token=generation
         let interactive = supportsInteractiveChoices
-        let system = record.system + (interactive ? "\n\n" + AIPracticePrompts.interactiveChoices : "")
-        let request=AIRequest(profile:profile,key:key,system:system,messages:[record.initial]+input,sessionID:id.uuidString)
+        var system = AIContextBuilder.applyingHintLevel(effectiveHintLevel, to: record.system)
+        if interactive { system += "\n\n" + AIPracticePrompts.interactiveChoices }
+        let request=AIRequest(profile:profile,key:key,system:system,messages:[record.initial]+input,sessionID:id.uuidString,reasoning:reasoningOverride)
         task=Task { [weak self,client] in
             do {
                 let usage = try await client.generate(request,onThinking:{ [weak self] text in
@@ -132,7 +184,7 @@ public final class AIConversation:ObservableObject,Identifiable {
                 if interactive, parsed.invalid || (requested && parsed.quiz == nil) {
                     let messages = [AIMessage(role: .user, text: AIPracticePrompts.repairChoices + "\n\n" + original)]
                     let repair = AIRequest(profile: self.profile, key: self.key, system: AIPracticePrompts.interactiveChoices,
-                                           messages: messages, sessionID: UUID().uuidString)
+                                           messages: messages, sessionID: UUID().uuidString, reasoning: self.reasoningOverride)
                     let repaired = AIQuizRepairResponse()
                     let repairUsage = try? await client.generate(repair, onText: { await repaired.replace($0) })
                     guard self.generation == token else { return }
@@ -171,7 +223,7 @@ public final class AIConversation:ObservableObject,Identifiable {
         messages.append(.init(role:.assistant,text:currentAnswer))
         messages.append(.init(role:.user,text:instruction))
         try AIInputBudget.validate(messages)
-        return AIRequest(profile:profile,key:key,system:record.system+"\n\n"+AIPrompts.studyItems,messages:messages,sessionID:id.uuidString)
+        return AIRequest(profile:profile,key:key,system:record.system+"\n\n"+AIPrompts.studyItems,messages:messages,sessionID:id.uuidString,reasoning:reasoningOverride)
     }
     public func followUp(_ text:String) {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -48,6 +48,7 @@ public struct StudyVersion:Codable,Equatable,Identifiable,Sendable {
     public var answer=""
     public var status:StudyStatus = .generating
     public var stage:StudyStage?
+    public var hintLevel:AIHintTier?
     public var citations:[AICitationSource]?
     public var issue:String?
     public var model:String

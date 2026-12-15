@@ -52,6 +52,14 @@ struct EnglishExportView:View {
 
     private var source:EnglishPaper? {workspace.attempt(attemptID)?.paper}
 
+    private var materialCount:Int {
+        guard includeMaterials, let source else {return 0}
+        let sections=source.sections.filter { section in
+            source.questions.contains { selected.contains($0.id) && $0.section.id == section.id }
+        }
+        return Set(sections.compactMap(\.materialID)).count
+    }
+
     private var missingAnswers:[String] {
         guard let source else {return []}
         return source.questions.filter {question in
@@ -74,6 +82,14 @@ struct EnglishExportView:View {
                         .disabled(output == .answers)
                     Text("答题卡按题型生成：选择题使用实际选项字母，填空题留横线，翻译与写作留答题行。")
                         .font(.caption).foregroundStyle(.secondary)
+                    if output != .answers {
+                        Text("将导出 \(selected.count) 道题" + (materialCount > 0 ? " · \(materialCount) 篇阅读材料" : ""))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if output != .answers, !includeMaterials {
+                        Text("阅读材料已关闭，导出的 PDF 里不会出现文章。")
+                            .font(.caption).foregroundStyle(.orange)
+                    }
                 }.disabled(generating)
                 Section("题目与按篇选择") {
                     if let source {
@@ -158,6 +174,9 @@ struct EnglishExportView:View {
                                                  includeMaterials:includeMaterials,showMeta:showMeta)
             }
             guard !content.isEmpty else {issue="所选内容没有可打印的题目或答案。";return}
+            if output != .answers, !content.contains(where: \.isQuestion) {
+                issue="导出的题面为空，请重新勾选题目。";return
+            }
             let appendix=output.appendsAnswers ? EnglishPaperPrint.solutions(source,selected:selected) : []
             let card=(answerSheet && output != .answers) ? EnglishPaperPrint.answerCard(source,selected:selected) : []
             if answerSheet,output != .answers,card.isEmpty {issue="所选题目没有可生成的答题卡内容。";return}

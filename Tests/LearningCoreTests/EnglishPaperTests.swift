@@ -192,6 +192,46 @@ final class EnglishPaperTests: XCTestCase {
         }
     }
 
+    func testPracticeModeAllowsBlankSubmissionAndReopening() throws {
+        let paper = try XCTUnwrap(EnglishPaper.read(markdown: fixture))
+        var attempt = EnglishAttempt(courseKey: "english", paper: paper)
+        XCTAssertEqual(attempt.runMode, .exam)
+        attempt.setMode(.practice)
+        XCTAssertEqual(attempt.runMode, .practice)
+        try attempt.answer("p-b", to: "q1")
+        try attempt.submitAll()
+        XCTAssertTrue(attempt.isComplete)
+        XCTAssertEqual(attempt.results.map(\.status), [.correct, .unanswered, .unanswered, .unanswered])
+
+        let decoded = try JSONDecoder().decode(EnglishAttempt.self, from: JSONEncoder().encode(attempt))
+        XCTAssertEqual(decoded.runMode, .practice)
+        try attempt.reopen("reading")
+        XCTAssertNil(attempt.parts["reading"])
+        XCTAssertNil(attempt.responses["q1"])
+        XCTAssertEqual(attempt.runMode, .practice)
+        XCTAssertTrue(attempt.editable(paper.questions[0]))
+    }
+
+    func testResetClearsProgressButKeepsModeAndIdentity() throws {
+        let paper = try XCTUnwrap(EnglishPaper.read(markdown: fixture))
+        var attempt = EnglishAttempt(courseKey: "english", paper: paper)
+        attempt.setMode(.debug)
+        let id = attempt.id
+        try attempt.answer("p-b", to: "q1")
+        try attempt.submit("reading")
+        XCTAssertNotNil(attempt.parts["reading"]?.submittedAt)
+        attempt.reset()
+        XCTAssertEqual(attempt.id, id)
+        XCTAssertEqual(attempt.courseKey, "english")
+        XCTAssertEqual(attempt.paper, paper)
+        XCTAssertEqual(attempt.runMode, .debug)
+        XCTAssertTrue(attempt.responses.isEmpty)
+        XCTAssertTrue(attempt.parts.isEmpty)
+        XCTAssertTrue(attempt.guesses.isEmpty)
+        XCTAssertEqual(attempt.selectedQuestionID, paper.questions.first?.id)
+        XCTAssertTrue(attempt.editable(paper.questions[0]))
+    }
+
     func testRejectsConflictingKeysAndDoesNotParseNestedExamples() throws {
         XCTAssertThrowsError(try EnglishPaper.read(markdown: fixture.replacingOccurrences(of: #""correctChoiceID":"p-a""#, with: #""correctChoiceID":"p-b""#)))
         XCTAssertThrowsError(try EnglishPaper.read(markdown: fixture + "\n" + fixture))

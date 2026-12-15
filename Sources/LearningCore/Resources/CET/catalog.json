@@ -1,0 +1,2262 @@
+{
+  "sessions": [
+    {
+      "band": "cet4",
+      "year": 2026,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet4-2026-06-1",
+          "title": "2026 年 6 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2026.06/真题PDF/cet4_2026_06_1.pdf",
+          "answerPath": "四级真题/2026.06/答案解析/2026年6月四级参考答案（卷面对照校对版）.md",
+          "audioPath": null,
+          "paperSHA": "a876c1acac3b92ce384d6e6f17f4b46a0cf0ad34",
+          "paperBytes": 232067,
+          "answerSHA": "283508093cc3013f0dc0ca5f544ed0602743c5ed",
+          "answerBytes": 7454
+        },
+        {
+          "id": "cet4-2026-06-2",
+          "title": "2026 年 6 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2026.06/真题PDF/cet4_2026_06_2.pdf",
+          "answerPath": "四级真题/2026.06/答案解析/2026年6月四级参考答案（卷面对照校对版）.md",
+          "audioPath": null,
+          "paperSHA": "3b989f6298634e7ab9ab733cf025706b5aa431ef",
+          "paperBytes": 233341,
+          "answerSHA": "283508093cc3013f0dc0ca5f544ed0602743c5ed",
+          "answerBytes": 7454
+        },
+        {
+          "id": "cet4-2026-06-3",
+          "title": "2026 年 6 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2026.06/真题PDF/cet4_2026_06_3.pdf",
+          "answerPath": "四级真题/2026.06/答案解析/2026年6月四级参考答案（卷面对照校对版）.md",
+          "audioPath": null,
+          "paperSHA": "cda5674b3377e1669002404209312464a7a6f4ab",
+          "paperBytes": 210208,
+          "answerSHA": "283508093cc3013f0dc0ca5f544ed0602743c5ed",
+          "answerBytes": 7454
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2026,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet6-2026-06-1",
+          "title": "2026 年 6 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2026.06/真题PDF/cet6_2026_06_1.pdf",
+          "answerPath": "六级真题/2026.06/答案解析/cet6_2026_06_1_ans.pdf",
+          "audioPath": "六级真题/2026.06/听力音频/2026年6月六级听力音频.mp3",
+          "paperSHA": "376f5d6e200e3617ea2feb5f4c0a244314c20e99",
+          "paperBytes": 1352512,
+          "answerSHA": "31f0b361aee4f6fd56a4b5d1dd280905c311a36f",
+          "answerBytes": 755313,
+          "audioSHA": "5a5b177dabe2663ffbc081c4e6a780572f2796ae",
+          "audioBytes": 20225317
+        },
+        {
+          "id": "cet6-2026-06-2",
+          "title": "2026 年 6 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2026.06/真题PDF/cet6_2026_06_2.pdf",
+          "answerPath": "六级真题/2026.06/答案解析/cet6_2026_06_2_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "0e3d86393018110cf61d7c4ee71e3aa3053a1f66",
+          "paperBytes": 1362228,
+          "answerSHA": "3cc05ab2abd750048e67d4fe6b5096b54e18b5b4",
+          "answerBytes": 758472
+        },
+        {
+          "id": "cet6-2026-06-3",
+          "title": "2026 年 6 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2026.06/真题PDF/cet6_2026_06_3.pdf",
+          "answerPath": "六级真题/2026.06/答案解析/cet6_2026_06_3_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "8c3b327235be02f47c01c652421ac78ccddce20e",
+          "paperBytes": 987676,
+          "answerSHA": "a06a8f970a0f89efe6ac9081e4e4a0f38b6ede7a",
+          "answerBytes": 763975
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2025,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet4-2025-12-1",
+          "title": "2025 年 12 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2025.12/真题PDF/cet4_2025_12_1.pdf",
+          "answerPath": "四级真题/2025.12/答案解析/cet4_2025_12_1_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "cd57d9948bd3617aa9a25865353e0b7bcf74d54d",
+          "paperBytes": 312784,
+          "answerSHA": "122620f5aaf143836a45351c31e422a9c3bbe8a2",
+          "answerBytes": 4391938
+        },
+        {
+          "id": "cet4-2025-12-2",
+          "title": "2025 年 12 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2025.12/真题PDF/cet4_2025_12_2.pdf",
+          "answerPath": "四级真题/2025.12/答案解析/cet4_2025_12_2_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "b5477b31807efd2147450044a481682650f097d8",
+          "paperBytes": 317605,
+          "answerSHA": "b141e2cfc0ed3a8f0e70ad00395f5f16b9d6d970",
+          "answerBytes": 4428826
+        },
+        {
+          "id": "cet4-2025-12-3",
+          "title": "2025 年 12 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2025.12/真题PDF/cet4_2025_12_3.pdf",
+          "answerPath": "四级真题/2025.12/答案解析/cet4_2025_12_3_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "9ab77f6a86e6a19b070de413d324773829cc5f66",
+          "paperBytes": 291007,
+          "answerSHA": "f8b7d16d303ae89728b8189ae83c58d6cfc9fd9c",
+          "answerBytes": 2745027
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2025,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet6-2025-12-1",
+          "title": "2025 年 12 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2025.12/真题PDF/cet6_2025_12_1.pdf",
+          "answerPath": "六级真题/2025.12/答案解析/cet6_2025_12_1_ans.pdf",
+          "audioPath": "六级真题/2025.12/听力音频/2025年12月六级听力第1套.mp3",
+          "paperSHA": "188782f2637afee920970574c6c23c6714a7de6b",
+          "paperBytes": 1381327,
+          "answerSHA": "ac8bd9a619653d87ea892693eba7263c14ef4b33",
+          "answerBytes": 862422,
+          "audioSHA": "dc29d38b4256cc58af004f2e4c401fafac9515ca",
+          "audioBytes": 37060775
+        },
+        {
+          "id": "cet6-2025-12-2",
+          "title": "2025 年 12 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2025.12/真题PDF/cet6_2025_12_2.pdf",
+          "answerPath": "六级真题/2025.12/答案解析/cet6_2025_12_2_ans.pdf",
+          "audioPath": "六级真题/2025.12/听力音频/2025年12月六级听力第2套.mp3",
+          "paperSHA": "0b83f862c335ec0b67b78b10a65deca620cb0a8c",
+          "paperBytes": 1346926,
+          "answerSHA": "c5b056d4c34203368e4e3b88e1ec3be0a937cfa4",
+          "answerBytes": 900644,
+          "audioSHA": "882e41a5dd750da371a33d0a78bc5e9a05a5df7d",
+          "audioBytes": 25163452
+        },
+        {
+          "id": "cet6-2025-12-3",
+          "title": "2025 年 12 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2025.12/真题PDF/cet6_2025_12_3.pdf",
+          "answerPath": "六级真题/2025.12/答案解析/cet6_2025_12_3_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "378000b31b0e3ce981203e916583d5fb52474db7",
+          "paperBytes": 1039500,
+          "answerSHA": "914f1ad6908feb838deee5c39b3ebf7d66f80237",
+          "answerBytes": 716009
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2025,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet4-2025-06-1",
+          "title": "2025 年 6 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2025.06/真题PDF/cet4_2025_06_1.pdf",
+          "answerPath": "四级真题/2025.06/答案解析/cet4_2025_06_1_ans.pdf",
+          "audioPath": "四级真题/2025.06/听力音频/2025年6月四级音频1.MP3",
+          "paperSHA": "e43298eb3fe61677156d2943d094261061f89e21",
+          "paperBytes": 366427,
+          "answerSHA": "d8a12b763cf503e69dd524749bd748833090263d",
+          "answerBytes": 4459701,
+          "audioSHA": "c25fa0e4a2a574f8c7c224c8a8986553d14b0bb7",
+          "audioBytes": 15273895
+        },
+        {
+          "id": "cet4-2025-06-2",
+          "title": "2025 年 6 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2025.06/真题PDF/cet4_2025_06_2.pdf",
+          "answerPath": "四级真题/2025.06/答案解析/cet4_2025_06_2_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "29d0cfa33049c8a32d5511b42848693b0c462086",
+          "paperBytes": 347511,
+          "answerSHA": "cdf8866253dcc633029574f67943837c4c00b29b",
+          "answerBytes": 3800243
+        },
+        {
+          "id": "cet4-2025-06-3",
+          "title": "2025 年 6 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2025.06/真题PDF/cet4_2025_06_3.pdf",
+          "answerPath": "四级真题/2025.06/答案解析/cet4_2025_06_3_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "70f56be432dd28a1e7f875dd6c0945dd6f42e203",
+          "paperBytes": 322504,
+          "answerSHA": "cbad1e989c956dfe957dfff24285ef0fbfee967e",
+          "answerBytes": 2364225
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2025,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet6-2025-06-1",
+          "title": "2025 年 6 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2025.06/真题PDF/2025.06六级真题第1套.pdf",
+          "answerPath": "六级真题/2025.06/答案解析/2025.06英语六级解析第1套.pdf",
+          "audioPath": "六级真题/2025.06/听力音频/2025年6月六级音频1.MP3",
+          "paperSHA": "86a2bcf81d6f48ffb663c94a0ca2058db98f4108",
+          "paperBytes": 35202278,
+          "answerSHA": "8935ad324ec1fe5382aa427185d9cc91ec3e0694",
+          "answerBytes": 44835252,
+          "audioSHA": "72ad0a1524bc7229167c2c1cc22eb96cf1019992",
+          "audioBytes": 18501013
+        },
+        {
+          "id": "cet6-2025-06-2",
+          "title": "2025 年 6 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2025.06/真题PDF/2025.06六级真题第2套.pdf",
+          "answerPath": "六级真题/2025.06/答案解析/2025.06英语六级解析第2套.pdf",
+          "audioPath": null,
+          "paperSHA": "8c8fa29bd21904e05ca8fd56e6794b71b42b232f",
+          "paperBytes": 33581242,
+          "answerSHA": "0103503bafff0b5e91046ab325d8da849b6b9708",
+          "answerBytes": 43150994
+        },
+        {
+          "id": "cet6-2025-06-3",
+          "title": "2025 年 6 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2025.06/真题PDF/2025.06六级真题第3套.pdf",
+          "answerPath": "六级真题/2025.06/答案解析/2025.06英语六级解析第3套.pdf",
+          "audioPath": null,
+          "paperSHA": "3915e58256521c5c8958142d9eb213189b5cb16c",
+          "paperBytes": 26671249,
+          "answerSHA": "7efd702706ed838ce1b086ac3e5fbb07b18c4dd7",
+          "answerBytes": 22434402
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2024,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet4-2024-12-1",
+          "title": "2024 年 12 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2024.12/真题PDF/cet4_2024_12_1.pdf",
+          "answerPath": "四级真题/2024.12/答案解析/cet4_2024_12_1_ans.pdf",
+          "audioPath": "四级真题/2024.12/听力音频/2024年12月英语四级听力（第一套）.mp3",
+          "paperSHA": "5aed29cc006f8fdcf1e61411808f4c24453eb3c4",
+          "paperBytes": 368437,
+          "answerSHA": "61361e8e4634a104431471d94ccf218fc06f8d38",
+          "answerBytes": 4333246,
+          "audioSHA": "9a71561e1a89dc2fc9bc247c1c432e7f75a4a4c3",
+          "audioBytes": 7025520,
+          "answerSummaryPath": "四级真题/2024.12/答案解析/2024年12月四级真题原卷及答案（第1套）.pdf",
+          "answerSummarySHA": "bc0b69f0dab5b9549ce4839018c9bfac9208bf62",
+          "answerSummaryBytes": 6268031
+        },
+        {
+          "id": "cet4-2024-12-2",
+          "title": "2024 年 12 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2024.12/真题PDF/cet4_2024_12_2.pdf",
+          "answerPath": "四级真题/2024.12/答案解析/cet4_2024_12_2_ans.pdf",
+          "audioPath": "四级真题/2024.12/听力音频/2024年12月英语四级听力（第二套）.mp3",
+          "paperSHA": "58a32fb2ab460b3c875ef47e06919feae991444f",
+          "paperBytes": 342476,
+          "answerSHA": "bcd7f946932eed4c3c1884a1c540ffeec282890b",
+          "answerBytes": 4598420,
+          "audioSHA": "aeb6092d6bf8edb2c5e11ec02958f295d7f50449",
+          "audioBytes": 10819336,
+          "answerSummaryPath": "四级真题/2024.12/答案解析/2024年12月四级真题原卷及答案（第2套）.pdf",
+          "answerSummarySHA": "7a525b86c3b79cf27eb234f2f6fb9f193d1b5270",
+          "answerSummaryBytes": 6681639
+        },
+        {
+          "id": "cet4-2024-12-3",
+          "title": "2024 年 12 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2024.12/真题PDF/cet4_2024_12_3.pdf",
+          "answerPath": "四级真题/2024.12/答案解析/cet4_2024_12_3_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "c536548faf454d4c0b60ac0e189717df069f4da3",
+          "paperBytes": 310643,
+          "answerSHA": "0530d6bfee93cd48323dc8dde60e1baf5297f83b",
+          "answerBytes": 2634305
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2024,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet6-2024-12-1",
+          "title": "2024 年 12 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2024.12/真题PDF/2024.12六级真题第1套.pdf",
+          "answerPath": "六级真题/2024.12/答案解析/2024.12英语六级解析第1套.pdf",
+          "audioPath": "六级真题/2024.12/听力音频/2024年12月六级听力音频第1套.mp3",
+          "paperSHA": "36f1008dd916e65aed7dd8ad05cdd7416468662d",
+          "paperBytes": 1057885,
+          "answerSHA": "8280e9f39c1f167287e87d4b0a6f6d0530b09fd9",
+          "answerBytes": 37651307,
+          "audioSHA": "dd4324a30fa2843189347c91620805079818c76c",
+          "audioBytes": 70863497
+        },
+        {
+          "id": "cet6-2024-12-2",
+          "title": "2024 年 12 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2024.12/真题PDF/2024.12六级真题第2套.pdf",
+          "answerPath": "六级真题/2024.12/答案解析/2024.12英语六级解析第2套.pdf",
+          "audioPath": "六级真题/2024.12/听力音频/2024年12月六级听力音频第2套.mp3",
+          "paperSHA": "542efee098efc8e6d9114f4f9b5342f41c4656ee",
+          "paperBytes": 1040345,
+          "answerSHA": "8367fdc7b99f8f501ed1978ceba6467f7d401568",
+          "answerBytes": 37222607,
+          "audioSHA": "31da51c0d7324cf12e034dce60a45f5b8ceec419",
+          "audioBytes": 27895942
+        },
+        {
+          "id": "cet6-2024-12-3",
+          "title": "2024 年 12 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2024.12/真题PDF/2024.12六级真题第3套.pdf",
+          "answerPath": "六级真题/2024.12/答案解析/2024.12英语六级解析第3套.pdf",
+          "audioPath": "六级真题/2024.12/听力音频/提示：第3套音频看第3套真题卷说明.txt",
+          "paperSHA": "34a5ff3822e78ee6621f0bad86629515470c9149",
+          "paperBytes": 863504,
+          "answerSHA": "c9f0e3406a992424887583447e5ae95eb5d80a81",
+          "answerBytes": 22996178,
+          "audioSHA": "90a9e3a97e01083945723c8eb9eb0f34ceae56d2",
+          "audioBytes": 114
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2024,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet4-2024-06-1",
+          "title": "2024 年 6 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2024.06/真题PDF/cet4_2024_06_1.pdf",
+          "answerPath": "四级真题/2024.06/答案解析/cet4_2024_06_1_ans.pdf",
+          "audioPath": "四级真题/2024.06/听力音频/2024年6月四级真题（第1套）.mp3",
+          "paperSHA": "3c336c042fb5db82ceed0a1a02cea7efbe5c69a1",
+          "paperBytes": 347606,
+          "answerSHA": "9536d630f5074a786d580b796e592364bb2d0b36",
+          "answerBytes": 3213851,
+          "audioSHA": "c84f9ec85425592e0f364c4bb0607061f29443fb",
+          "audioBytes": 22562096,
+          "answerSummaryPath": "四级真题/2024.06/答案解析/2024年06月四级考试真题答案速查（第1套）.pdf",
+          "answerSummarySHA": "1f872f05d27b78ec1883a074ffbbd74683155cd0",
+          "answerSummaryBytes": 343962
+        },
+        {
+          "id": "cet4-2024-06-2",
+          "title": "2024 年 6 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2024.06/真题PDF/cet4_2024_06_2.pdf",
+          "answerPath": "四级真题/2024.06/答案解析/cet4_2024_06_2_ans.pdf",
+          "audioPath": "四级真题/2024.06/听力音频/2024年6月四级真题（第2套）.mp3",
+          "paperSHA": "1ec8be3d8d31388c6016fe46b7ff7cc946477603",
+          "paperBytes": 346840,
+          "answerSHA": "d3f382256c05ada386d1505440f255794f2d9217",
+          "answerBytes": 3042257,
+          "audioSHA": "1e15b0202054d796cec53c9cb115b7c075f7804e",
+          "audioBytes": 22652772,
+          "answerSummaryPath": "四级真题/2024.06/答案解析/2024年06月四级考试真题答案速查（第2套）.pdf",
+          "answerSummarySHA": "934f86b3ac231ea2539a02cfdaed804d24aac0b2",
+          "answerSummaryBytes": 341885
+        },
+        {
+          "id": "cet4-2024-06-3",
+          "title": "2024 年 6 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2024.06/真题PDF/cet4_2024_06_3.pdf",
+          "answerPath": "四级真题/2024.06/答案解析/cet4_2024_06_3_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "0f1e359a942e604aae6cff44f8f878d5643ac0ad",
+          "paperBytes": 314753,
+          "answerSHA": "0b35cfd6cf1c8b392ced1e3e08e4c4766d948d4a",
+          "answerBytes": 2041911,
+          "answerSummaryPath": "四级真题/2024.06/答案解析/2024年06月四级考试真题答案速查（第3套）.pdf",
+          "answerSummarySHA": "ff8dd883edeb5f4112a26b71592f070cd9287631",
+          "answerSummaryBytes": 323814
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2023,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet4-2023-12-1",
+          "title": "2023 年 12 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2023.12/真题PDF/cet4_2023_12_1.pdf",
+          "answerPath": "四级真题/2023.12/答案解析/cet4_2023_12_1_ans.pdf",
+          "audioPath": "四级真题/2023.12/听力音频/2023年12月四级听力音频第1套.mp3",
+          "paperSHA": "548fa782c5728fc65e6c6f202935d996eaa08c2f",
+          "paperBytes": 1530495,
+          "answerSHA": "19b89fe8a356f5c3789aa66853bf7dc2c7d24806",
+          "answerBytes": 4121808,
+          "audioSHA": "4166d4ad7f35808a04e131a30bf5e2a175e3a719",
+          "audioBytes": 23778228
+        },
+        {
+          "id": "cet4-2023-12-2",
+          "title": "2023 年 12 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2023.12/真题PDF/cet4_2023_12_2.pdf",
+          "answerPath": "四级真题/2023.12/答案解析/cet4_2023_12_2_ans.pdf",
+          "audioPath": "四级真题/2023.12/听力音频/2023年12月四级听力音频第2套.mp3",
+          "paperSHA": "3d66d0e4f569a6bf20b650a2cad31563d9bcd104",
+          "paperBytes": 1473673,
+          "answerSHA": "d33df0a73a6903c1e8fd0999285ca78296bf3476",
+          "answerBytes": 4020950,
+          "audioSHA": "f2844004747edef528c7624aeb227497754e511a",
+          "audioBytes": 59754825
+        },
+        {
+          "id": "cet4-2023-12-3",
+          "title": "2023 年 12 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2023.12/真题PDF/cet4_2023_12_3.pdf",
+          "answerPath": "四级真题/2023.12/答案解析/cet4_2023_12_3_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "f2cbc74ef95b0d04ea322cc23d088d7c4b8270f3",
+          "paperBytes": 1128404,
+          "answerSHA": "5f16dbb1c5c05bedb43700154a065514e6517077",
+          "answerBytes": 2391544
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2023,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet6-2023-12-1",
+          "title": "2023 年 12 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2023.12/真题PDF/2023.12六级真题第1套(1).pdf",
+          "answerPath": "六级真题/2023.12/答案解析/2023.12英语六级解析第1套(1).pdf",
+          "audioPath": null,
+          "paperSHA": "5903075250273dc09ebeb76fc6c4c7b76bb539b0",
+          "paperBytes": 9184828,
+          "answerSHA": "5684099734dfb247eb96c54a27fa8bde60d03744",
+          "answerBytes": 35585423
+        },
+        {
+          "id": "cet6-2023-12-2",
+          "title": "2023 年 12 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2023.12/真题PDF/2023.12六级真题第2套(1).pdf",
+          "answerPath": "六级真题/2023.12/答案解析/2023.12英语六级解析第2套(1).pdf",
+          "audioPath": null,
+          "paperSHA": "74b018eb8597003f53511c4a6b7e105628cdcc1f",
+          "paperBytes": 8928690,
+          "answerSHA": "932686755e285ca53bf58ddc22cb5def32809021",
+          "answerBytes": 33877626
+        },
+        {
+          "id": "cet6-2023-12-3",
+          "title": "2023 年 12 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2023.12/真题PDF/2023.12六级真题第3套(1).pdf",
+          "answerPath": null,
+          "audioPath": null,
+          "paperSHA": "0bf39cc837a6deb31dbd5d9dfd9dccaf2de1f5db",
+          "paperBytes": 6806085
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2023,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet4-2023-06-1",
+          "title": "2023 年 6 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2023.06/真题PDF/cet4_2023_06_1.pdf",
+          "answerPath": "四级真题/2023.06/答案解析/cet4_2023_06_1_ans.pdf",
+          "audioPath": "四级真题/2023.06/听力音频/2023年6月第1套英语四级真题听力音频.mp3",
+          "paperSHA": "2a005a641ff76297c2d976eb8aedecb7fce97427",
+          "paperBytes": 1557361,
+          "answerSHA": "863255942cda8c28da6746d34bd6a8b0c28acd98",
+          "answerBytes": 3478846,
+          "audioSHA": "7e7738ee62f8b75eb3aa7616da403ab7751fd7db",
+          "audioBytes": 17433846
+        },
+        {
+          "id": "cet4-2023-06-2",
+          "title": "2023 年 6 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2023.06/真题PDF/cet4_2023_06_2.pdf",
+          "answerPath": "四级真题/2023.06/答案解析/cet4_2023_06_2_ans.pdf",
+          "audioPath": "四级真题/2023.06/听力音频/2023年6月第2套英语四级真题听力音频.mp3",
+          "paperSHA": "b86652db9eb890bda8b3723ab942992fb79d80d0",
+          "paperBytes": 1545271,
+          "answerSHA": "f8e8f70ca2512355a8e89f64cf1937adbf1450b7",
+          "answerBytes": 3609535,
+          "audioSHA": "b8594402493493eb7fdaabd4a6cd99e591df274c",
+          "audioBytes": 17366304
+        },
+        {
+          "id": "cet4-2023-06-3",
+          "title": "2023 年 6 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2023.06/真题PDF/cet4_2023_06_3.pdf",
+          "answerPath": "四级真题/2023.06/答案解析/cet4_2023_06_3_ans.pdf",
+          "audioPath": "四级真题/2023.06/听力音频/2023年6月第3套英语四级真题听力音频.mp3",
+          "paperSHA": "9550c073c82c00e539e0e9d5dedd9773875484eb",
+          "paperBytes": 1193766,
+          "answerSHA": "5025e789eaaf1df1b3d58aa8822ccc03e25e250b",
+          "answerBytes": 2268493,
+          "audioSHA": "b8594402493493eb7fdaabd4a6cd99e591df274c",
+          "audioBytes": 17366304
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2023,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet6-2023-06-1",
+          "title": "2023 年 6 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2023.06/真题PDF/2023.06六级真题第1套.pdf",
+          "answerPath": "六级真题/2023.06/答案解析/2023.06六级真题第1套详解.pdf",
+          "audioPath": "六级真题/2023.06/听力音频/2023.06六级真题第1套听力音频.mp3",
+          "paperSHA": "6f2605febf789beab1e851ba1b6629f4cf1418df",
+          "paperBytes": 5265740,
+          "answerSHA": "35b0bc2fbe39725f4c620098b7fa4fcb9dc59642",
+          "answerBytes": 11502462,
+          "audioSHA": "49ab62fb6a7cb2e794849d1a140a3bf15226c3a8",
+          "audioBytes": 20119016
+        },
+        {
+          "id": "cet6-2023-06-2",
+          "title": "2023 年 6 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2023.06/真题PDF/2023.06六级真题第2套.pdf",
+          "answerPath": "六级真题/2023.06/答案解析/2023.06六级真题第2套详解.pdf",
+          "audioPath": "六级真题/2023.06/听力音频/2023.06六级真题第2套听力音频.mp3",
+          "paperSHA": "da08b85f89896b7951d4d3452fac82df9cff0020",
+          "paperBytes": 5357945,
+          "answerSHA": "918724e346d1804845ece65b223ef0e4a8f73443",
+          "answerBytes": 11827896,
+          "audioSHA": "63297df1f584a0cf4af2fadfef7f064fbda39f56",
+          "audioBytes": 20119815
+        },
+        {
+          "id": "cet6-2023-06-3",
+          "title": "2023 年 6 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2023.06/真题PDF/2023.06六级真题第3套.pdf",
+          "answerPath": "六级真题/2023.06/答案解析/2023.06六级真题第3套详解.pdf",
+          "audioPath": "六级真题/2023.06/听力音频/第3套听力与第2或第1套完全相同.txt",
+          "paperSHA": "8a4c1cae1e45871fbd41fded5c279671152bc54e",
+          "paperBytes": 4084627,
+          "answerSHA": "cf401511ec99d864b37645f250daf53aeb4f2f19",
+          "answerBytes": 7247485,
+          "audioSHA": "600710145619726dbc09c652196a17a2840da249",
+          "audioBytes": 76
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2023,
+      "month": 3,
+      "sets": [
+        {
+          "id": "cet4-2023-03-1",
+          "title": "2023 年 3 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2023.03/真题PDF/cet4_2023_03_1.pdf",
+          "answerPath": "四级真题/2023.03/答案解析/cet4_2023_03_1_ans.pdf",
+          "audioPath": "四六级历年真题汇总/2023年03月英语四六级【新】/2023年03月CET4题+解+听力/04、听力音频/2023年03月四级真题（3套相同）听力音频.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "28282fc27135e2b930abe157b7a262e3f82e0123",
+          "paperBytes": 1806114,
+          "answerSHA": "058cbeb8079f0d20091f74c9a4d03bbb65d25348",
+          "answerBytes": 3183811,
+          "audioSHA": "94028708ab2954624debef709f143ea40a974c1d",
+          "audioBytes": 16909320
+        },
+        {
+          "id": "cet4-2023-03-2-3",
+          "title": "2023 年 3 月 · CET-4 · 第二、三套（合卷）",
+          "paperPath": "四级真题/2023.03/真题PDF/cet4_2023_03_2-3.pdf",
+          "answerPath": "四级真题/2023.03/答案解析/cet4_2023_03_2-3_ans.pdf",
+          "audioPath": "四六级历年真题汇总/2023年03月英语四六级【新】/2023年03月CET4题+解+听力/04、听力音频/2023年03月四级真题（3套相同）听力音频.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "482407f4fc4f4d7f71271aece6e4773e5f39a2e3",
+          "paperBytes": 483546,
+          "answerSHA": "97b40751fb5834b26b07cdca958f117e7d42795a",
+          "answerBytes": 801950,
+          "audioSHA": "94028708ab2954624debef709f143ea40a974c1d",
+          "audioBytes": 16909320
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2022,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet4-2022-12-1",
+          "title": "2022 年 12 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2022.12/真题PDF/cet4_2022_12_1.pdf",
+          "answerPath": "四级真题/2022.12/答案解析/cet4_2022_12_1_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "9c0fe2caeaa664d84725fce474636a924dec0fca",
+          "paperBytes": 1616535,
+          "answerSHA": "874aa97fdaadf9b1173cdfc9df6c179ba0c7b65b",
+          "answerBytes": 3467422
+        },
+        {
+          "id": "cet4-2022-12-2",
+          "title": "2022 年 12 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2022.12/真题PDF/cet4_2022_12_2.pdf",
+          "answerPath": "四级真题/2022.12/答案解析/cet4_2022_12_2_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "e9f8bea11a831b2939ca179ff5848d80a02382bc",
+          "paperBytes": 1560469,
+          "answerSHA": "da35a553ebba1fd49301cc8816857c3933eab909",
+          "answerBytes": 3402816
+        },
+        {
+          "id": "cet4-2022-12-3",
+          "title": "2022 年 12 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2022.12/真题PDF/cet4_2022_12_3.pdf",
+          "answerPath": "四级真题/2022.12/答案解析/cet4_2022_12_3_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "2e324416308c77ef1e7fb42280b2962278b1e675",
+          "paperBytes": 1252496,
+          "answerSHA": "36e8a8f48d17604c4ac880d8211ddd9a3d3080e6",
+          "answerBytes": 2610477
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2022,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet6-2022-12-1",
+          "title": "2022 年 12 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2022.12/真题PDF/2022.12六级真题第1套.pdf",
+          "answerPath": "六级真题/2022.12/答案解析/2022.12六级真题第1套答案及详解.pdf",
+          "audioPath": "六级真题/2022.12/听力音频/2022.12六级真题第1套听力.mp3",
+          "paperSHA": "7dd76e25b9fc835a6ac7dc20b45d89d602b4ab07",
+          "paperBytes": 11999480,
+          "answerSHA": "27961cdc32fa8cc3842adbc425bf2fbebfd89cc5",
+          "answerBytes": 13272099,
+          "audioSHA": "41c123e2b2c8e9281b40322a2090a9c04b478076",
+          "audioBytes": 19911175
+        },
+        {
+          "id": "cet6-2022-12-2",
+          "title": "2022 年 12 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2022.12/真题PDF/2022.12六级真题第2套.pdf",
+          "answerPath": "六级真题/2022.12/答案解析/2022.12六级真题第2套答案及详解.pdf",
+          "audioPath": "六级真题/2022.12/听力音频/2022.12六级真题第2套听力.mp3",
+          "paperSHA": "ab695fba6516a73dafda38fc9cfd6a92d6342678",
+          "paperBytes": 12150927,
+          "answerSHA": "dafde754cc19b198157b53656eb26dbf39a0d00e",
+          "answerBytes": 23805386,
+          "audioSHA": "37d79a555ed4d1c3f5cca2bc30f421a399e78ed5",
+          "audioBytes": 19307494
+        },
+        {
+          "id": "cet6-2022-12-3",
+          "title": "2022 年 12 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2022.12/真题PDF/2022.12六级真题第3套.pdf",
+          "answerPath": "六级真题/2022.12/答案解析/2022.12六级真题第3套答案及详解.pdf",
+          "audioPath": "六级真题/2022.12/听力音频/第3套听力与第2或第1套完全相同.txt",
+          "paperSHA": "bd23ba8720f4b8aad4c05b9727e14ae0826f70c7",
+          "paperBytes": 9448186,
+          "answerSHA": "2874731ae2cba5bb42baec0e659a3a6eb2c5e5da",
+          "answerBytes": 15660540,
+          "audioSHA": "df6d82302d8adac27c842bc2795925949eb5c426",
+          "audioBytes": 106
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2022,
+      "month": 9,
+      "sets": [
+        {
+          "id": "cet4-2022-09-1",
+          "title": "2022 年 9 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2022.09/真题PDF/cet4_2022_09_1.pdf",
+          "answerPath": "四级真题/2022.09/答案解析/cet4_2022_09_1_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "d37739955d42d8ed70725efc66bc77f2b9bb5708",
+          "paperBytes": 2335748,
+          "answerSHA": "9a0461029321df93b93331339fb829fdd5084118",
+          "answerBytes": 3321580
+        },
+        {
+          "id": "cet4-2022-09-2-3",
+          "title": "2022 年 9 月 · CET-4 · 第二、三套（合卷）",
+          "paperPath": "四级真题/2022.09/真题PDF/cet4_2022_09_2-3.pdf",
+          "answerPath": "四级真题/2022.09/答案解析/cet4_2022_09_2-3_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "55fb915ea09ec424f0b47c26809ff46dc92b362c",
+          "paperBytes": 542719,
+          "answerSHA": "371bfffa511567a1f9883cec4eb9bf2ca45803e7",
+          "answerBytes": 556687
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2022,
+      "month": 9,
+      "sets": [
+        {
+          "id": "cet6-2022-09-1",
+          "title": "2022 年 9 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2022.09/真题PDF/2022年09月六级真题全3套.pdf",
+          "answerPath": "六级真题/2022.09/答案解析/2022.09英语六级解析全3套.pdf",
+          "audioPath": "六级真题/2022.09/听力音频/2022年09月六级真题（全1套）.mp3",
+          "paperSHA": "c4fe128c6fbf17f35ce07727dfe8d9714ad8014e",
+          "paperBytes": 11820903,
+          "answerSHA": "7302fc96de0a8599879e314c4e5a045b55e16dfe",
+          "answerBytes": 5957558,
+          "audioSHA": "2ce9edcd33c24ee3798e65333466a4dd872db6e9",
+          "audioBytes": 69537756
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2022,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet4-2022-06-1",
+          "title": "2022 年 6 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2022.06/真题PDF/cet4_2022_06_1.pdf",
+          "answerPath": "四级真题/2022.06/答案解析/cet4_2022_06_1_ans.pdf",
+          "audioPath": "四六级历年真题汇总/2022年6月、12月英语四六级/四级-2022年06月-12月/2022.06英语四级听力音频/2022年06月四级真题（全1套）.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "06ca635d7b453c975be92489d0faf70a226e815f",
+          "paperBytes": 1661396,
+          "answerSHA": "ba46d8224990acd0800f8912705e148bf2ae81a2",
+          "answerBytes": 3692216,
+          "audioSHA": "506bf1ff0326f5357092daef4ed1f1ca8b22a487",
+          "audioBytes": 12560650
+        },
+        {
+          "id": "cet4-2022-06-2",
+          "title": "2022 年 6 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2022.06/真题PDF/cet4_2022_06_2.pdf",
+          "answerPath": "四级真题/2022.06/答案解析/cet4_2022_06_2_ans.pdf",
+          "audioPath": "四六级历年真题汇总/2022年6月、12月英语四六级/四级-2022年06月-12月/2022.06英语四级听力音频/2022年06月四级真题（全1套）.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "bfea887ff4618d4d4369bbb8cc62f44fbea52bde",
+          "paperBytes": 1272497,
+          "answerSHA": "bcdd481ba25555cfd9858b2c7d75cbaeb42a2ceb",
+          "answerBytes": 2629698,
+          "audioSHA": "506bf1ff0326f5357092daef4ed1f1ca8b22a487",
+          "audioBytes": 12560650
+        },
+        {
+          "id": "cet4-2022-06-3",
+          "title": "2022 年 6 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2022.06/真题PDF/cet4_2022_06_3.pdf",
+          "answerPath": "四级真题/2022.06/答案解析/cet4_2022_06_3_ans.pdf",
+          "audioPath": "四六级历年真题汇总/2022年6月、12月英语四六级/四级-2022年06月-12月/2022.06英语四级听力音频/2022年06月四级真题（全1套）.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "9e0748e7a2b9e8357e53520ff03c38973ac3b87d",
+          "paperBytes": 238114,
+          "answerSHA": "e6c01af69be101702480b5da34d3e5597acb0e60",
+          "answerBytes": 381793,
+          "audioSHA": "506bf1ff0326f5357092daef4ed1f1ca8b22a487",
+          "audioBytes": 12560650
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2022,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet6-2022-06-1",
+          "title": "2022 年 6 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2022.06/真题PDF/2022.06六级真题第1套【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2022.06/答案解析/2022.06英语六级考试第1套解析.pdf",
+          "audioPath": "六级真题/2022.06/听力音频/2022年06月六级真题（全1套）.mp3",
+          "paperSHA": "3c172c5dcbe50ff20d13e99e35f7d00040be14ec",
+          "paperBytes": 33810706,
+          "answerSHA": "ee465361ea17667b5796c881927dab3e42772563",
+          "answerBytes": 2953639,
+          "audioSHA": "f9c3b7c92f91a07b6ed786d3533da6c4fc05f4a3",
+          "audioBytes": 13944033
+        },
+        {
+          "id": "cet6-2022-06-2",
+          "title": "2022 年 6 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2022.06/真题PDF/2022.06六级真题第2套【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2022.06/答案解析/2022.06英语六级真题解析第2套 .pdf",
+          "audioPath": "六级真题/2022.06/听力音频/2022年06月六级真题（全1套）.mp3",
+          "paperSHA": "9e5804a16067ea8def34930fe777ac40162cf27b",
+          "paperBytes": 9659758,
+          "answerSHA": "45c3157c269d19dce0fddc01d38339f6fbf3fb46",
+          "answerBytes": 1806998,
+          "audioSHA": "f9c3b7c92f91a07b6ed786d3533da6c4fc05f4a3",
+          "audioBytes": 13944033
+        },
+        {
+          "id": "cet6-2022-06-3",
+          "title": "2022 年 6 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2022.06/真题PDF/2022.06六级真题第3套【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2022.06/答案解析/2022.06英语六级真题解析第3套 .pdf",
+          "audioPath": "六级真题/2022.06/听力音频/2022年06月六级真题（全1套）.mp3",
+          "paperSHA": "da19b1e17a3b2a7b3693d20b7624148624cf3d6a",
+          "paperBytes": 1720984,
+          "answerSHA": "623ba8aa8ee5da5795ee62acf61c496c64435c02",
+          "answerBytes": 415925,
+          "audioSHA": "f9c3b7c92f91a07b6ed786d3533da6c4fc05f4a3",
+          "audioBytes": 13944033
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2021,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet4-2021-12-1",
+          "title": "2021 年 12 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2021.12/真题PDF/cet4_2021_12_1.pdf",
+          "answerPath": "四级真题/2021.12/答案解析/cet4_2021_12_1_ans.pdf",
+          "audioPath": "四六级历年真题汇总/2021年12月英语四六级/2021年12月四级...mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "43707ff3f23e766970194606ce6ddea139deefce",
+          "paperBytes": 1875047,
+          "answerSHA": "749c88d3ade96b700347474138515fd76372ec97",
+          "answerBytes": 12333740,
+          "audioSHA": "d785ccf99c69b6e1eb76d3850138261a047beea9",
+          "audioBytes": 14772880
+        },
+        {
+          "id": "cet4-2021-12-2",
+          "title": "2021 年 12 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2021.12/真题PDF/cet4_2021_12_2.pdf",
+          "answerPath": "四级真题/2021.12/答案解析/cet4_2021_12_2_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "0b39a42706b33160ac4fdda023cd09a8224fb7be",
+          "paperBytes": 1867991,
+          "answerSHA": "d0bec31043273f2dde47f52e4afa578497476539",
+          "answerBytes": 13268868
+        },
+        {
+          "id": "cet4-2021-12-3",
+          "title": "2021 年 12 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2021.12/真题PDF/cet4_2021_12_3.pdf",
+          "answerPath": "四级真题/2021.12/答案解析/cet4_2021_12_3_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "b2ae8037c19daa1edf57b46225fc06ce1af6968d",
+          "paperBytes": 1470274,
+          "answerSHA": "8a3742906f2dbdd792b5d5a118e8c99eff1e5b28",
+          "answerBytes": 10073380
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2021,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet4-2021-06-1",
+          "title": "2021 年 6 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2021.06/真题PDF/cet4_2021_06_1.pdf",
+          "answerPath": "四级真题/2021.06/答案解析/cet4_2021_06_1_ans.pdf",
+          "audioPath": "四六级历年真题汇总/2021年6月英语四六级/2021年6月英语四级真题和答案/2021年6月大学英语四级听力真题（第一套）.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "386e1096ba48a663cc232b07e0ea29335113b57c",
+          "paperBytes": 704512,
+          "answerSHA": "b59bf6dd2fc9c007e20f7f561634a3864f411cc0",
+          "answerBytes": 2762566,
+          "audioSHA": "13ac083b376707e488afc09aa8c674e606a02e86",
+          "audioBytes": 22126117
+        },
+        {
+          "id": "cet4-2021-06-2",
+          "title": "2021 年 6 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2021.06/真题PDF/cet4_2021_06_2.pdf",
+          "answerPath": "四级真题/2021.06/答案解析/cet4_2021_06_2_ans.pdf",
+          "audioPath": "四六级历年真题汇总/2021年6月英语四六级/2021年6月英语四级真题和答案/2021年6月大学英语四级听力真题（第二套）.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "dc6b4df6558fb35a68f63caab77270de99713b7e",
+          "paperBytes": 849021,
+          "answerSHA": "cc26e9afc4e29739da84e77be9bfc5d6bfcb6ed1",
+          "answerBytes": 2857811,
+          "audioSHA": "7f4bae15e739846811807bdd7644b6ba39ea6906",
+          "audioBytes": 22798613
+        },
+        {
+          "id": "cet4-2021-06-3",
+          "title": "2021 年 6 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2021.06/真题PDF/cet4_2021_06_3.pdf",
+          "answerPath": "四级真题/2021.06/答案解析/cet4_2021_06_3_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "08892fb4c0b63302936b8ead98d84e566d8bb33f",
+          "paperBytes": 865922,
+          "answerSHA": "01aaf99034d43b71f60359ca765595209eea746a",
+          "answerBytes": 1918667
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2021,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet6-2021-06-1",
+          "title": "2021 年 6 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2021.06/真题PDF/2021.06六级真题第1套.pdf",
+          "answerPath": "六级真题/2021.06/答案解析/2021.06英语六级答案解析第1套.pdf",
+          "audioPath": "四六级历年真题汇总/2021年6月英语四六级/2021年6月英语六级真题和答案/2021年6月大学英语六级听力真题（第一套）.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "6a9c6db07d8fd5451bd0122ab0b50b6480cc3752",
+          "paperBytes": 956658,
+          "answerSHA": "fca13b0d0e773a9218b57841f6f0c6e775b798be",
+          "answerBytes": 5080091,
+          "audioSHA": "4bb3aedde77511a49c1aa6a7782d823e8df976d1",
+          "audioBytes": 27043456
+        },
+        {
+          "id": "cet6-2021-06-2",
+          "title": "2021 年 6 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2021.06/真题PDF/2021.06六级真题第2套.pdf",
+          "answerPath": "六级真题/2021.06/答案解析/2021.06英语六级答案解析第2套.pdf",
+          "audioPath": "四六级历年真题汇总/2021年6月英语四六级/2021年6月英语六级真题和答案/2021年6月大学英语六级听力真题（第二套）.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "622c0e9768bce2aa6d4cfbc4388a4e4aa470b1dd",
+          "paperBytes": 1094786,
+          "answerSHA": "fdf33b0a5c4fe878b677b8e8bf77acb91c0ad7e6",
+          "answerBytes": 5372492,
+          "audioSHA": "b8b53f2c9ce12ea06d37e7c9bd568e78b4c984e4",
+          "audioBytes": 20426800
+        },
+        {
+          "id": "cet6-2021-06-3",
+          "title": "2021 年 6 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2021.06/真题PDF/2021.06六级真题第3套.pdf",
+          "answerPath": "六级真题/2021.06/答案解析/2021.06英语六级答案解析第3套.pdf",
+          "audioPath": null,
+          "paperSHA": "ab5dd9f8bb3b6ad7072c1dbab25139d6f9012734",
+          "paperBytes": 976287,
+          "answerSHA": "1d27aaa4ae9c9defb90a2cc200ab426e6380621c",
+          "answerBytes": 4327290
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2020,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet4-2020-12-1",
+          "title": "2020 年 12 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2020.12/真题PDF/cet4_2020_12_1.pdf",
+          "answerPath": "四级真题/2020.12/答案解析/cet4_2020_12_1_ans.pdf",
+          "audioPath": "四六级历年真题汇总/2020年12月英语四六级/2020年12月四级真题及答案/2020年12月四级第一套听力.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "20f30d614ecae9e6bc57fde7a91d8582a7827e69",
+          "paperBytes": 2784224,
+          "answerSHA": "11f6f8214b5075b2c5f6477522fa39e7b5e559d2",
+          "answerBytes": 5310285,
+          "audioSHA": "328be5589b7774fd06306f3d750a11198cf4a082",
+          "audioBytes": 11148141
+        },
+        {
+          "id": "cet4-2020-12-2",
+          "title": "2020 年 12 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2020.12/真题PDF/cet4_2020_12_2.pdf",
+          "answerPath": "四级真题/2020.12/答案解析/cet4_2020_12_2_ans.pdf",
+          "audioPath": "四六级历年真题汇总/2020年12月英语四六级/2020年12月四级真题及答案/2020年12月四级第二套听力.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "31bcf7cfa2f746a39cc082fa72fae42281fb2f37",
+          "paperBytes": 2877932,
+          "answerSHA": "5931384f44de3af51cbcaecc04066e2e963e075a",
+          "answerBytes": 5094189,
+          "audioSHA": "b755d412665854569ad455bb148ba2a5aa7b2000",
+          "audioBytes": 11036612
+        },
+        {
+          "id": "cet4-2020-12-3",
+          "title": "2020 年 12 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2020.12/真题PDF/cet4_2020_12_3.pdf",
+          "answerPath": "四级真题/2020.12/答案解析/cet4_2020_12_3_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "b4ea88bfb5a7706c96aa22f7e976df94f809b01b",
+          "paperBytes": 2116394,
+          "answerSHA": "0185f31fdffbeec5cfb60b39bb7c1bdc27a6ff88",
+          "answerBytes": 3677432
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2020,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet6-2020-12-1",
+          "title": "2020 年 12 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2020.12/真题PDF/2020.12六级真题第1套【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2020.12/答案解析/2020.12英语六级考试第1套解析.pdf",
+          "audioPath": "四六级历年真题汇总/2020年12月英语四六级/2020年12月六级真题及答案/2020年英语六级第一套听力.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "f31474750e09139e544ca14a7da9aa39453b5593",
+          "paperBytes": 814240,
+          "answerSHA": "9c9622703e9b12ba8b8d62f4f07b17c0b8c9a9d9",
+          "answerBytes": 988417,
+          "audioSHA": "4e044f5c6f39e14cb5597de3a994603f60ddf7e2",
+          "audioBytes": 12324508
+        },
+        {
+          "id": "cet6-2020-12-2",
+          "title": "2020 年 12 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2020.12/真题PDF/2020.12六级真题第2套【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2020.12/答案解析/2020.12英语六级考试第2套解析.pdf",
+          "audioPath": "四六级历年真题汇总/2020年12月英语四六级/2020年12月六级真题及答案/2020年英语六级第二套听力.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "ddc44677dbf093ed3bbf160677b161b80216dea9",
+          "paperBytes": 805778,
+          "answerSHA": "a54a90af35294e130b095ddce4bf43eadcbfc450",
+          "answerBytes": 999891,
+          "audioSHA": "afada858670d0a8626975a68d9558846ec653ca6",
+          "audioBytes": 12802280
+        },
+        {
+          "id": "cet6-2020-12-3",
+          "title": "2020 年 12 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2020.12/真题PDF/2020.12六级真题第3套【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2020.12/答案解析/2020.12英语六级考试第3套解析.pdf",
+          "audioPath": null,
+          "paperSHA": "5fe61ed231e9cba5e340d9d28519001a459a10cc",
+          "paperBytes": 577691,
+          "answerSHA": "562ea0823d3cbaf0caadfef89923516c84db4a5a",
+          "answerBytes": 790647
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2020,
+      "month": 9,
+      "sets": [
+        {
+          "id": "cet4-2020-09-1",
+          "title": "2020 年 9 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2020.09/真题PDF/cet4_2020_09_1.pdf",
+          "answerPath": "四级真题/2020.09/答案解析/cet4_2020_09_1_ans.pdf",
+          "audioPath": "四六级历年真题汇总/2020年9月英语四六级/2020年9月四级听力音频.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "93506c9a192ed8161e2e00dde8be023454fa56e2",
+          "paperBytes": 1519997,
+          "answerSHA": "24f0a70091448366702e45da59a2a0a49ae1a72a",
+          "answerBytes": 3385193,
+          "audioSHA": "1ab263cfa1a25359c72adf948f2c61298d78fa4f",
+          "audioBytes": 11414611
+        },
+        {
+          "id": "cet4-2020-09-2",
+          "title": "2020 年 9 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2020.09/真题PDF/cet4_2020_09_2.pdf",
+          "answerPath": "四级真题/2020.09/答案解析/cet4_2020_09_2_ans.pdf",
+          "audioPath": null,
+          "paperSHA": "547a32b1c2a40c205ceb988e7d86178edc17adf0",
+          "paperBytes": 1165692,
+          "answerSHA": "a1e47fb2b63d5f3f4965d902bb582e565a062d25",
+          "answerBytes": 2476934
+        },
+        {
+          "id": "cet4-2020-09-3",
+          "title": "2020 年 9 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2020.09/真题PDF/cet4_2020_09_3.pdf",
+          "answerPath": null,
+          "audioPath": null,
+          "paperSHA": "51a0f6a0c25d64e5288a230754c098c45338f452",
+          "paperBytes": 466925
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2020,
+      "month": 9,
+      "sets": [
+        {
+          "id": "cet6-2020-09-1",
+          "title": "2020 年 9 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2020.09/真题PDF/2020.09六级真题第1套【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2020.09/答案解析/2020.09英语六级考试第1套解析.pdf",
+          "audioPath": "四六级历年真题汇总/2020年9月英语四六级/2020年9月大学英语六级听力原文.m4a",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "569dca79bc365abfaba433e77ba8bdc572c02523",
+          "paperBytes": 3984210,
+          "answerSHA": "31bdc3f9232568e59e3e4d98df2a60bbc76cfb01",
+          "answerBytes": 32273662,
+          "audioSHA": "42b08f823a59a3d23b742bdd6f1ebfb6a01c9db6",
+          "audioBytes": 12742599
+        },
+        {
+          "id": "cet6-2020-09-2-3",
+          "title": "2020 年 9 月 · CET-6 · 第二、三套（合卷）",
+          "paperPath": "六级真题/2020.09/真题PDF/2020.09六级真题第2、3套【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2020.09/答案解析/2020.09英语六级考试第2、3套解析.pdf",
+          "audioPath": null,
+          "paperSHA": "cf3017cf2b870a9e3be840c71e27a9266edb6f63",
+          "paperBytes": 2515613,
+          "answerSHA": "e5c0330ba8d93c3b2583b9782df66dec5a4a2153",
+          "answerBytes": 19261175
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2020,
+      "month": 7,
+      "sets": [
+        {
+          "id": "cet4-2020-07-1",
+          "title": "2020 年 7 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2020.07/真题PDF/cet4_2020_07_1.pdf",
+          "answerPath": "四级真题/2020.07/答案解析/cet4_2020_07_1_ans.pdf",
+          "audioPath": "四六级历年真题汇总/2020年7月英语四六级/2020年7月英语四级听力音频.m4a",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "46aa0368cb82acf8172e8829f6c88d7fae45ee77",
+          "paperBytes": 2038975,
+          "answerSHA": "7fd215bb0d998b89c25a40da3b3052fecc107e4a",
+          "answerBytes": 2515829,
+          "audioSHA": "53c646b9320cc6c2f77d1dece2ebaed3d74476a4",
+          "audioBytes": 27982022
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2020,
+      "month": 7,
+      "sets": [
+        {
+          "id": "cet6-2020-07-1",
+          "title": "2020 年 7 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2020.07/真题PDF/2020.07六级真题全1套【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2020.07/答案解析/2020.07英语六级考试全1套解析.pdf",
+          "audioPath": "四六级历年真题汇总/2020年7月英语四六级/2020年7月英语六级听力音频(1).m4a",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "08659cf736420dd7fe6f32d28490728b177c95f0",
+          "paperBytes": 480419,
+          "answerSHA": "ebce467ef5785db51a06053f183c63d39f12883d",
+          "answerBytes": 30826819,
+          "audioSHA": "b30da42ba809ff955cfccd774aef55e847bff8ea",
+          "audioBytes": 31192670
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2019,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet4-2019-12-1",
+          "title": "2019 年 12 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2019.12/真题PDF/2019.12月四级真题第1套【可复制可划线查词】.pdf",
+          "answerPath": "四级真题/2019.12/答案解析/2019.12英语四级解析第1套.pdf",
+          "audioPath": "四六级历年真题汇总/2019年12月英语四六级/2019年12月英语四级真题及答案/2019年12月四级第一套.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "ee84f1120d477dfa6ad5f6fa3a59d4eb747553ab",
+          "paperBytes": 1043857,
+          "answerSHA": "620aa1ac89447d785d06322efcd781046e9a8f3a",
+          "answerBytes": 5927256,
+          "audioSHA": "7b21400741fbb072065ac41ef0df2ff3bed1eedc",
+          "audioBytes": 17662481
+        },
+        {
+          "id": "cet4-2019-12-2",
+          "title": "2019 年 12 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2019.12/真题PDF/2019.12月四级真题第2套【可复制可划线查词】.pdf",
+          "answerPath": "四级真题/2019.12/答案解析/2019.12英语四级解析第2套.pdf",
+          "audioPath": "四六级历年真题汇总/2019年12月英语四六级/2019年12月英语四级真题及答案/2019年12月四级第二套.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "2e6c443c1e0fd306a8094bbd1c5da1af931bb568",
+          "paperBytes": 994210,
+          "answerSHA": "0530bf6d0bd416f5a71e2bd2cf6e353a7f1f4295",
+          "answerBytes": 4955311,
+          "audioSHA": "3527df57752f492ca43784a17d3260e1fa89480c",
+          "audioBytes": 17315153
+        },
+        {
+          "id": "cet4-2019-12-3",
+          "title": "2019 年 12 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2019.12/真题PDF/2019.12月四级真题第3套【可复制可划线查词】.pdf",
+          "answerPath": "四级真题/2019.12/答案解析/2019.12英语四级解析第3套.pdf",
+          "audioPath": null,
+          "paperSHA": "f5b4ea32ce14def8995c3468edec8b9248253bea",
+          "paperBytes": 718291,
+          "answerSHA": "ed40fe008cd12f8ef06b940c67013fb368d006af",
+          "answerBytes": 3571869
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2019,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet6-2019-12-1",
+          "title": "2019 年 12 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2019.12/真题PDF/2019.12六级真题第1套.pdf",
+          "answerPath": "六级真题/2019.12/答案解析/2019.12英语六级考试解析第1套.pdf",
+          "audioPath": null,
+          "paperSHA": "0e72e0148a572fb7e910a1715b1ee1a89bacfc5d",
+          "paperBytes": 3126845,
+          "answerSHA": "eac4c5ee0956f0c8361a7099963267f68a841a4f",
+          "answerBytes": 965228
+        },
+        {
+          "id": "cet6-2019-12-2",
+          "title": "2019 年 12 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2019.12/真题PDF/2019.12六级真题第2套.pdf",
+          "answerPath": "六级真题/2019.12/答案解析/2019.12英语六级考试解析第2套.pdf",
+          "audioPath": null,
+          "paperSHA": "252c0f97fcd282ecf3dc7ad2be1e2aaec5f9a46f",
+          "paperBytes": 2681128,
+          "answerSHA": "8590738baa36a64b91e534091ad25c18b11315d7",
+          "answerBytes": 895039
+        },
+        {
+          "id": "cet6-2019-12-3",
+          "title": "2019 年 12 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2019.12/真题PDF/2019.12六级真题第3套.pdf",
+          "answerPath": "六级真题/2019.12/答案解析/2019.12英语六级考试解析第3套.pdf",
+          "audioPath": null,
+          "paperSHA": "25c8065a4093efaad3b0480b91415bc740bb795d",
+          "paperBytes": 3805325,
+          "answerSHA": "3dd7321bf44776265eea5de7d088bfae0a539274",
+          "answerBytes": 787361
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2019,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet4-2019-06-1",
+          "title": "2019 年 6 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2019.06/真题PDF/2019.06四级真题（第1套）.pdf",
+          "answerPath": "四级真题/2019.06/答案解析/2019年6月份四级（第一套）答案解析.pdf",
+          "audioPath": "四六级历年真题汇总/2019年6月英语四六级/2019年6月英语四级真题及答案/2019.6四级听力录音第一套.m4a",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "e6f11d78b966063fb281f955337dbf2ca8d17716",
+          "paperBytes": 451631,
+          "answerSHA": "07d28eb318ea65f40ae90dffb2e3a1020eaddfe5",
+          "answerBytes": 9753720,
+          "audioSHA": "cab8e87053f9c72c62ddebfafadf3f29cccd1d43",
+          "audioBytes": 17129758
+        },
+        {
+          "id": "cet4-2019-06-2",
+          "title": "2019 年 6 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2019.06/真题PDF/2019.06四级真题（第2套）.pdf",
+          "answerPath": "四级真题/2019.06/答案解析/2019年6月份四级（第二套）答案解析.pdf",
+          "audioPath": "四六级历年真题汇总/2019年6月英语四六级/2019年6月英语四级真题及答案/2019.6四级听力录音第二套.m4a",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "63d4bd0cff39e704f5f33a121d8980d7680d4465",
+          "paperBytes": 407565,
+          "answerSHA": "ecade3fb56c266d28261c7d4a2df6fed896dc1dd",
+          "answerBytes": 8539424,
+          "audioSHA": "9f4c5812429571c5ef803dc6c91fba8942aacb44",
+          "audioBytes": 17210919
+        },
+        {
+          "id": "cet4-2019-06-3",
+          "title": "2019 年 6 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2019.06/真题PDF/2019.06四级真题（第3套）.pdf",
+          "answerPath": "四级真题/2019.06/答案解析/2019年6月份四级（第三套）答案解析.pdf",
+          "audioPath": null,
+          "paperSHA": "adb59ce5ac049277370b20989ca66da1c3c9580c",
+          "paperBytes": 186005,
+          "answerSHA": "4dff1db1edad142bb9b246aa603290cfeebc19aa",
+          "answerBytes": 1879370
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2019,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet6-2019-06-1",
+          "title": "2019 年 6 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2019.06/真题PDF/2019.06六级真题第1套【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2019.06/答案解析/2019年06月真题解析第1套.pdf",
+          "audioPath": "四六级历年真题汇总/2019年6月英语四六级/2019年6月英语六级真题及答案/2019.6六级第一套.m4a",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "a6d96078e046dfcf86016c57e1cea97db786b065",
+          "paperBytes": 3580091,
+          "answerSHA": "3adbabc3f98eb6eeebe0fd105f101923aa454829",
+          "answerBytes": 21483047,
+          "audioSHA": "2ad7f721806de2a7c61545c9fce5cb395fafb10a",
+          "audioBytes": 20126238
+        },
+        {
+          "id": "cet6-2019-06-2",
+          "title": "2019 年 6 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2019.06/真题PDF/2019.06六级真题第2套【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2019.06/答案解析/2019年06月真题解析第2套.pdf",
+          "audioPath": "四六级历年真题汇总/2019年6月英语四六级/2019年6月英语六级真题及答案/2019.6六级第二套.m4a",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "9dae7b12a453d2c79008ccbee3e5e72c1b96ad1b",
+          "paperBytes": 3833293,
+          "answerSHA": "e5b2e69e726457db0e506cc9b42ae6a1e44b65c2",
+          "answerBytes": 19974846,
+          "audioSHA": "2eaf504b1a5072e3ee762c7da5a050ba0a23a24a",
+          "audioBytes": 20351183
+        },
+        {
+          "id": "cet6-2019-06-3",
+          "title": "2019 年 6 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2019.06/真题PDF/2019.06六级真题第3套【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2019.06/答案解析/2019年06月真题解析第3套.pdf",
+          "audioPath": "四六级历年真题汇总/2019年6月英语四六级/2019年6月英语六级真题及答案/2019.6六级第三套.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "c61623b0b55727d030a0c32aa45dc27452d62122",
+          "paperBytes": 3216145,
+          "answerSHA": "09d59f8d9726ad309d00e80d284a820b7014ea03",
+          "answerBytes": 12808748,
+          "audioSHA": "f7b0498d78df45e821e48713a1b1c4c000fcef64",
+          "audioBytes": 13008460
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2018,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet4-2018-12-1",
+          "title": "2018 年 12 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2018.12/真题PDF/2018.12四级真题第1套.pdf",
+          "answerPath": "四级真题/2018.12/答案解析/2018.12四级答案解析第一套.pdf",
+          "audioPath": "四六级历年真题汇总/2018年12月英语四六级/2018年12月英语四级真题及答案/听力第一套.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "a71d2d9c2b703c1581fa3c72346e492489fba4c3",
+          "paperBytes": 602836,
+          "answerSHA": "017bb3271305a80cb975903918ec4193cb43798e",
+          "answerBytes": 11068913,
+          "audioSHA": "5f8f6e43f46deb93778e5524aaf560772b234b2e",
+          "audioBytes": 16973337
+        },
+        {
+          "id": "cet4-2018-12-2",
+          "title": "2018 年 12 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2018.12/真题PDF/2018.12四级真题第2套.pdf",
+          "answerPath": "四级真题/2018.12/答案解析/2018.12四级答案解析第二套.pdf",
+          "audioPath": null,
+          "paperSHA": "120bc816e36dbec31ec501a5fec207cb11d384f3",
+          "paperBytes": 613055,
+          "answerSHA": "b933690bd69727dadee055647fb9bf776120b4cd",
+          "answerBytes": 10360866
+        },
+        {
+          "id": "cet4-2018-12-3",
+          "title": "2018 年 12 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2018.12/真题PDF/2018.12四级真题第3套.pdf",
+          "answerPath": "四级真题/2018.12/答案解析/2018.12四级答案解析第三套.pdf",
+          "audioPath": "四六级历年真题汇总/2018年12月英语四六级/2018年12月英语四级真题及答案/听力第二、第三套.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "21eadf3cbcfba393a7f1a977c19a6b4825de9497",
+          "paperBytes": 554434,
+          "answerSHA": "3efcfd48b4ac5895548c7049258ae98c8ed477ed",
+          "answerBytes": 7115639,
+          "audioSHA": "8cf07b1e1d017dc29ba13791a93e0d74eb48fa2a",
+          "audioBytes": 22828095
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2018,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet6-2018-12-1",
+          "title": "2018 年 12 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2018.12/真题PDF/2018.12六级真题第1套.pdf",
+          "answerPath": "六级真题/2018.12/答案解析/2018年12月6级答案解析第一套.pdf",
+          "audioPath": "四六级历年真题汇总/2018年12月英语四六级/2018年12月英语六级真题及答案/2018年12月英语6级第一套听力.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "6dd18b9a0898cf1be53f6d1673f594ceda1383be",
+          "paperBytes": 197471,
+          "answerSHA": "644806d041f15914f25dbb199ec1e8fc9719121c",
+          "answerBytes": 11032479,
+          "audioSHA": "4f3172cb8638a8257c19e5ee8ec0835488046763",
+          "audioBytes": 19393948
+        },
+        {
+          "id": "cet6-2018-12-2",
+          "title": "2018 年 12 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2018.12/真题PDF/2018.12六级真题第2套.pdf",
+          "answerPath": "六级真题/2018.12/答案解析/2018年12月6级答案解析第二套.pdf",
+          "audioPath": "四六级历年真题汇总/2018年12月英语四六级/2018年12月英语六级真题及答案/2018年12月英语6级第二、三套听力.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "23a36ee69803af309d947da8ac90817350f740d9",
+          "paperBytes": 474131,
+          "answerSHA": "bf9e4287333da5e165e91ca881484919a824abda",
+          "answerBytes": 12034600,
+          "audioSHA": "b424ca49b0892b55282e10f32360efc6022c904c",
+          "audioBytes": 25286949
+        },
+        {
+          "id": "cet6-2018-12-3",
+          "title": "2018 年 12 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2018.12/真题PDF/2018.12六级真题第3套.pdf",
+          "answerPath": "六级真题/2018.12/答案解析/2018年12月6级答案解析第三套.pdf",
+          "audioPath": "四六级历年真题汇总/2018年12月英语四六级/2018年12月英语六级真题及答案/2018年12月英语6级第二、三套听力.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "449dc3d65f9de0154eda52311b96c18ea32d6f88",
+          "paperBytes": 277746,
+          "answerSHA": "ab0b5c6c9ec4fa61894179af80b99475617d7f73",
+          "answerBytes": 8045091,
+          "audioSHA": "b424ca49b0892b55282e10f32360efc6022c904c",
+          "audioBytes": 25286949
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2018,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet4-2018-06-1",
+          "title": "2018 年 6 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2018.06/真题PDF/2018.06四级真题第1套.pdf",
+          "answerPath": "四级真题/2018.06/答案解析/2018年6月英语四级真题答案解析（卷一）.pdf",
+          "audioPath": "四六级历年真题汇总/2018年6月英语四六级/2018年6月英语四级真题及答案/2018.06四级第一套.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "1b51c83f226d804d5b172a5acea7eece7a459086",
+          "paperBytes": 717095,
+          "answerSHA": "6f397d1a351f4edc8bdb396240a9bbefed8eeb87",
+          "answerBytes": 499749,
+          "audioSHA": "3f361bc37e6a032c62c4537beabf144b79f6e154",
+          "audioBytes": 17052330
+        },
+        {
+          "id": "cet4-2018-06-2",
+          "title": "2018 年 6 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2018.06/真题PDF/2018.06四级真题第2套.pdf",
+          "answerPath": "四级真题/2018.06/答案解析/2018年6月英语四级真题答案解析（卷二）.pdf",
+          "audioPath": "四六级历年真题汇总/2018年6月英语四六级/2018年6月英语四级真题及答案/2018.06四级第二套.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "5d0e672e38f0ae42a75b587af3d955bbc5b042f1",
+          "paperBytes": 737771,
+          "answerSHA": "a0698462dc4988b06b5c096e9ac70dbe38c17d0e",
+          "answerBytes": 501137,
+          "audioSHA": "3c28ad38bb93ae06a5e80ec3424d9836a97550c3",
+          "audioBytes": 22877568
+        },
+        {
+          "id": "cet4-2018-06-3",
+          "title": "2018 年 6 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2018.06/真题PDF/2018.06四级真题第3套.pdf",
+          "answerPath": "四级真题/2018.06/答案解析/2018年6月英语四级真题答案解析（卷三）.pdf",
+          "audioPath": null,
+          "paperSHA": "b9c334c2ecac65dc1200fb20a739874a166df3da",
+          "paperBytes": 583214,
+          "answerSHA": "8c32ec5ef2bd39c0bf62607205a3b71a5dd3c30e",
+          "answerBytes": 413144
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2018,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet6-2018-06-1",
+          "title": "2018 年 6 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2018.06/真题PDF/2018.06六级真题第1套.pdf",
+          "answerPath": "六级真题/2018.06/答案解析/2018年6月英语六级真题答案解析（卷一）.pdf",
+          "audioPath": "四六级历年真题汇总/2018年6月英语四六级/2018年6月英语六级真题及答案/第一套.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "c2021f2947d5bd9995d8f4714fa060d84add0012",
+          "paperBytes": 326344,
+          "answerSHA": "27f1302f1aee6d04f4caff21d945e63a3349480b",
+          "answerBytes": 601754,
+          "audioSHA": "9e3b1abeb063f340e64813097cc1ba9630b84405",
+          "audioBytes": 19808668
+        },
+        {
+          "id": "cet6-2018-06-2",
+          "title": "2018 年 6 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2018.06/真题PDF/2018.06六级真题第2套.pdf",
+          "answerPath": "六级真题/2018.06/答案解析/2018年6月英语六级真题答案解析（卷二）.pdf",
+          "audioPath": null,
+          "paperSHA": "2577cde304ba8f4796d1c6d02061335a33153621",
+          "paperBytes": 300190,
+          "answerSHA": "20e37b4e3b3bd1d38081819f56ea77205f7fd498",
+          "answerBytes": 737422
+        },
+        {
+          "id": "cet6-2018-06-3",
+          "title": "2018 年 6 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2018.06/真题PDF/2018.06六级真题第3套.pdf",
+          "answerPath": "六级真题/2018.06/答案解析/2018年6月英语六级真题答案解析（卷三）.pdf",
+          "audioPath": null,
+          "paperSHA": "3fba8c8d3e2ba1eba4f3be9945a7d92c8da94feb",
+          "paperBytes": 2201732,
+          "answerSHA": "c01d406fec70f95f202d78ef58318c8cc37e5f75",
+          "answerBytes": 570814
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2017,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet4-2017-12-1",
+          "title": "2017 年 12 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2017.12/真题PDF/2017.12四级真题（卷1）.pdf",
+          "answerPath": "四级真题/2017.12/答案解析/2017年12月英语四级真题答案及解析（第一套）.pdf",
+          "audioPath": "四六级历年真题汇总/2017年12月英语四六级/2017年12月英语四级真题及答案/第一套听力.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "dcfb6cd617d3b0cb71bd36606647bc8f52fd12ae",
+          "paperBytes": 258774,
+          "answerSHA": "9347a5645387cebff8bd08f0d0f968bd6d03bb92",
+          "answerBytes": 523347,
+          "audioSHA": "cde4eb8928228167337735abb1629ff3851c07a7",
+          "audioBytes": 17010952
+        },
+        {
+          "id": "cet4-2017-12-2",
+          "title": "2017 年 12 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2017.12/真题PDF/2017.12四级真题（卷2）.pdf",
+          "answerPath": "四级真题/2017.12/答案解析/2017年12月英语四级真题答案及解析（第二套）.pdf",
+          "audioPath": "四六级历年真题汇总/2017年12月英语四六级/2017年12月英语四级真题及答案/第二套听力.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "a9989a7efd077597435bd9029b97ecb49c09c520",
+          "paperBytes": 290797,
+          "answerSHA": "c3de490b1717b145b53b0e96d6f4d92c45eeefa8",
+          "answerBytes": 428901,
+          "audioSHA": "bc38785ddbb5b3d0d5becd8e3faa87cd23e3941b",
+          "audioBytes": 22502504
+        },
+        {
+          "id": "cet4-2017-12-3",
+          "title": "2017 年 12 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2017.12/真题PDF/2017.12四级真题（卷3）.pdf",
+          "answerPath": "四级真题/2017.12/答案解析/2017年12月英语四级真题答案及解析（第三套）.pdf",
+          "audioPath": null,
+          "paperSHA": "f9df9e20a498d37e3cc648be743bb12ac4fd7e83",
+          "paperBytes": 288249,
+          "answerSHA": "07fd05525ade79aaf9d627a9c48e27ff3771f7c9",
+          "answerBytes": 371287
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2017,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet6-2017-12-1",
+          "title": "2017 年 12 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2017.12/真题PDF/2017.12六级真题第1套【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2017.12/答案解析/2017.12英语六级考试第1套解析.pdf",
+          "audioPath": "四六级历年真题汇总/2017年12月英语四六级/2017年12月英语六级真题及答案/第一套听力.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "77aec426ff2fe8692cd31ebf62d530721cbe954e",
+          "paperBytes": 4083937,
+          "answerSHA": "72061f0e4006eb8ba98b5682af7f8cb7b6c6cfff",
+          "answerBytes": 4572383,
+          "audioSHA": "e3816672f76162fedc1ab24b60417b86cedfb06d",
+          "audioBytes": 19220504
+        },
+        {
+          "id": "cet6-2017-12-2",
+          "title": "2017 年 12 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2017.12/真题PDF/2017.12六级真题第2套【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2017.12/答案解析/2017.12英语六级考试第2套解析.pdf",
+          "audioPath": "四六级历年真题汇总/2017年12月英语四六级/2017年12月英语六级真题及答案/第二套听力.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "d26dee1ab28604296f4a4b0586d361bb70a1e34e",
+          "paperBytes": 3950614,
+          "answerSHA": "55efdf3b483db0da6abbd7cdb9815609e84e56e3",
+          "answerBytes": 5159657,
+          "audioSHA": "3f0e9f9a541a1129504a270232dc3887653b6a05",
+          "audioBytes": 26012108
+        },
+        {
+          "id": "cet6-2017-12-3",
+          "title": "2017 年 12 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2017.12/真题PDF/2017.12六级真题第3套【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2017.12/答案解析/2017.12英语六级考试第3套解析.pdf",
+          "audioPath": null,
+          "paperSHA": "43649d43071dca710e4e3a82c5e5b9429c7dc103",
+          "paperBytes": 902919,
+          "answerSHA": "aa7b0cbed40e6c0604f57ff7265747f832af7a1b",
+          "answerBytes": 3949536
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2017,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet4-2017-06-1",
+          "title": "2017 年 6 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2017.06/真题PDF/2017.06四级真题第1套.pdf",
+          "answerPath": "四级真题/2017.06/答案解析/2017年6月英语四级真题（卷一）答案解析.pdf",
+          "audioPath": "四六级历年真题汇总/2017年6月英语四六级/2017年6月英语四级真题及答案/2017年6月四级真题（一）.MP3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "822f35b96433fa7fd1ed0011089817e4077c105a",
+          "paperBytes": 692526,
+          "answerSHA": "406d3bebe5cf7f861add35d86c6ae24cd4685264",
+          "answerBytes": 1831943,
+          "audioSHA": "2cedc91c654688870f02679d173bbe4878d4923e",
+          "audioBytes": 16776255
+        },
+        {
+          "id": "cet4-2017-06-2",
+          "title": "2017 年 6 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2017.06/真题PDF/2017.06四级真题第2套.pdf",
+          "answerPath": "四级真题/2017.06/答案解析/2017年6月英语四级真题（卷二）答案解析.pdf",
+          "audioPath": "四六级历年真题汇总/2017年6月英语四六级/2017年6月英语四级真题及答案/2017年6月四级真题（二）.MP3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "b96636b59401815427d60f5486ab9997b02cd249",
+          "paperBytes": 694966,
+          "answerSHA": "ae0c11e18e92bb758a59f6e6a17ee9d9d136cfd8",
+          "answerBytes": 1810526,
+          "audioSHA": "4fefeb567ac9259801c60cfdf762870301dd7956",
+          "audioBytes": 23704128
+        },
+        {
+          "id": "cet4-2017-06-3",
+          "title": "2017 年 6 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2017.06/真题PDF/2017.06四级真题第3套.pdf",
+          "answerPath": "四级真题/2017.06/答案解析/2017年6月英语四级真题（卷三）答案解析.pdf",
+          "audioPath": null,
+          "paperSHA": "007bdd242880aa569dc8e2a75026691ce14daf77",
+          "paperBytes": 654493,
+          "answerSHA": "9b3bdfedc691dab62b4ecaab37b22b2e484d226b",
+          "answerBytes": 1481988
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2017,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet6-2017-06-1",
+          "title": "2017 年 6 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2017.06/真题PDF/2017.06六级真题第1套【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2017.06/答案解析/2017.06英语六级考试第1套解析.pdf",
+          "audioPath": "四六级历年真题汇总/2017年6月英语四六级/2017年6月英语六级真题及答案/第一套听力.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "36a4ec99587b3efb1b0097af3e51b38f54559615",
+          "paperBytes": 3749619,
+          "answerSHA": "15705b4a73eb63c929273627db453553aea128d8",
+          "answerBytes": 4006115,
+          "audioSHA": "e3816672f76162fedc1ab24b60417b86cedfb06d",
+          "audioBytes": 19220504
+        },
+        {
+          "id": "cet6-2017-06-2",
+          "title": "2017 年 6 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2017.06/真题PDF/2017.06六级真题第2套【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2017.06/答案解析/2017.06英语六级考试第2套解析.pdf",
+          "audioPath": "四六级历年真题汇总/2017年6月英语四六级/2017年6月英语六级真题及答案/第二套听力.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "8d5c73de7db623e0099ee77e1029d0027040b73a",
+          "paperBytes": 3283348,
+          "answerSHA": "857eec10b8d61d7746b677b76b491fffea2fe34a",
+          "answerBytes": 3297695,
+          "audioSHA": "3f0e9f9a541a1129504a270232dc3887653b6a05",
+          "audioBytes": 26012108
+        },
+        {
+          "id": "cet6-2017-06-3",
+          "title": "2017 年 6 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2017.06/真题PDF/2017.06六级真题第3套【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2017.06/答案解析/2017.06英语六级考试第3套解析.pdf",
+          "audioPath": null,
+          "paperSHA": "df6c6ae1f625c8667779925c1ffee6115d76aa7b",
+          "paperBytes": 3265635,
+          "answerSHA": "10a99dcddcc9f6122c3b9a55cb70a0250bab152a",
+          "answerBytes": 3529935
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2016,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet4-2016-12-1",
+          "title": "2016 年 12 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2016.12/真题PDF/2016年12月四级真题（第一套）.pdf",
+          "answerPath": "四级真题/2016.12/答案解析/2016年12月四级答案及解析（第一套）.pdf",
+          "audioPath": null,
+          "paperSHA": "30c775bb3ee1dfe2318cd9110183c35a5e02ea01",
+          "paperBytes": 288610,
+          "answerSHA": "8e205ac9564df8041913117112ead8a92510d5f9",
+          "answerBytes": 3495992
+        },
+        {
+          "id": "cet4-2016-12-2",
+          "title": "2016 年 12 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2016.12/真题PDF/2016年12月四级真题（第二套）.pdf",
+          "answerPath": "四级真题/2016.12/答案解析/2016年12月四级答案及解析（第二套）.pdf",
+          "audioPath": null,
+          "paperSHA": "192245c405940898f87d071696f1bde5bb323c4b",
+          "paperBytes": 380918,
+          "answerSHA": "1f445e291a333f7ef33716edbd739b6adf72105e",
+          "answerBytes": 3434732
+        },
+        {
+          "id": "cet4-2016-12-3",
+          "title": "2016 年 12 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2016.12/真题PDF/2016年12月四级真题（第三套).pdf",
+          "answerPath": "四级真题/2016.12/答案解析/2016年12月四级答案及解析（第三套）.pdf",
+          "audioPath": null,
+          "paperSHA": "77015a290569f55eae818361a0f983b8aada2d50",
+          "paperBytes": 377891,
+          "answerSHA": "fda36de2130610f01d228713ec94ec2b51d4da9e",
+          "answerBytes": 3415122
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2016,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet6-2016-12-1",
+          "title": "2016 年 12 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2016.12/真题PDF/2016.12六级第1套试题【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2016.12/答案解析/2016年12月六级（第1套）答案及解析.pdf",
+          "audioPath": null,
+          "paperSHA": "1daa04417e8801b442f1fb084531a45b050d8bdd",
+          "paperBytes": 7911955,
+          "answerSHA": "1a95c51f72c4f3bbe882f256ed1cdc707468f2a8",
+          "answerBytes": 2278265
+        },
+        {
+          "id": "cet6-2016-12-2",
+          "title": "2016 年 12 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2016.12/真题PDF/2016.12六级第2套试题【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2016.12/答案解析/2016年12月六级（第2套）答案及解析.pdf",
+          "audioPath": null,
+          "paperSHA": "aa560336de50f7363988da643f7693c37b9906cc",
+          "paperBytes": 8010233,
+          "answerSHA": "5b696f7094f63953f4bf0e7a089f63e12367f9e2",
+          "answerBytes": 3857830
+        },
+        {
+          "id": "cet6-2016-12-3",
+          "title": "2016 年 12 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2016.12/真题PDF/2016.12六级第3套试题【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2016.12/答案解析/2016年12月六级（第3套）答案及解析 .pdf",
+          "audioPath": null,
+          "paperSHA": "197b468e018c1c354d193c6f17868a90b794fb6a",
+          "paperBytes": 6326687,
+          "answerSHA": "fbac85092665348a28d1332ffe7c2810f13eceb2",
+          "answerBytes": 2392832
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2016,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet4-2016-06-1",
+          "title": "2016 年 6 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2016.06/真题PDF/2016年6月大学英语四级第1套真题.pdf",
+          "answerPath": "四级真题/2016.06/答案解析/2016年6月大学英语四级第1套答案解析.pdf",
+          "audioPath": "四六级历年真题汇总/2016年6月英语四六级/2016年6月英语四级真题及答案/2016年6月大学英语四级第1套听力.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "081ad357233343987e9af869c8613e50364ace73",
+          "paperBytes": 487291,
+          "answerSHA": "5b4fee6c4f1dd70b5672022af816635500f75044",
+          "answerBytes": 589801,
+          "audioSHA": "ec34f7373f6297baa93129f3f51485d1a540d4d4",
+          "audioBytes": 26423627
+        },
+        {
+          "id": "cet4-2016-06-2",
+          "title": "2016 年 6 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2016.06/真题PDF/2016年6月大学英语四级第2套真题 .pdf",
+          "answerPath": "四级真题/2016.06/答案解析/2016年6月大学英语四级第2套答案解析.pdf",
+          "audioPath": "四六级历年真题汇总/2016年6月英语四六级/2016年6月英语四级真题及答案/2016年6月大学英语四级第2套听力.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "6387506fbd498e469c7e586fd891786e99b0559e",
+          "paperBytes": 364770,
+          "answerSHA": "95c6411c79af21583fdad9c7d48a1f666bd489a9",
+          "answerBytes": 877070,
+          "audioSHA": "9d2e3062d95ec4d5a0df7aa3bc2e3990810bc0dc",
+          "audioBytes": 26783253
+        },
+        {
+          "id": "cet4-2016-06-3",
+          "title": "2016 年 6 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2016.06/真题PDF/2016年6月大学英语四级第3套真题.pdf",
+          "answerPath": "四级真题/2016.06/答案解析/2016年6月大学英语四级第3套答案解析.pdf",
+          "audioPath": "四六级历年真题汇总/2016年6月英语四六级/2016年6月英语四级真题及答案/2016年6月大学英语四级第3套听力.mp3",
+          "audioRepository": "DieDiDi/CET4-6-past-exam-paper",
+          "paperSHA": "59ae47c4b78b9c8d13863607f3fdadcaa87ec0f4",
+          "paperBytes": 306975,
+          "answerSHA": "1776d96e7aba3c169af5b705e6faa7fa301e4711",
+          "answerBytes": 579254,
+          "audioSHA": "9d2e3062d95ec4d5a0df7aa3bc2e3990810bc0dc",
+          "audioBytes": 26783253
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2016,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet6-2016-06-1",
+          "title": "2016 年 6 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2016.06/真题PDF/2016.06六级第1套真题【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2016.06/答案解析/2016.06英语六级考试第1套解析.pdf",
+          "audioPath": null,
+          "paperSHA": "19db6322a6d63b25b7e3444af14896e97fcd3571",
+          "paperBytes": 8605503,
+          "answerSHA": "94d23c23bedaf40f3e5c750c90dda70561111726",
+          "answerBytes": 9250772
+        },
+        {
+          "id": "cet6-2016-06-2",
+          "title": "2016 年 6 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2016.06/真题PDF/2016.06六级第2套真题【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2016.06/答案解析/2016.06英语六级考试第2套解析.pdf",
+          "audioPath": null,
+          "paperSHA": "1cb836a9af39fc88432693b664bb092aab5b5bb4",
+          "paperBytes": 2224226,
+          "answerSHA": "c54f1826ece6257981c55042b49dc3e12bc73f76",
+          "answerBytes": 8856436
+        },
+        {
+          "id": "cet6-2016-06-3",
+          "title": "2016 年 6 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2016.06/真题PDF/2016.06六级第3套真题【可复制可搜索，打印首选】.pdf",
+          "answerPath": "六级真题/2016.06/答案解析/2016.06英语六级考试第3套解析.pdf",
+          "audioPath": null,
+          "paperSHA": "defc553ccef294613f56daf0b6f78b603b851a71",
+          "paperBytes": 1970198,
+          "answerSHA": "79ad78093b7e61a0d0db345c923e1591b268ad22",
+          "answerBytes": 4515755
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2015,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet4-2015-12-1",
+          "title": "2015 年 12 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2015.12/真题PDF/2015年12月英语四级考试真题（第1套）.pdf",
+          "answerPath": "四级真题/2015.12/答案解析/2015年12月英语四级真题答案及解析（卷一）.pdf",
+          "audioPath": null,
+          "paperSHA": "775561e78bd09cebe509bc675b61a7494d902c50",
+          "paperBytes": 681770,
+          "answerSHA": "b7cb270ccbf436e451e3198aa322c86432c9189e",
+          "answerBytes": 638381
+        },
+        {
+          "id": "cet4-2015-12-2",
+          "title": "2015 年 12 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2015.12/真题PDF/2015年12月英语四级考试真题（第2套）.pdf",
+          "answerPath": "四级真题/2015.12/答案解析/2015年12月英语四级真题答案及解析（卷二）.pdf",
+          "audioPath": null,
+          "paperSHA": "017a958fce0e07cb57bded6de959e237ac1d0d67",
+          "paperBytes": 681847,
+          "answerSHA": "2fb253337a704fff125f2db75b95626a34d8e29c",
+          "answerBytes": 607777
+        },
+        {
+          "id": "cet4-2015-12-3",
+          "title": "2015 年 12 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2015.12/真题PDF/2015年12月英语四级考试真题（第3套）.pdf",
+          "answerPath": "四级真题/2015.12/答案解析/2015年12月英语四级真题答案及解析（卷三）.pdf",
+          "audioPath": null,
+          "paperSHA": "e8c60d2f672961636eeb22d9a42063ce1ce767e5",
+          "paperBytes": 204105,
+          "answerSHA": "36f6a4dadae8dd56bfed1ed869676f3dac627bab",
+          "answerBytes": 1826591
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2015,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet6-2015-12-1",
+          "title": "2015 年 12 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2015.12/真题PDF/2015年12月六级真题（第1套）.pdf",
+          "answerPath": "六级真题/2015.12/答案解析/2015.12英语六级考试第1套解析.pdf",
+          "audioPath": null,
+          "paperSHA": "8fc50912a489fd2495a96d858e9d955b0e2dc643",
+          "paperBytes": 566892,
+          "answerSHA": "f44c3d7923a12c276e50fe7f1f31df212ad24373",
+          "answerBytes": 8439573
+        },
+        {
+          "id": "cet6-2015-12-2",
+          "title": "2015 年 12 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2015.12/真题PDF/2015年12月六级真题（第2套）.pdf",
+          "answerPath": "六级真题/2015.12/答案解析/2015.12英语六级考试第2套解析.pdf",
+          "audioPath": null,
+          "paperSHA": "b771d9a5314e055479730482b31e48efae3541bf",
+          "paperBytes": 287458,
+          "answerSHA": "59cd316354bc799e2ed2b3afef4fe9121e21bd0a",
+          "answerBytes": 9032092
+        },
+        {
+          "id": "cet6-2015-12-3",
+          "title": "2015 年 12 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2015.12/真题PDF/2015年12月六级真题（第3套）.pdf",
+          "answerPath": "六级真题/2015.12/答案解析/2015.12英语六级考试第3套解析.pdf",
+          "audioPath": null,
+          "paperSHA": "cd45ecb6742ee8b900c276bf7d8631b9d9037bdb",
+          "paperBytes": 302937,
+          "answerSHA": "f6ad8957ca452ac96b7913e48d258c68145d218c",
+          "answerBytes": 8507774
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2015,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet4-2015-06-1",
+          "title": "2015 年 6 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2015.06/真题PDF/2015年6月大学英语四级真题（一）.pdf",
+          "answerPath": "四级真题/2015.06/答案解析/2015年6月英语四级真题答案及解析（卷一）.pdf",
+          "audioPath": null,
+          "paperSHA": "203636e2fdcc1826bb5ab011523b82bc7c60b997",
+          "paperBytes": 1040624,
+          "answerSHA": "fedf7bb0c04bc130120f2845e0fbe3bc81b98f43",
+          "answerBytes": 1056289
+        },
+        {
+          "id": "cet4-2015-06-2",
+          "title": "2015 年 6 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2015.06/真题PDF/2015年6月大学英语四级真题（二）.pdf",
+          "answerPath": "四级真题/2015.06/答案解析/2015年6月英语四级真题答案及解析（卷二）.pdf",
+          "audioPath": null,
+          "paperSHA": "1d352c3c31ef4d321277a8f09fcd6c71e223ac67",
+          "paperBytes": 371100,
+          "answerSHA": "d95a2dbcd7f4059de933c969709e80d75fa9eb24",
+          "answerBytes": 707737
+        },
+        {
+          "id": "cet4-2015-06-3",
+          "title": "2015 年 6 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2015.06/真题PDF/2015年6月大学英语四级真题（三）.pdf",
+          "answerPath": "四级真题/2015.06/答案解析/2015年6月英语四级真题答案及解析（卷三）.pdf",
+          "audioPath": null,
+          "paperSHA": "327bbd172cd795b67228dc1aaaf50da826e0fd50",
+          "paperBytes": 741612,
+          "answerSHA": "95d8b6fb314be5091bcae93f100e4b15f87b22e6",
+          "answerBytes": 654227
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2015,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet6-2015-06-1",
+          "title": "2015 年 6 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2015.06/真题PDF/2015年06月六级真题（第1套）.pdf",
+          "answerPath": "六级真题/2015.06/答案解析/2015.06英语六级考试第1套解析.pdf",
+          "audioPath": null,
+          "paperSHA": "716001f77b05ebc545d621028673efb73fbb6bdf",
+          "paperBytes": 310102,
+          "answerSHA": "3248ec903a1f28297975c44076afaee1b112144e",
+          "answerBytes": 8446135
+        },
+        {
+          "id": "cet6-2015-06-2",
+          "title": "2015 年 6 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2015.06/真题PDF/2015年06月六级真题（第2套）.pdf",
+          "answerPath": "六级真题/2015.06/答案解析/2015.06英语六级考试第2套解析.pdf",
+          "audioPath": null,
+          "paperSHA": "dd4eb4d2744c3b70a2ce008d956c12df6339b221",
+          "paperBytes": 297462,
+          "answerSHA": "2c304f15133aba7fd918be414e72a02c4ee5f4e9",
+          "answerBytes": 8264700
+        },
+        {
+          "id": "cet6-2015-06-3",
+          "title": "2015 年 6 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2015.06/真题PDF/2015年06月六级真题（第3套）.pdf",
+          "answerPath": "六级真题/2015.06/答案解析/2015.06英语六级考试第3套解析.pdf",
+          "audioPath": null,
+          "paperSHA": "e84d510add073d3aff7839e6a9a551092dfb0e51",
+          "paperBytes": 343830,
+          "answerSHA": "144f9194ad17a2839648ff5eb1a4a254e9de8631",
+          "answerBytes": 8816123
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2014,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet4-2014-12-1",
+          "title": "2014 年 12 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2014.12/真题PDF/2014年12月大学英语四级考试真题试题（一）.pdf",
+          "answerPath": "四级真题/2014.12/答案解析/2014年12月英语四级真题答案及解析（卷一）.pdf",
+          "audioPath": null,
+          "paperSHA": "2aa6aea5f896ef9a7437bbafe4ae018f5387d49f",
+          "paperBytes": 311035,
+          "answerSHA": "7813fe93ab17c0d2e2d8e55f276e94b86c6751d9",
+          "answerBytes": 541040
+        },
+        {
+          "id": "cet4-2014-12-2",
+          "title": "2014 年 12 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2014.12/真题PDF/2014年12月年大学英语四级考试真题（二）.pdf",
+          "answerPath": "四级真题/2014.12/答案解析/2014年12月英语四级真题答案及解析（卷二）.pdf",
+          "audioPath": null,
+          "paperSHA": "9368f80a3867a38075126836bab3c903281a1f10",
+          "paperBytes": 436276,
+          "answerSHA": "7ac54a73c632717147a2a2e58e5dc9408cd20dd8",
+          "answerBytes": 535071
+        },
+        {
+          "id": "cet4-2014-12-3",
+          "title": "2014 年 12 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2014.12/真题PDF/2014年12月年大学英语四级考试真题（三）.pdf",
+          "answerPath": "四级真题/2014.12/答案解析/2014年12月英语四级真题答案及解析（卷三）.pdf",
+          "audioPath": null,
+          "paperSHA": "94e35428a797c6b57bbeab30a42fc8dabf97fba5",
+          "paperBytes": 332312,
+          "answerSHA": "9dc3bd728478189b1b1fe8080014112f3dce47d3",
+          "answerBytes": 496146
+        }
+      ]
+    },
+    {
+      "band": "cet4",
+      "year": 2014,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet4-2014-06-1",
+          "title": "2014 年 6 月 · CET-4 · 第一套",
+          "paperPath": "四级真题/2014.06/真题PDF/2014年6月四级真题第1套.pdf",
+          "answerPath": "四级真题/2014.06/答案解析/2014年6月英语四级真题答案及解析（卷一）.pdf",
+          "audioPath": null,
+          "paperSHA": "c9ee21fd1682ebf5a0110fa953328ab4f84b5b10",
+          "paperBytes": 233950,
+          "answerSHA": "eed16a85b90c27a869cf273e845e222f83947d57",
+          "answerBytes": 505835
+        },
+        {
+          "id": "cet4-2014-06-2",
+          "title": "2014 年 6 月 · CET-4 · 第二套",
+          "paperPath": "四级真题/2014.06/真题PDF/2014年6月年大学英语四级考试真题（二）.pdf",
+          "answerPath": "四级真题/2014.06/答案解析/2014年6月英语四级真题答案及解析（卷二）.pdf",
+          "audioPath": null,
+          "paperSHA": "e6225da8cbeee2d93ca4fe76bc30c544f15b9d69",
+          "paperBytes": 347215,
+          "answerSHA": "3bd17deb50fd0e2b68a07f705bb42a7a3f8f5c86",
+          "answerBytes": 684235
+        },
+        {
+          "id": "cet4-2014-06-3",
+          "title": "2014 年 6 月 · CET-4 · 第三套",
+          "paperPath": "四级真题/2014.06/真题PDF/2014年6月年大学英语四级考试真题（三）.pdf",
+          "answerPath": "四级真题/2014.06/答案解析/2014年6月英语四级真题答案及解析（卷三）.pdf",
+          "audioPath": null,
+          "paperSHA": "e2a51a481c9472e9d7a310d6166f942bd6153544",
+          "paperBytes": 337089,
+          "answerSHA": "be4ef025c3937f62824fcb868c3fe3b380179b63",
+          "answerBytes": 535220
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2014,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet6-2014-06-1",
+          "title": "2014 年 6 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2014.06/真题PDF/2014年6月大学英语六级考试真题（一）.pdf",
+          "answerPath": "六级真题/2014.06/答案解析/2014年6月大学英语六级答案解析（一）.pdf",
+          "audioPath": null,
+          "paperSHA": "7ace9bfd143655e4bc745c197d80a7f00b119d6c",
+          "paperBytes": 489269,
+          "answerSHA": "6df153f0d5a61456939302cea5a3fda64c37ba27",
+          "answerBytes": 648358
+        },
+        {
+          "id": "cet6-2014-06-2",
+          "title": "2014 年 6 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2014.06/真题PDF/2014年6月大学英语六级考试真题（二）.pdf",
+          "answerPath": "六级真题/2014.06/答案解析/2014年6月大学英语六级答案解析（二）.pdf",
+          "audioPath": null,
+          "paperSHA": "95a0975e6d3db714529a35a4ad1de013f92cf3c1",
+          "paperBytes": 453322,
+          "answerSHA": "7fea7028f114aecea1abbecca206080f422643a0",
+          "answerBytes": 631709
+        },
+        {
+          "id": "cet6-2014-06-3",
+          "title": "2014 年 6 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2014.06/真题PDF/2014年6月大学英语六级考试真题（三）.pdf",
+          "answerPath": "六级真题/2014.06/答案解析/2014年6月大学英语六级答案解析（三）.pdf",
+          "audioPath": null,
+          "paperSHA": "17ba8b1a5f00cae3f1df2ef516874606c351c444",
+          "paperBytes": 497305,
+          "answerSHA": "171a22838dbc7d74149a082ae8730afbf5fb775f",
+          "answerBytes": 851801
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2013,
+      "month": 12,
+      "sets": [
+        {
+          "id": "cet6-2013-12-1",
+          "title": "2013 年 12 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2013.12/真题PDF/2013年12月六级考试真题（一）.pdf",
+          "answerPath": "六级真题/2013.12/答案解析/2013年12月六级考试真题答案解析（第一套）.pdf",
+          "audioPath": null,
+          "paperSHA": "f9dd0c62f72183b5813810019a76f7293f007677",
+          "paperBytes": 455192,
+          "answerSHA": "06a6bc1aa13a30780722328f6545d2b7df2bee94",
+          "answerBytes": 674239
+        },
+        {
+          "id": "cet6-2013-12-2",
+          "title": "2013 年 12 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2013.12/真题PDF/2013年12月六级考试真题（二）.pdf",
+          "answerPath": "六级真题/2013.12/答案解析/2013年12月六级考试真题答案解析（第二套）.pdf",
+          "audioPath": null,
+          "paperSHA": "8b5924299756fc9f30a9693a3dc223b1cb3671d1",
+          "paperBytes": 434167,
+          "answerSHA": "93f799e99d1e503ca86dcf2254e9d69bcc942300",
+          "answerBytes": 678078
+        },
+        {
+          "id": "cet6-2013-12-3",
+          "title": "2013 年 12 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2013.12/真题PDF/2013年12月六级考试真题（三）.pdf",
+          "answerPath": "六级真题/2013.12/答案解析/2013年12月六级考试真题答案解析（第三套）.pdf",
+          "audioPath": null,
+          "paperSHA": "bdce573ad99ee7b97e3e4948df7fe557992b1a89",
+          "paperBytes": 418470,
+          "answerSHA": "4341d6933eae01243e6b2b7e1ec4d8e58300248a",
+          "answerBytes": 642750
+        }
+      ]
+    },
+    {
+      "band": "cet6",
+      "year": 2013,
+      "month": 6,
+      "sets": [
+        {
+          "id": "cet6-2013-06-1",
+          "title": "2013 年 6 月 · CET-6 · 第一套",
+          "paperPath": "六级真题/2013.06/真题PDF/2013年6月六级考试真题（一）.pdf",
+          "answerPath": "六级真题/2013.06/答案解析/2013年6月六级考试真题答案解析（第一套）.pdf",
+          "audioPath": null,
+          "paperSHA": "eae44bf8d2ab176e837ff89bf51b2cb8829ce07d",
+          "paperBytes": 239245,
+          "answerSHA": "e389a0f3abf77bd826504438f7d456fa2c1011ac",
+          "answerBytes": 665493
+        },
+        {
+          "id": "cet6-2013-06-2",
+          "title": "2013 年 6 月 · CET-6 · 第二套",
+          "paperPath": "六级真题/2013.06/真题PDF/2013年6月六级考试真题（二）.pdf",
+          "answerPath": "六级真题/2013.06/答案解析/2013年6月六级考试真题答案解析（第二套）.pdf",
+          "audioPath": null,
+          "paperSHA": "3b785bfea2d2d1335b1b5260f2f77e6b36e5b8ac",
+          "paperBytes": 193205,
+          "answerSHA": "00523491ed50db3123bd9c532e6a5c27c5606a8c",
+          "answerBytes": 708278
+        },
+        {
+          "id": "cet6-2013-06-3",
+          "title": "2013 年 6 月 · CET-6 · 第三套",
+          "paperPath": "六级真题/2013.06/真题PDF/2013年6月六级考试真题（三）.pdf",
+          "answerPath": "六级真题/2013.06/答案解析/2013年6月六级考试真题答案解析（第三套）.pdf",
+          "audioPath": null,
+          "paperSHA": "304d00a961ef96877c1d26c8175bd7406298df77",
+          "paperBytes": 186276,
+          "answerSHA": "f7b4f18acf73c00961cec006c5e4b5f148ef7aea",
+          "answerBytes": 372866
+        }
+      ]
+    }
+  ]
+}

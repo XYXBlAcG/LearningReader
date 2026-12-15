@@ -7,14 +7,16 @@ public struct ReviewEvidence: Codable, Equatable, Sendable {
     public var proofComplete: Bool?
     public var minutes: Double?
     public var error: String?
+    public var answerRevealed: Bool?
 
-    public init(firstStepIndependent: Bool? = nil, hintLevel: Int? = nil, resultCorrect: Bool? = nil, proofComplete: Bool? = nil, minutes: Double? = nil, error: String? = nil) {
+    public init(firstStepIndependent: Bool? = nil, hintLevel: Int? = nil, resultCorrect: Bool? = nil, proofComplete: Bool? = nil, minutes: Double? = nil, error: String? = nil, answerRevealed: Bool? = nil) {
         self.firstStepIndependent = firstStepIndependent
         self.hintLevel = hintLevel
         self.resultCorrect = resultCorrect
         self.proofComplete = proofComplete
         self.minutes = minutes
         self.error = error
+        self.answerRevealed = answerRevealed
     }
 
     public func validate() throws {

@@ -193,9 +193,9 @@ final class AIWorkspace: ObservableObject {
         }
     }
 
-    func beginHomeConversation(for material: AIMaterial, includeDocument: Bool) throws {
+    func beginHomeConversation(for material: AIMaterial, includeDocument: Bool, reasoning: AIReasoning? = nil) throws {
         if homeIndex == nil { homeIndex = try homeChats.loadIndex() }
-        let session = try conversation(for: material, action: .home, includeDocument: includeDocument, autoSave: false)
+        let session = try conversation(for: material, action: .home, includeDocument: includeDocument, autoSave: false, reasoning: reasoning)
         homeConversation = session
         homeIndex?.selected = session.id
         track(session, autoSave: false, home: true)
@@ -411,24 +411,18 @@ final class AIWorkspace: ObservableObject {
     }
 
     func conversation(for material: AIMaterial, action:AISelectionAction = .explain, includeDocument:Bool = true, autoSave:Bool = true,
-                      temporary: Bool = false, comment: String = "") throws -> AIConversation {
+                      temporary: Bool = false, comment: String = "", reasoning: AIReasoning? = nil,
+                      compact: Bool = false, hintLevel: AIHintTier? = nil) throws -> AIConversation {
         guard let profile = settings.profile(forImage: material.image != nil) else {
             throw material.image == nil ? AIError.configuration : AIError.imageUnsupported
         }
-        let citations = includeDocument ? AICitationBuilder.sources(for: material) : []
-        let courseID = material.source?.courseID ?? material.chapter?.source.courseID
-        let topicText = [material.title, material.chapter?.title, material.source?.path]
-            .compactMap { $0 }.joined(separator: " ")
-        let context = learningMemory.useInExplanations
-            ? learningMemory.matchingContext(courseID: courseID, topicText: topicText) : nil
-        let humanities = context?.humanitiesFocus != nil
-        let memory = learningMemory.learningSection(courseID: courseID, courseName: material.chapter?.title,
-                                                    topicText: topicText)
-        let system = AIPrompts.system(settings: settings, image: material.image != nil, action: action,
-                                      socratic: settings.socraticExplanations, humanities: humanities,
-                                      learningMemory: memory)
-            + (citations.isEmpty ? "" : "\n\n" + AICitationBuilder.instruction(citations))
-        let session=AIConversation(title:material.title,profile:profile,key:try key(for:profile),system:system,initial:try material.message(includeDocument:includeDocument, comment: comment),actionTitle:action.title,material:material,action:action,socratic:settings.socraticExplanations,citationSources:citations)
+        let level = hintLevel ?? action.hintTier
+        let context = AIContextBuilder.build(settings: settings, material: material, action: action,
+                                             includeDocument: includeDocument, learningMemory: learningMemory,
+                                             socratic: settings.socraticExplanations, compact: compact, hintLevel: level)
+        let citations = context.citations
+        let system = context.system
+        let session=AIConversation(title:material.title,profile:profile,key:try key(for:profile),system:system,initial:try material.message(includeDocument:includeDocument, comment: comment),actionTitle:action.title,material:material,action:action,socratic:settings.socraticExplanations,citationSources:citations,reasoning:reasoning,hintLevel:level)
         session.supportsInteractiveChoices = true
         if !temporary { track(session,autoSave:autoSave) }
         return session
@@ -505,7 +499,7 @@ final class AIInteraction: ObservableObject {
     }
     func begin(_ command:AISelectionCommand,workspace:AIWorkspace) {
         if invocation?.conversation == nil { invocation?.cancel() }
-        let run=AIInvocation(action:command.action,askForContext:workspace.settings.askForContext,includeDocument:workspace.settings.includeDocumentByDefault, requestsComment: command.requestsComment)
+        let run=AIInvocation(action:command.action,askForContext:workspace.settings.askForContext,includeDocument:workspace.settings.includeDocumentByDefault, requestsComment: command.requestsComment, reasoning: command.reasoning, compact: command.compact)
         invocation=run
         run.prepare(load:command.load)
     }

@@ -19,9 +19,39 @@ body {
 }
 
 ::selection { background: var(--accent-soft); }
-.math-source { user-select:text; -webkit-user-select:text; }
+html.reader-custom-selection ::selection { background: transparent; }
+#reader-selection-layer {
+  position: fixed; inset: 0; overflow: hidden;
+  pointer-events: none; z-index: 2147483645;
+}
+.reader-selection-block {
+  background: rgba(16, 163, 127, .22);
+  mix-blend-mode: multiply;
+}
+@media (prefers-color-scheme: dark) {
+  .reader-selection-block { background: rgba(81, 203, 165, .26); mix-blend-mode: normal; }
+}
+body.native-desktop ::selection { background: rgba(0, 122, 255, .18); }
+@media (prefers-color-scheme: dark) {
+  body.native-desktop ::selection { background: rgba(90, 170, 255, .28); }
+}
+.math-source { position:relative; user-select:text; -webkit-user-select:text; }
 .math-select-anchor { display:inline; font-size:0; }
-.math-source mjx-container { user-select:all; -webkit-user-select:all; }
+/* 透明的可选文本层，让原生选区连续穿过 SVG/CHTML 公式。 */
+.math-select-layer {
+  position:absolute; top:0; bottom:0; left:-.45em; right:-.45em;
+  color:transparent; -webkit-text-fill-color:transparent;
+  overflow:hidden; white-space:nowrap;
+  user-select:text; -webkit-user-select:text; pointer-events:none;
+  font-size:1em; line-height:1.2;
+  text-align:justify; text-align-last:justify;
+}
+@media print { .math-select-layer { display:none; } }
+/* user-select:all 会把公式变成原子元素，拖选跨过公式时选区高亮断开；整公式点选由 selection-copy.js 处理 */
+.math-source mjx-container,
+.math-source mjx-container * { user-select:text; -webkit-user-select:text; }
+.math-source mjx-assistive-mml,
+.math-source mjx-assistive-mml * { user-select:none; -webkit-user-select:none; }
 button { font-family: inherit; }
 
 /* ---------- 侧栏 ---------- */
@@ -406,6 +436,7 @@ kbd {
   transition: width .1s linear;
 }
 body.native-host #topbar { display: none; }
+body.native-desktop { transition: none !important; }
 body.native-host #readingProgress { top: 0; }
 body.native-desktop #sidebar, body.native-desktop #mask { display: none; }
 body.native-panels #sidebar, body.native-panels #mask, body.native-panels #outline, body.native-panels #outlineResize { display:none !important; }
@@ -624,6 +655,8 @@ body.native-panels #sidebar, body.native-panels #mask, body.native-panels #outli
   border-bottom: 1px dashed var(--accent-underline);
 }
 .prose a:hover { border-bottom-style: solid; }
+body.native-desktop .prose a { border-bottom-color: transparent; }
+body.native-desktop .prose a:hover { border-bottom-color: var(--accent-underline); }
 .prose img {
   display: block;
   max-width: 100%;
@@ -644,8 +677,9 @@ body.native-panels #sidebar, body.native-panels #mask, body.native-panels #outli
   padding: 22px 14px 60px;
   border-left: 1px solid var(--line);
   background: var(--bg);
-  transition: width .2s ease, flex-basis .2s ease, opacity .15s ease;
+  transition: width .2s ease, flex-basis .2s ease, padding .2s ease, opacity .15s ease;
 }
+body.native-host #outlineResize { top: 0; }
 #outlineResize {
   position: fixed;
   top: 54px;
@@ -688,14 +722,37 @@ body.immersive #outline {
 }
 body.outline-closed #outlineResize,
 body.immersive #outlineResize { display: none; }
+.outline-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 4px 16px;
+}
 .outline-tabs {
+  flex: 1;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 3px;
-  margin: 0 4px 16px;
   padding: 3px;
   border-radius: 10px;
   background: #f2f3f3;
+}
+.outline-close {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+.outline-close:hover {
+  background: #f2f3f3;
+  color: var(--ink);
 }
 .outline-tab {
   padding: 7px 8px;
@@ -931,21 +988,22 @@ body.immersive #outlineResize { display: none; }
 }
 .ref-toggle:hover { border-color: var(--accent); }
 .ref-toggle .caret {
-  flex: 0 0 20px;
+  flex: 0 0 22px;
   line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  background: var(--card);
-  font-size: 11px;
-  color: var(--accent);
-  transition: transform .2s ease;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: transparent;
+  clip-path: none;
+  color: var(--muted);
+  transition: transform .2s ease, color .15s ease, background .15s ease;
 }
+.ref-toggle:hover .caret { background: var(--accent-soft); }
 .ref-toggle .caret svg { display:block; width:14px; height:14px; overflow:visible; }
-.ref-toggle.open .caret { transform: rotate(90deg); }
+.ref-toggle.open .caret { transform: rotate(90deg); color: var(--accent); background: var(--accent-soft); }
 .ref-body { display: none; }
 .ref-body.open { display: block; }
 
@@ -979,14 +1037,17 @@ body.immersive.focus-paragraph .prose > .study-question-block {
 }
 
 /* ---------- 滚动条 ---------- */
-#groups::-webkit-scrollbar, #article::-webkit-scrollbar { width: 9px; }
-#groups::-webkit-scrollbar-thumb, #article::-webkit-scrollbar-thumb {
+body:not(.native-host) #groups::-webkit-scrollbar,
+body:not(.native-host) #article::-webkit-scrollbar { width: 9px; }
+body:not(.native-host) #groups::-webkit-scrollbar-thumb,
+body:not(.native-host) #article::-webkit-scrollbar-thumb {
   background: var(--line);
   border-radius: 99px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
-#groups::-webkit-scrollbar-thumb:hover, #article::-webkit-scrollbar-thumb:hover {
+body:not(.native-host) #groups::-webkit-scrollbar-thumb:hover,
+body:not(.native-host) #article::-webkit-scrollbar-thumb:hover {
   background: var(--muted);
   background-clip: content-box;
 }
@@ -1018,13 +1079,21 @@ body.immersive.focus-paragraph .prose > .study-question-block {
     padding: 18px 14px 48px;
     border-left: 1px solid var(--line);
     box-shadow: -10px 18px 30px rgba(0, 0, 0, .1);
+    transform: translateX(0);
+    will-change: transform;
+    transition: transform .2s cubic-bezier(.4, 0, .2, 1), opacity .15s ease;
+  }
+  body.native-host #outline {
+    top: 0;
+    height: 100vh;
   }
   body.outline-closed #outline {
-    width: 0;
-    max-width: 0;
-    padding: 0;
-    border: 0;
-    box-shadow: none;
+    width: min(360px, 92vw);
+    padding: 18px 14px 48px;
+    border-left: 1px solid var(--line);
+    box-shadow: -10px 18px 30px rgba(0, 0, 0, .1);
+    transform: translateX(100%);
+    opacity: 0;
   }
 }
 

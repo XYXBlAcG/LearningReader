@@ -6,11 +6,16 @@ import LearningCore
 struct AISelectionCommand {
     let action: AISelectionAction
     let requestsComment: Bool
+    let reasoning: AIReasoning?
+    let compact: Bool
     let load: @MainActor () async throws -> AIMaterial
 
-    init(action: AISelectionAction, requestsComment: Bool = false, load: @escaping @MainActor () async throws -> AIMaterial) {
+    init(action: AISelectionAction, requestsComment: Bool = false, reasoning: AIReasoning? = nil,
+         compact: Bool = false, load: @escaping @MainActor () async throws -> AIMaterial) {
         self.action = action
         self.requestsComment = requestsComment
+        self.reasoning = reasoning
+        self.compact = compact
         self.load = load
     }
 }
@@ -20,6 +25,7 @@ final class ExplainingWebView: HorizontalPagingWebView {
     var onMark:((@escaping @MainActor () async throws -> AIMaterial,Bool)->Void)?
     var onAction: ((AISelectionCommand) -> Void)?
     var onChatQuote: ((String) -> Void)?
+    var quoteMenuTitle = "引用追问"
     var actions: [AISelectionAction] = [.explain]
     var courseSelection = false
     private var bootstrapIssue: String?
@@ -41,7 +47,7 @@ final class ExplainingWebView: HorizontalPagingWebView {
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with:builder)
         if builder.system == .context, onChatQuote != nil {
-            let quote = UIAction(title: "引用追问", image: UIImage(systemName: "quote.bubble")) { [weak self] _ in
+            let quote = UIAction(title: quoteMenuTitle, image: UIImage(systemName: "quote.bubble")) { [weak self] _ in
                 guard let self else { return }
                 callAsyncJavaScript("return window.AIAnswer?.selectedText() ?? null", arguments: [:], in: nil, in: .page) { [weak self] result in
                     if case .success(let raw) = result, let text = raw as? String, !text.isEmpty {
@@ -60,18 +66,29 @@ final class ExplainingWebView: HorizontalPagingWebView {
             callAsyncJavaScript("window.WebAnnotations?.snapshot(); undefined",arguments:[:],in:nil,in:.page,completionHandler:nil)
         }
         let expectedURL=url
-        let items = actions.filter(\.enabled).flatMap { action in
-            let variants = action.id == AISelectionAction.explainID ? [false, true] : [false]
-            return variants.map { comment in
-                UIAction(title: comment ? "带附言讲一讲" : action.title,
-                         image: UIImage(systemName: comment ? "text.bubble" : "sparkles")) { [weak self] _ in
-                    guard let self else { return }
-                    self.onAction?(AISelectionCommand(action: action, requestsComment: comment) { [weak self] in
-                        guard let self else { throw AISelectionError.documentChanged }
-                        return try await self.selectedMaterial(expectedURL: expectedURL)
-                    })
-                }
+        func actionItem(_ action: AISelectionAction, title: String, requestsComment: Bool) -> UIAction {
+            UIAction(title: title,
+                     image: UIImage(systemName: requestsComment ? "text.bubble" : "sparkles")) { [weak self] _ in
+                guard let self else { return }
+                self.onAction?(AISelectionCommand(action: action, requestsComment: requestsComment, compact: true) { [weak self] in
+                    guard let self else { throw AISelectionError.documentChanged }
+                    return try await self.selectedMaterial(expectedURL: expectedURL)
+                })
             }
+        }
+        let items = actions.filter(\.enabled).flatMap { action -> [UIAction] in
+            if action.id == AISelectionAction.explainID {
+                return [actionItem(action, title: action.title, requestsComment: false),
+                        actionItem(action, title: "带附言讲一讲", requestsComment: true)]
+            }
+            if let tier = action.hintTier, tier.requestsComment {
+                return [actionItem(action, title: action.title + "…", requestsComment: true)]
+            }
+            return [actionItem(action, title: action.title, requestsComment: false)]
+        }
+        let configuredTiers = Set(actions.compactMap(\.hintTier))
+        let hintItems = AIHintTier.allCases.filter { !configuredTiers.contains($0) }.map { tier in
+            actionItem(tier.action, title: tier.title, requestsComment: tier.requestsComment)
         }
         var menuItems:[UIMenuElement]=[]
         if onMark != nil {
@@ -83,6 +100,10 @@ final class ExplainingWebView: HorizontalPagingWebView {
             }
         }
         menuItems.append(contentsOf:items)
+        if !hintItems.isEmpty {
+            menuItems.append(UIMenu(title: "分级提示", image: UIImage(systemName: "lightbulb"),
+                                    children: hintItems))
+        }
         if !menuItems.isEmpty { builder.insertChild(UIMenu(options:.displayInline,children:menuItems),atStartOfMenu:.root) }
     }
 

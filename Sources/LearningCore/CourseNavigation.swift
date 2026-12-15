@@ -12,6 +12,7 @@ public struct CourseNavigationItem:Identifiable,Sendable {
     public let target:ReaderDocumentTarget
     public let label:String
     public var id:String { target.kind.rawValue+":"+target.path }
+    public init(target:ReaderDocumentTarget,label:String) { self.target=target;self.label=label }
 }
 
 public struct CourseNavigationNode:Identifiable,Sendable {

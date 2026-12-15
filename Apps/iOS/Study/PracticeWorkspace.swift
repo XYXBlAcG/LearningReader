@@ -4,6 +4,13 @@ import AICore
 import LearningCore
 import UserNotifications
 
+struct PracticeReviewDraft: Sendable {
+    let title: String
+    let question: String
+    let answer: String
+    let source: StudySource?
+}
+
 @MainActor
 final class PracticeWorkspace:NSObject,ObservableObject,UNUserNotificationCenterDelegate {
     var onOpen:(()->Void)?
@@ -53,6 +60,20 @@ final class PracticeWorkspace:NSObject,ObservableObject,UNUserNotificationCenter
             items = store.items
         } catch { issue = error.localizedDescription }
     }
+
+    @discardableResult
+    func resetChoices(courseID: String, path: String, kind: String? = nil) -> Int {
+        guard let store else { return 0 }
+        do {
+            let count = try store.resetChoices(courseID: courseID, path: path, kind: kind)
+            items = store.items
+            issue = nil
+            return count
+        } catch {
+            issue = error.localizedDescription
+            return 0
+        }
+    }
     func captureCheckpoint(_ location:CheckpointLocation,courseID:String) {
         guard settings.automaticMistakes else {return}
         perform {
@@ -101,6 +122,25 @@ final class PracticeWorkspace:NSObject,ObservableObject,UNUserNotificationCenter
             let id=try store.capture(title:question.label,question:question.question,answer:question.answer,source:question.source)
             try store.update(id){if mistake {$0.mistake=true;$0.scheduled=true} else {$0.favorite.toggle()}}
         }
+    }
+    @discardableResult
+    func scheduleForReview(_ drafts: [PracticeReviewDraft]) -> Int {
+        var scheduled = 0
+        perform {
+            guard let store else { throw CocoaError(.fileReadUnknown) }
+            let now = Date()
+            for draft in drafts {
+                let id = try store.capture(title: draft.title, question: draft.question,
+                                           answer: draft.answer, source: draft.source)
+                try store.update(id) { item in
+                    item.scheduled = true
+                    item.removed = nil
+                    if item.card.due > now { item.card.due = now }
+                }
+                scheduled += 1
+            }
+        }
+        return scheduled
     }
     func editQuestion(_ question:StudyQuestion,change:(inout PracticeItem)->Void){perform{
         guard let store else {throw CocoaError(.fileReadUnknown)}

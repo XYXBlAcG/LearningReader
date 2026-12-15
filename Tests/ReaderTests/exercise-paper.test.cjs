@@ -156,6 +156,15 @@ test('answer sheet types choices, blanks and writing areas by section',()=>{
  assert.equal(written.questionCount,1);
  const writtenArticle=w.document.createElement('div');writtenArticle.innerHTML=written.html;
  assert.equal(writtenArticle.querySelectorAll('.paper-sheet-line').length,2);
+ assert.equal(writtenArticle.querySelector('.paper-sheet-response').classList.contains('paper-sheet-response--long'),false);
+ const long=w.ReaderPaper.answerSheet('作文',[
+  {label:'8',options:[],kind:'written',lines:20,section:'Writing'}
+ ]);
+ const longArticle=w.document.createElement('div');longArticle.innerHTML=long.html;
+ assert.equal(longArticle.querySelector('.paper-sheet-response').classList.contains('paper-sheet-response--long'),true);
+ const css=require('fs').readFileSync(require('path').join(__dirname,'../../Sources/LearningCore/Resources/Reader/exercise-paper.css'),'utf8');
+ assert.match(css,/\.paper-sheet-response\s*\{[^}]*break-inside:avoid/);
+ assert.match(css,/\.paper-sheet-response--long\s*\{[^}]*break-before:page/);
  }finally{dom.window.close();}
 });
 

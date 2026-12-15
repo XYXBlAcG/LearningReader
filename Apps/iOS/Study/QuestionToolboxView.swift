@@ -23,7 +23,7 @@ struct QuestionToolboxButton:View {
     var body:some View {
         if let source,["exercise","toolbox"].contains(source.kind),let context,source.courseID==context.courseID {
             Button(source.kind=="toolbox" ? "查看工具原卡":"查看关联工具",systemImage:"wrench.and.screwdriver"){showing=true}
-                .sheet(isPresented:$showing){if source.kind=="toolbox"{ToolboxView(snapshot:context.snapshot,courseID:context.courseID,onOpen:context.open,filterIDs:[source.path])}else{QuestionToolboxView(context:context,question:.init(path:source.path,number:source.questionNumber ?? Int(source.anchor)))}}
+                .sheet(isPresented:$showing){Group{if source.kind=="toolbox"{ToolboxView(snapshot:context.snapshot,courseID:context.courseID,onOpen:context.open,filterIDs:[source.path])}else{QuestionToolboxView(context:context,question:.init(path:source.path,number:source.questionNumber ?? Int(source.anchor)))}}.environment(\.font,nil)}
         }
     }
 }

@@ -1,17 +1,16 @@
 import SwiftUI
 import WebKit
 import UniformTypeIdentifiers
+import AICore
 #if os(macOS)
 import AppKit
 typealias PlatformReaderView = NSViewRepresentable
 #else
 import UIKit
-import AICore
 typealias PlatformReaderView = UIViewRepresentable
 #endif
 import LearningCore
 
-#if os(iOS)
 @MainActor
 struct ReaderTypography: Equatable {
     let scale: Double
@@ -22,12 +21,14 @@ struct ReaderTypography: Equatable {
         web.callAsyncJavaScript("""
           let style = document.getElementById('reader-appearance');
           if (!style) { style = document.createElement('style'); style.id = 'reader-appearance'; document.head.appendChild(style); }
-          style.textContent = ':root{--fs:' + size + 'px!important}.prose{max-width:' + width + 'rem!important;line-height:' + spacing + '!important}';
-          """, arguments: ["size": 17 * scale, "width": width, "spacing": lineHeight],
+          style.textContent = ':root{--font-scale:' + scale + '}.prose{max-width:' + width + 'rem;line-height:' + spacing + '}';
+          window.dispatchEvent(new Event('reader-typography'));
+          """, arguments: ["scale": scale, "width": width, "spacing": lineHeight],
           in: nil, in: .page, completionHandler: nil)
     }
 }
 
+#if os(iOS)
 enum ReaderQuestionAction: String {
     case comparison, assessment, questionActions
 }
@@ -54,37 +55,67 @@ final class ReaderController: ObservableObject {
     }
     #if os(macOS)
     var loadedSnapshotID: String?
+    var onExplainSelection:(()->Void)?
+    var onAnnotateSelection:(()->Void)?
+    var onHighlightSelection:(()->Void)?
+    var onSearch:(()->Void)?
+    var typography = ReaderTypography(scale: 1, lineHeight: 1.8, width: 46)
+
+    func reloadTypography() {
+        let defaults = UserDefaults.standard
+        let scale = defaults.object(forKey: "readerFontScale") as? Double ?? 1
+        let lineHeight = defaults.object(forKey: "readerLineHeight") as? Double ?? 1.8
+        let width = defaults.object(forKey: "readerWidth") as? Double ?? 46
+        typography = ReaderTypography(scale: scale, lineHeight: lineHeight, width: width)
+        guard let webView else { return }
+        typography.apply(to: webView)
+    }
+
+    func reset() {
+        state = nil
+        ready = false
+        pendingOpen = nil
+        loadedSnapshotID = nil
+    }
 
     func selectionContext() async throws -> (anchor: String, text: String) {
-        guard let webView else { return ("", "") }
-        let value = try await webView.callAsyncJavaScript("""
-          const article = document.getElementById('article');
-          const selection = window.getSelection();
-          const node = selection?.anchorNode;
-          const selected = node && article?.contains(node);
-          const headings = Array.from(article?.querySelectorAll('h1[id],h2[id],h3[id],h4[id]') ?? []);
-          const heading = selected
-            ? headings.findLast(item => item.contains(node) || (item.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING))
-            : headings.findLast(item => item.getBoundingClientRect().top <= 88);
-          return { anchor: heading?.id ?? '', text: selected ? String(selection).slice(0, 4000) : '' };
-          """, arguments: [:], in: nil, contentWorld: .page)
-        let payload = value as? [String: String]
-        return (payload?["anchor"] ?? "", payload?["text"] ?? "")
+        let detail = try await selectionDetail()
+        return (detail.anchor, detail.text)
+    }
+
+    func selectionDetail() async throws -> (anchor:String, text:String, prefix:String, suffix:String) {
+        guard let webView else { throw AISelectionError.bridgeUnavailable }
+        let value = try await webView.callAsyncJavaScript(
+            "return window.MathReaderBridge?.selectionDetail?.() ?? null",
+            arguments: [:], in: nil, contentWorld: .page)
+        guard let payload = value as? [String: String] else {
+            return ("", "", "", "")
+        }
+        return (payload["anchor"] ?? "", payload["text"] ?? "", payload["prefix"] ?? "", payload["suffix"] ?? "")
+    }
+
+    func articleText() async throws -> String {
+        guard let webView else { throw AISelectionError.bridgeUnavailable }
+        let value = try await webView.callAsyncJavaScript(
+            "return document.getElementById('article')?.innerText ?? ''",
+            arguments: [:], in: nil, contentWorld: .page)
+        return value as? String ?? ""
     }
     #endif
-    #if os(iOS)
+
     var annotationData:(()->[[String:String]])?
+    var onAnnotationStatus:(([String])->Void)?
+    var onAnnotation:(([String])->Void)?
+    func refreshAnnotations(){
+        webView?.callAsyncJavaScript("window.ReaderSavedAnnotations=records;return window.refreshAnnotations?.() ?? []",arguments:["records":annotationData?() ?? []],in:nil,in:.page){[weak self] result in if case .success(let value)=result,let missing=value as? [String] {self?.onAnnotationStatus?(missing)}}
+    }
+    #if os(iOS)
     var onCheckpointMistake:((CheckpointLocation,String)->Void)?
     var onChoiceRecords:((String,String,Data)->Void)?
     var onChoiceReview:(([String:Any])->Void)?
     var onEmbedFullscreen:((Bool)->Void)?
     var onGlossary:(([String])->Void)?
     var glossaryMode:String = "once"
-    var onAnnotationStatus:(([String])->Void)?
-    var onAnnotation:(([String])->Void)?
-    func refreshAnnotations(){
-        webView?.callAsyncJavaScript("window.ReaderSavedAnnotations=records;return window.refreshAnnotations?.() ?? []",arguments:["records":annotationData?() ?? []],in:nil,in:.page){[weak self] result in if case .success(let value)=result,let missing=value as? [String] {self?.onAnnotationStatus?(missing)}}
-    }
     func applyAppearance(){
         let defaults=UserDefaults.standard
         let scale=defaults.object(forKey:"readerFontScale") as? Double ?? 1
@@ -138,6 +169,98 @@ final class ReaderController: ObservableObject {
     }
 }
 
+#if os(macOS)
+@MainActor
+final class MacReaderWebView: WKWebView {
+    weak var controller: ReaderController?
+    var hasSelection = false
+    var contextLink: String?
+    var contextEditable = false
+    var contextEditableSelected = false
+
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        // 旧版 AppKit 外壳没有接入这些动作，保留 WebKit 默认菜单。
+        let customized = controller?.onExplainSelection != nil
+            || controller?.onAnnotateSelection != nil
+            || controller?.onHighlightSelection != nil
+            || controller?.onSearch != nil
+        guard customized else { return }
+        menu.removeAllItems()
+        menu.autoenablesItems = false
+        if contextEditable {
+            menu.addItem(responderItem("剪切", #selector(NSText.cut(_:)), key: "x", enabled: contextEditableSelected))
+            menu.addItem(responderItem("拷贝", #selector(NSText.copy(_:)), key: "c", enabled: contextEditableSelected))
+            menu.addItem(responderItem("粘贴", #selector(NSText.paste(_:)), key: "v",
+                                       enabled: NSPasteboard.general.availableType(from: [.string]) != nil))
+            menu.addItem(responderItem("全选", #selector(NSText.selectAll(_:)), key: "a", enabled: true))
+            return
+        }
+        if hasSelection {
+            if controller?.onExplainSelection != nil {
+                menu.addItem(item("讲一讲", #selector(explainSelection)))
+            }
+            if controller?.onAnnotateSelection != nil {
+                menu.addItem(item("添加笔记…", #selector(annotateSelection)))
+            }
+            if controller?.onHighlightSelection != nil {
+                menu.addItem(item("高亮", #selector(highlightSelection)))
+            }
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            menu.addItem(responderItem("拷贝", #selector(NSText.copy(_:)), key: "c", enabled: true))
+        }
+        if let link = contextLink, let url = URL(string: link),
+           ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            menu.addItem(item("打开链接", #selector(openContextLink)))
+            menu.addItem(item("拷贝链接", #selector(copyContextLink)))
+        }
+        if menu.items.isEmpty && controller?.onSearch != nil {
+            if controller?.state?.canBack == true {
+                menu.addItem(item("后退", #selector(readerBack)))
+            }
+            if controller?.state?.canForward == true {
+                menu.addItem(item("前进", #selector(readerForward)))
+            }
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            menu.addItem(item("搜索课程…", #selector(focusSearch)))
+        }
+    }
+
+    private func item(_ title: String, _ action: Selector) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        return item
+    }
+
+    private func responderItem(_ title: String, _ action: Selector, key: String, enabled: Bool) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.keyEquivalentModifierMask = .command
+        item.target = self
+        item.isEnabled = enabled
+        return item
+    }
+
+    @objc private func explainSelection() { controller?.onExplainSelection?() }
+    @objc private func annotateSelection() { controller?.onAnnotateSelection?() }
+    @objc private func highlightSelection() { controller?.onHighlightSelection?() }
+    @objc private func focusSearch() { controller?.onSearch?() }
+    @objc private func readerBack() { controller?.send("back") }
+    @objc private func readerForward() { controller?.send("forward") }
+
+    @objc private func openContextLink() {
+        guard let link = contextLink, let url = URL(string: link),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    @objc private func copyContextLink() {
+        guard let link = contextLink, !link.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(link, forType: .string)
+    }
+}
+#endif
+
 struct ReaderSurface: PlatformReaderView {
     @Environment(\.colorScheme) private var colorScheme
     let snapshot: CourseSnapshot
@@ -151,7 +274,13 @@ struct ReaderSurface: PlatformReaderView {
 
     #if os(macOS)
     func makeNSView(context: Context) -> WKWebView { makeWebView(context: context) }
-    func updateNSView(_ view: WKWebView, context: Context) { view.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua) }
+    func updateNSView(_ view: WKWebView, context: Context) {
+        let name: NSAppearance.Name = colorScheme == .dark ? .darkAqua : .aqua
+        if view.appearance?.name != name {
+            view.appearance = NSAppearance(named: name)
+            view.underPageBackgroundColor = .textBackgroundColor
+        }
+    }
     static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) { dismantle(view) }
     #else
     func makeUIView(context: Context) -> WKWebView { makeWebView(context: context) }
@@ -192,7 +321,37 @@ struct ReaderSurface: PlatformReaderView {
         configuration.userContentController.addUserScript(WKUserScript(
             source: "document.body.classList.add('native-host', 'native-desktop')",
             injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        let web = WKWebView(frame: .zero, configuration: configuration)
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: """
+            (function(){
+              document.addEventListener('contextmenu', function(event){
+                const target = event.target;
+                const anchor = target && target.closest ? target.closest('a[href]') : null;
+                const article = document.getElementById('article');
+                const selection = window.getSelection();
+                const range = selection && !selection.isCollapsed && selection.rangeCount ? selection.getRangeAt(0) : null;
+                const selected = !!(range && article && article.contains(range.commonAncestorContainer));
+                const field = target && target.closest ? target.closest('input,textarea,[contenteditable=""],[contenteditable="true"]') : null;
+                let editableSelected = false;
+                if (field) {
+                  if (field.selectionStart !== undefined && field.selectionEnd !== undefined) {
+                    editableSelected = field.selectionStart !== field.selectionEnd;
+                  } else {
+                    editableSelected = !!(selection && !selection.isCollapsed && field.contains(selection.anchorNode));
+                  }
+                }
+                window.webkit?.messageHandlers?.mathReader?.postMessage({
+                  type:'context',
+                  link: anchor ? anchor.href : '',
+                  selected: selected,
+                  editable: !!field,
+                  editableSelected: editableSelected
+                });
+              }, true);
+            })();
+            """, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        let web = MacReaderWebView(frame: .zero, configuration: configuration)
+        web.controller = controller
         #endif
         controller.loadedSourceID = sourceID
         web.navigationDelegate = context.coordinator
@@ -204,6 +363,7 @@ struct ReaderSurface: PlatformReaderView {
         web.scrollView.contentInsetAdjustmentBehavior = .automatic
         #else
         web.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
+        web.underPageBackgroundColor = .textBackgroundColor
         #endif
         web.allowsBackForwardNavigationGestures = false
         controller.webView = web
@@ -330,6 +490,25 @@ struct ReaderSurface: PlatformReaderView {
                 return
             }
             #endif
+            #if os(macOS)
+            if message.webView === controller.webView, message.frameInfo.isMainFrame,
+               message.frameInfo.request.url?.scheme == "mathreader", message.frameInfo.request.url?.host == "local",
+               let body = message.body as? [String: Any], body["type"] as? String == "context" {
+                let web = message.webView as? MacReaderWebView
+                web?.contextLink = body["link"] as? String ?? ""
+                web?.hasSelection = body["selected"] as? Bool ?? false
+                web?.contextEditable = body["editable"] as? Bool ?? false
+                web?.contextEditableSelected = body["editableSelected"] as? Bool ?? false
+                return
+            }
+            if message.webView === controller.webView, message.frameInfo.isMainFrame,
+               message.frameInfo.request.url?.scheme == "mathreader", message.frameInfo.request.url?.host == "local",
+               let body = message.body as? [String: Any], body["type"] as? String == "annotation",
+               let ids = body["ids"] as? [String] {
+                controller.onAnnotation?(ids)
+                return
+            }
+            #endif
             guard message.webView === controller.webView, message.frameInfo.isMainFrame, message.frameInfo.request.url?.scheme == "mathreader",
                   message.frameInfo.request.url?.host == "local", message.frameInfo.request.url?.path == "/reader/index.html",
                   let body = message.body as? [String: Any], body["type"] as? String == "state",
@@ -338,11 +517,14 @@ struct ReaderSurface: PlatformReaderView {
             #if os(macOS)
             if state.hasDocument { controller.loadedSnapshotID = snapshot.id }
             #endif
-            controller.state = state
-            controller.ready = true
-            #if os(iOS)
-            controller.refreshAnnotations()
-            #endif
+            if controller.state != state {
+                let documentChanged = controller.state?.path != state.path
+                    || controller.state?.documentKind != state.documentKind
+                    || controller.state?.hasDocument != state.hasDocument
+                controller.state = state
+                if documentChanged { controller.refreshAnnotations() }
+            }
+            if !controller.ready && state.hasDocument { controller.ready = true }
             #if os(iOS)
             if let pending=controller.pendingOpen,pending.0==sourceID,state.hasDocument {
                 controller.pendingOpen=nil;controller.open(pending.1)
@@ -361,6 +543,8 @@ struct ReaderSurface: PlatformReaderView {
             webView.evaluateJavaScript("window.MathReaderBridge?.connect()")
             #if os(iOS)
             controller.applyAppearance()
+            #else
+            controller.reloadTypography()
             #endif
         }
 

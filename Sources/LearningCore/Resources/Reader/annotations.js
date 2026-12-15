@@ -5,13 +5,16 @@ function locate(article,quote,prefix="",suffix=""){
  const normalize=value=>value.replace(/\s+/g,' ').trim();
  quote=normalize(quote);if(!quote)return null;
  const points=[];let text='';
- for(const run of root.ReaderTextMap.collect(article)){
+ for(const run of root.ReaderTextMap.collect(article,{math:'token'})){
   if(text&&!text.endsWith(' ')){text+=' ';points.push(null)}
-  for(const item of run.nodes)for(let offset=0;offset<item.node.data.length;offset++){
-   const character=item.node.data[offset];
-   if(/\s/.test(character)){
-    if(!text.endsWith(' ')){text+=' ';points.push({node:item.node,offset})}
-   }else{text+=character;points.push({node:item.node,offset})}
+  for(const item of run.nodes){
+   if(item.math){text+=root.ReaderTextMap.mathToken;points.push({math:item.math});continue}
+   for(let offset=0;offset<item.node.data.length;offset++){
+    const character=item.node.data[offset];
+    if(/\s/.test(character)){
+     if(!text.endsWith(' ')){text+=' ';points.push({node:item.node,offset})}
+    }else{text+=character;points.push({node:item.node,offset})}
+   }
   }
  }
  const candidates=[];prefix=normalize(prefix);suffix=normalize(suffix);
@@ -28,15 +31,21 @@ function locate(article,quote,prefix="",suffix=""){
  }
  if(candidates.length!==1)return null;const start=candidates[0];
  const first=points[start],last=points[start+quote.length-1];if(!first||!last)return null;
- const range=article.ownerDocument.createRange();range.setStart(first.node,first.offset);range.setEnd(last.node,last.offset+1);return range;
+ const range=article.ownerDocument.createRange();
+ if(first.math)range.setStartBefore(first.math);else range.setStart(first.node,first.offset);
+ if(last.math)range.setEndAfter(last.math);else range.setEnd(last.node,last.offset+1);return range;
+}
+function quoteText(markdown){
+ const container=document.createElement('div');container.innerHTML=root.ReaderMarkdown.render(markdown);
+ for(const node of [...container.querySelectorAll(root.ReaderTextMap.mathSelector)])node.replaceWith(document.createTextNode(root.ReaderTextMap.mathToken));
+ return container.textContent;
 }
 let highlighted=[],names=[];
 function mount(article,records,onOpen){
  highlighted=[];const missing=[];
  if(!root.CSS?.highlights||!root.Highlight)return;
  for(const record of records){
-  const container=article.ownerDocument.createElement('div');container.innerHTML=root.ReaderMarkdown.render(record.quote);
-  const range=locate(article,container.textContent,record.prefix,record.suffix);if(range)highlighted.push({range,id:record.id,color:/^#[0-9a-f]{6}$/i.test(record.color||"")?record.color:"#FCE7A1",underline:record.underline==="true"});else missing.push(record.id);
+  const range=locate(article,quoteText(record.quote),record.prefix,record.suffix);if(range)highlighted.push({range,id:record.id,color:/^#[0-9a-f]{6}$/i.test(record.color||"")?record.color:"#FCE7A1",underline:record.underline==="true"});else missing.push(record.id);
  }
  for(const name of names)root.CSS.highlights.delete(name);names=[];
  const styles=[];

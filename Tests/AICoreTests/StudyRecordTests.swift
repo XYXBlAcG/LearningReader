@@ -18,6 +18,15 @@ final class StudyRecordTests:XCTestCase {
         XCTAssertEqual(restored.stage?.rawValue,"hint")
         XCTAssertTrue(AIPrompts.system(settings:AISettings(),image:false,socratic:true).contains("苏格拉底"))
     }
+    func testOldVersionWithoutHintLevelStillDecodes() throws {
+        let json = """
+        {"id":"33333333-3333-3333-3333-333333333333","date":0,"input":[],"answer":"旧回答","status":"complete","model":"m","service":"s"}
+        """
+        let version = try JSONDecoder().decode(StudyVersion.self, from: Data(json.utf8))
+        XCTAssertEqual(version.answer, "旧回答")
+        XCTAssertNil(version.hintLevel)
+        XCTAssertNil(version.stage)
+    }
     func testArchiveRoundTripKeepsQuestionContextVersionsAndNoCredential() throws {
         let material=AIMaterial(title:"文件",text:"选区",document:"全文",question:"完整题干")
         let record=StudyRecord(material:material,initial:try material.message(),system:"教学规范",action:.explain)

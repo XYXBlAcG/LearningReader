@@ -1,0 +1,71 @@
+name: ZhixuMac
+options:
+  developmentLanguage: zh-Hans
+  bundleIdPrefix: app.zhixu
+  deploymentTarget:
+    macOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    PRODUCT_BUNDLE_IDENTIFIER: app.zhixu.mac
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    SWIFT_EMIT_LOC_STRINGS: YES
+    ENABLE_HARDENED_RUNTIME: YES
+packages:
+  LearningCore:
+    path: ../..
+targets:
+  ZhixuMac:
+    type: application
+    platform: macOS
+    info:
+      path: Info.plist
+      properties:
+        CFBundleName: 知序
+        CFBundleDisplayName: 知序
+        CFBundleIconFile: AppIcon
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        GitHubOAuthClientID: ""
+        GitHubOAuthRedirect: ""
+        GitHubOAuthExchangeURL: ""
+        LSApplicationCategoryType: public.app-category.education
+        LSMinimumSystemVersion: "15.0"
+        NSHumanReadableCopyright: "© 2026 知序"
+        NSPrincipalClass: NSApplication
+        LSApplicationSupportsSecureRestorableState: true
+    sources:
+      - path: ../Shared
+      - path: Assets.xcassets
+      - path: .
+        excludes:
+          - "project.yml"
+          - "Info.plist"
+          - "*.entitlements"
+          - "Assets.xcassets"
+    dependencies:
+      - package: LearningCore
+        product: LearningCore
+      - package: LearningCore
+        product: AICore
+      - package: LearningCore
+        product: PracticeCore
+      - package: LearningCore
+        product: StudyLibrary
+      - package: LearningCore
+        product: WebContent
+      - package: LearningCore
+        product: ZIPFoundation
+    settings:
+      base:
+        CODE_SIGN_STYLE: Automatic
+schemes:
+  ZhixuMac:
+    build:
+      targets:
+        ZhixuMac: all
+    run:
+      config: Debug

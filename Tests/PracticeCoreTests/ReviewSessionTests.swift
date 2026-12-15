@@ -72,4 +72,30 @@ extension ReviewSessionTests {
         try store.review(math, grade: 3, now: now)
         XCTAssertEqual(EnglishReviewPolicy.dailyStreak(items: store.items, now: now), 1)
     }
+
+    func testRevealingAnswerStaysInEvidenceAfterCollapseAndReview() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = try PracticeStore(url: url)
+        let first = try store.capture(title: "一", question: "一", answer: "答", source: nil)
+        let second = try store.capture(title: "二", question: "二", answer: "答", source: nil)
+        try store.startSession(ids: [first, second])
+        try store.revealSession(true)
+        try store.revealSession(false)
+        XCTAssertEqual(store.session?.revealed, false)
+        XCTAssertEqual(store.session?.evidence?.answerRevealed, true)
+        try store.review(first, grade: 1, now: Date(), evidence: store.session?.evidence)
+
+        let restored = try PracticeStore(url: url)
+        XCTAssertEqual(restored.items[0].reviews.last?.evidence?.answerRevealed, true)
+        XCTAssertEqual(restored.session?.current, second)
+        XCTAssertNil(restored.session?.evidence)
+    }
+
+    func testOldEvidenceWithoutAnswerRevealedStillDecodes() throws {
+        let data = try XCTUnwrap(#"{"hintLevel":1,"minutes":3}"#.data(using: .utf8))
+        let evidence = try JSONDecoder().decode(ReviewEvidence.self, from: data)
+        XCTAssertEqual(evidence.hintLevel, 1)
+        XCTAssertNil(evidence.answerRevealed)
+    }
 }

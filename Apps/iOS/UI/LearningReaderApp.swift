@@ -4,6 +4,11 @@ import LearningCore
 import AICore
 import PracticeCore
 
+private struct CitationReturn: Equatable {
+    let courseID: String
+    let title: String
+}
+
 @main
 struct LearningReaderApp: App {
     @StateObject private var model = ZhixuStudyServices.model
@@ -13,6 +18,7 @@ struct LearningReaderApp: App {
     @StateObject private var journal = ZhixuStudyServices.journal
     @StateObject private var classroom = ClassroomWorkspace()
     @StateObject private var focus = FocusStore()
+    @StateObject private var todos = LearningTodoStore()
     @StateObject private var focusAmbience = FocusAmbience()
     @Environment(\.scenePhase) private var appPhase
     @AppStorage(FocusAmbienceSound.soundKey) private var focusSound = FocusAmbienceSound.none.rawValue
@@ -20,7 +26,14 @@ struct LearningReaderApp: App {
     @AppStorage("appearance") private var appearance = AppearancePreference.system
     @AppStorage(BetaConsent.storageKey) private var acceptedBetaRevision = ""
 
-    init() { if BetaConsent.isAccepted() { _ = ZhixuStudyServices.ai } }
+    init() {
+        if BetaConsent.isAccepted() { _ = ZhixuStudyServices.ai }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-openCETLibrary") {
+            try? DebugCETCourse.prepare()
+        }
+        #endif
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -35,6 +48,7 @@ struct LearningReaderApp: App {
                         .environmentObject(personalSync)
                         .environmentObject(journal)
                         .environmentObject(focus)
+                        .environmentObject(todos)
                 } else {
                     BetaConsentView { acceptedBetaRevision = BetaConsent.revision }
                 }
@@ -98,6 +112,7 @@ struct LearningView: View {
     @State private var urlDeleteDates:[Date]=[]
     @State private var reviewID:UUID?
     @State private var showsSyncFailure = false
+    @State private var notifiedRelayResults: Set<UUID> = []
     @State private var chapterSource:LearningLocation?
     @AppStorage("readerFontScale") private var readerFontScale=1.0
     @AppStorage("readerLineHeight") private var readerLineHeight=1.8
@@ -125,7 +140,14 @@ struct LearningView: View {
     @State private var seenSharedQuizzes: Set<UUID> = []
     @State private var settings = false
     @State private var debugTranslation: EnglishReadingTranslation.Material?
+    @State private var debugListening: DebugEnglishListening?
+    @State private var debugCETCourse: CourseSource? = nil
+    private struct DebugEnglishListening: Identifiable {
+        let id = UUID()
+        let attemptID: UUID
+    }
     @State private var weeklyPaperAfterSettings: WeeklyPracticeRun?
+    @State private var pendingTodoLink: LearningTodoLink?
     @State private var personalAnnotation:CourseAnnotation?
     @State private var annotationLibrary=false
     @State private var markChoices:[String]=[]
@@ -146,6 +168,7 @@ struct LearningView: View {
     @State private var assistantPanel=false
     @State private var assistantHub=false
     @State private var assistantTab:AssistantTab = .ask
+    @State private var citationReturn: CitationReturn?
     @State private var homeAIContext:HomeAIContext?
     @State private var globalSearch=false
     @State private var localMaterials = false
@@ -166,7 +189,20 @@ struct LearningView: View {
     @State private var embedFullscreen=false
     private var pageBackground:Color {AppTheme.pageBackground}
     var body:some View {
-        lifecycleContent
+        AnyView(
+            lifecycleContent
+            .onChange(of: model.snapshot?.id, initial: true) { _, id in
+                #if DEBUG
+                guard id != nil, ProcessInfo.processInfo.arguments.contains("-openCETLibrary"),
+                      debugCETCourse == nil else { return }
+                debugCETCourse = try? DebugCETCourse.make()
+                #endif
+            }
+            .fullScreenCover(item: $debugCETCourse) { source in
+                CETPaperLibraryView(source: source)
+                    .environmentObject(model)
+                    .environmentObject(toast)
+            }
             .onChange(of: assistantTasks.notificationDestination, initial: true) {
                 guard let destination = assistantTasks.notificationDestination, !assistantTasks.hasResultHost else { return }
                 openAssistantTask(destination)
@@ -203,8 +239,10 @@ struct LearningView: View {
                     Text("共 \(request.total) 题，错 \(request.wrong.count) 题。AI 会讲解考点、分析错题，并出两道变式题。")
                 }
             }
+        )
     }
-    private var mainContent: some View {
+    private var mainContent: AnyView {
+        AnyView(
         ZStack {
             pageBackground.ignoresSafeArea()
             assistantHost
@@ -245,10 +283,14 @@ struct LearningView: View {
             }
         }
         .tint(AppTheme.accent)
-        .modifier(AIHost(interaction:interaction))
+        .modifier(AIHost(interaction: interaction, onOpenSource: { source in openAISource(source) }))
         .onChange(of:showQuestionTools){_,_ in reader.applyAppearance()}
         .onChange(of:handwrittenNotes.issue){_,value in if let value{toast.show(value)}}
         .onChange(of:agentNotes.issue){_,value in if let value{toast.show(value)}}
+        .onChange(of: personalSync.lastConflictReport) { _, report in
+            guard let report, !report.conflicts.isEmpty else { return }
+            toast.show("已同步，处理 \(report.conflicts.count) 项冲突；另一版本已备份", icon: "arrow.triangle.branch")
+        }
         .modifier(WebWorkspaceHost(model: webWorkspace, enabled: !localMaterials))
         .onChange(of:currentLocation){_,_ in
             if let location=currentLocation {
@@ -258,6 +300,7 @@ struct LearningView: View {
                 }
             }
         }
+        )
     }
     private var englishPapers: [String: EnglishPaper] {
         guard let englishCatalog, englishCatalog.snapshot == model.snapshot?.id else { return [:] }
@@ -280,7 +323,8 @@ struct LearningView: View {
         return .init(courses: model.library.sources.map(ClassroomInboxCourse.init), selected: model.selected?.id)
     }
 
-    private var lifecycleContent: some View {
+    private var lifecycleContent: AnyView {
+        AnyView(
         mainContent
         .background {
             ScheduledActionClock(date: scenePhase == .active ? ai.weeklyPapers.nextScheduled : nil, onDue: checkScheduledPaper)
@@ -308,9 +352,33 @@ struct LearningView: View {
                 debugTranslation = .init(title: "Reading",
                     source: "The team also distinguished between tests performed during development and tests reserved for final evaluation.\n\nThis separation was intended to prevent repeated adjustments from gradually turning the evaluation into another optimisation target.")
             }
+            if ProcessInfo.processInfo.arguments.contains("-openEnglishListening"),
+               let markdown = try? EnglishPaperCETTemplate.text(.cet4),
+               let paper = try? EnglishPaper.readForImport(markdown: markdown) {
+                if let audio = DebugListeningAudio.make() {
+                    for entry in paper.audioClips {
+                        _ = try? EnglishAudioLibrary.shared.importAudio(from: audio, paperID: paper.id, clipID: entry.clip.id)
+                    }
+                    try? FileManager.default.removeItem(at: audio)
+                }
+                if let attemptID = try? EnglishPaperWorkspace.shared.open(paper, courseKey: "debug-listening", mode: .debug) {
+                    debugListening = .init(attemptID: attemptID)
+                }
+            }
             #endif
+            await AssistantRelayClient.shared.poll()
+            let prepared = AssistantRelayClient.shared.unreadResults.filter { $0.artifacts?["paper"] != nil }
+            if let result = prepared.first(where: { !notifiedRelayResults.contains($0.taskID) }) {
+                notifiedRelayResults.formUnion(prepared.map(\.taskID))
+                toast.show("Mac 已准备好\(result.title.map { "「\($0)」" } ?? "一份真题")，到真题库确认",
+                           icon: "desktopcomputer")
+            }
             await personalSync.sync(model: model, ai: ai, journal: journal, classroom: classroom, automatic: true)
             await ai.consolidateLearningMemory()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .background else { return }
+            Task { await personalSync.syncICloudOnLeave(model: model, ai: ai, journal: journal, classroom: classroom) }
         }
         .onChange(of: model.selected.map { pins.keys(for: $0.id) }) { _, keys in
             if reader.loadedSourceID == model.selected?.id { reader.refreshPinnedKeys(keys ?? []) }
@@ -348,6 +416,7 @@ struct LearningView: View {
                 openScheduledResult(result)
             }
         }
+        )
     }
     private func checkScheduledPaper() {
         ai.weeklyPapers.check(model: model, ai: ai, journal: journal, automatic: true)
@@ -365,62 +434,87 @@ struct LearningView: View {
             weeklyPaper = run
         }
     }
-    private var rootTabView:some View {
-        TabView(selection:$tab) {
-            homeTab
-                .tag(LearningTab.home)
-                .tabItem { Label(LearningTab.home.title, systemImage: LearningTab.home.symbol) }
-            catalogTab
-                .tag(LearningTab.catalog)
-                .tabItem { Label(LearningTab.catalog.title, systemImage: LearningTab.catalog.symbol) }
+    private func openTodoLink(_ link: LearningTodoLink) {
+        switch link.kind {
+        case .document:
+            if let location = link.location { openLocation(location) }
+        case .paper:
+            guard let id = link.runID,
+                  let run = ai.weeklyPapers.runs.first(where: { $0.id == id && $0.state == .ready && !$0.visibleQuestions.isEmpty }) else {
+                toast.show("关联的试卷已不存在，可在清单里取消关联", icon: "exclamationmark.triangle")
+                return
+            }
+            openScheduledResult(run)
         }
     }
-    @ViewBuilder private var rootView:some View {
+    private var rootTabView: AnyView {
+        AnyView(
+            TabView(selection:$tab) {
+                homeTab
+                    .tag(LearningTab.home)
+                    .tabItem { Label(LearningTab.home.title, systemImage: LearningTab.home.symbol) }
+                catalogTab
+                    .tag(LearningTab.catalog)
+                    .tabItem { Label(LearningTab.catalog.title, systemImage: LearningTab.catalog.symbol) }
+            }
+        )
+    }
+    private var rootView: AnyView {
         if sizeClass == .regular {
-            NavigationSplitView {
-                courseSidebar
-            } detail: {
-                iPadDetail
-            }
+            return AnyView(
+                NavigationSplitView {
+                    courseSidebar
+                } detail: {
+                    iPadDetail
+                }
+            )
         } else {
-            rootTabView
+            return AnyView(rootTabView)
         }
     }
-    @ViewBuilder private var iPadDetail:some View {
-        if let noteID=selectedNoteID {
+    private var iPadDetail: AnyView {
+        AnyView(
+            Group {
+                if let noteID=selectedNoteID {
+                    NavigationStack {
+                        HandwrittenNoteEditor(noteID:noteID,store:handwrittenNotes,onClose:{selectedNoteID=nil},onDelete:{selectedNoteID=nil})
+                            .id(noteID)
+                    }
+                } else {
+                    homeTab
+                }
+            }
+        )
+    }
+    private var homeTab: AnyView {
+        AnyView(
             NavigationStack {
-                HandwrittenNoteEditor(noteID:noteID,store:handwrittenNotes,onClose:{selectedNoteID=nil},onDelete:{selectedNoteID=nil})
-                    .id(noteID)
-            }
-        } else {
-            homeTab
-        }
-    }
-    private var homeTab:some View {
-        NavigationStack {
-            LearningHomeView(model: model, reader: reader, journal: journal, weeklyPapers: ai.weeklyPapers,
-                             classroomDraftCount: classroom.lessons.reduce(0) { $0 + $1.drafts.filter { !$0.confirmed }.count },
-                             onFocus: { showsFocus = true },
+                LearningHomeView(model: model, reader: reader, journal: journal, weeklyPapers: ai.weeklyPapers,
+                                 classroomDraftCount: classroom.lessons.reduce(0) { $0 + $1.drafts.filter { !$0.confirmed }.count },
+                                 onFocus: { showsFocus = true },
 
-                             onContinue: { openStudy() }, onReview: startReview, onOpen: openLocation,
-                             onSettings: { settings = true }, onCourses: { courses = true },
-                             onSearch: { globalSearch = true }, onDestination: openHomeDestination,
-                             onAssistantTask: openAssistantTask, onOpenWeeklyPaper: openScheduledResult,
-                             onRetryWeeklyPaper: { run in
-                                 ai.weeklyPapers.check(model: model, ai: ai, journal: journal, automatic: false, retry: run)
-                             })
-                .navigationDestination(isPresented:homeStudyBinding) {
-                    StudyScreenLazy(presented:homeStudyBinding,content:{AnyView(studyScreen)})
-                }
-        }
+                                 onContinue: { openStudy() }, onReview: startReview, onOpen: openLocation,
+                                 onSettings: { settings = true }, onCourses: { courses = true },
+                                 onSearch: { globalSearch = true }, onDestination: openHomeDestination,
+                                 onAssistantTask: openAssistantTask, onOpenWeeklyPaper: openScheduledResult,
+                                 onRetryWeeklyPaper: { run in
+                                     ai.weeklyPapers.check(model: model, ai: ai, journal: journal, automatic: false, retry: run)
+                                 })
+                    .navigationDestination(isPresented:homeStudyBinding) {
+                        StudyScreenLazy(presented:homeStudyBinding,content:{AnyView(studyScreen)})
+                    }
+            }
+        )
     }
-    private var catalogTab:some View {
-        NavigationStack {
-            courseSidebar
-                .navigationDestination(isPresented:catalogStudyBinding) {
-                    StudyScreenLazy(presented:catalogStudyBinding,content:{AnyView(studyScreen)})
-                }
-        }
+    private var catalogTab: AnyView {
+        AnyView(
+            NavigationStack {
+                courseSidebar
+                    .navigationDestination(isPresented:catalogStudyBinding) {
+                        StudyScreenLazy(presented:catalogStudyBinding,content:{AnyView(studyScreen)})
+                    }
+            }
+        )
     }
     private var homeStudyBinding:Binding<Bool> {
         Binding(get:{tab == .home && studyPresented},set:{studyPresented=$0})
@@ -428,7 +522,8 @@ struct LearningView: View {
     private var catalogStudyBinding:Binding<Bool> {
         Binding(get:{tab == .catalog && studyPresented},set:{studyPresented=$0})
     }
-    private var studyScreen:some View {
+    private var studyScreen: AnyView {
+        AnyView(
         ZStack {
             Color(uiColor:.systemBackground).ignoresSafeArea()
             readerContent.opacity(reviewID==nil ? 1:0).allowsHitTesting(reviewID==nil).accessibilityHidden(reviewID != nil)
@@ -442,20 +537,39 @@ struct LearningView: View {
         .statusBarHidden(reader.state?.immersive == true)
         .persistentSystemOverlays(reader.state?.immersive == true ? .hidden : .automatic)
         .onDisappear { embedFullscreen = false }
+        )
     }
-    @ViewBuilder private var courseSidebar:some View {
+    private var courseSidebar: AnyView {
         if let snapshot=model.snapshot {
-            CourseCatalogView(snapshot: snapshot, courseID: model.selected?.id ?? "", reader: reader,
-                              visibility: catalogVisibility, notes: handwrittenNotes, onOpen: open,
-                              showsNotes: sizeClass == .regular, selectedNoteID: selectedNoteID,
-                              onCreateNote: createNote, onOpenNote: openNote, onDeleteNote: deleteNote,
-                              refreshing: model.syncing,
-                              onRefresh: { await model.refreshSelected() },
-                              onSettings: { settings = true }).id(snapshot.id)
+            return AnyView(
+                CourseCatalogView(snapshot: snapshot, courseID: model.selected?.id ?? "",
+                                  courseKey: model.selected?.learningKey ?? "", reader: reader,
+                                  classroom: classroom,
+                                  visibility: catalogVisibility, notes: handwrittenNotes, onOpen: open,
+                                  showsNotes: sizeClass == .regular, selectedNoteID: selectedNoteID,
+                                  onCreateNote: createNote, onOpenNote: openNote, onDeleteNote: deleteNote,
+                                  refreshing: model.syncing,
+                                  onRefresh: { await model.refreshSelected() },
+                                  onSettings: { settings = true },
+                                  onOpenSource: { source in openAISource(source) },
+                                  onOpenWeeklyPaper: openScheduledResult,
+                                  onReview: startReview,
+                                  onOpenClassroom: { classrooms = true },
+                                  onOpenHomeChat: { id in
+                                      do {
+                                          try ai.selectHomeConversation(id)
+                                          openAssistant(.ask)
+                                      } catch {
+                                          toast.show("无法打开这段 AI 讨论：" + error.localizedDescription)
+                                      }
+                                  }).id(snapshot.id)
+            )
         } else {
-            CourseCatalogEmptyView(notes: handwrittenNotes, onCourses: { courses = true }, showsNotes: sizeClass == .regular,
-                                   selectedNoteID: selectedNoteID, onCreateNote: createNote, onOpenNote: openNote,
-                                   onDeleteNote: deleteNote)
+            return AnyView(
+                CourseCatalogEmptyView(notes: handwrittenNotes, onCourses: { courses = true }, showsNotes: sizeClass == .regular,
+                                       selectedNoteID: selectedNoteID, onCreateNote: createNote, onOpenNote: openNote,
+                                       onDeleteNote: deleteNote)
+            )
         }
     }
     @ViewBuilder private var readerMenu:some View {
@@ -464,6 +578,13 @@ struct LearningView: View {
                 Button("打开英语作答", systemImage: "pencil.line") { englishPresentation = .init(paper: paper, courseID: model.selected?.id) }
             }
             Button("加入章节回顾",systemImage:"calendar.badge.plus"){chapterSource=currentLocation}.disabled(currentLocation==nil)
+            if let location = currentLocation, location.kind == "exercise" {
+                Button("重做本节选择题", systemImage: "arrow.counterclockwise") {
+                    reader.send("resetChoices", payload: ["path": location.path])
+                    let count = ai.practice.resetChoices(courseID: location.courseID, path: location.path, kind: location.kind)
+                    toast.show(count > 0 ? "已清除本节 \(count) 道选择题记录" : "本节选择题已重置")
+                }
+            }
             Button("课程术语库",systemImage:"text.book.closed"){openGlossary()}.disabled(glossaryCatalog == nil)
             Button("对应笔记或练习", systemImage: "arrow.left.arrow.right") { reader.send("counterpart") }.disabled(reader.state?.counterpart.isEmpty != false)
             Button("导出试卷 PDF",systemImage:"printer") {exportPaper=true}
@@ -539,6 +660,18 @@ struct LearningView: View {
                     Button { reader.send("back") } label: { Image(systemName:"arrow.uturn.backward") }
                         .disabled(reader.state?.canBack != true).accessibilityLabel("返回原文")
                 }
+                if citationReturn != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            citationReturn = nil
+                            assistantTab = .ask
+                            assistantHub = true
+                        } label: {
+                            Label("返回 AI 回答", systemImage: "text.bubble")
+                        }
+                        .accessibilityLabel("返回刚才的 AI 回答")
+                    }
+                }
                 if model.lastSyncFailure != nil {
                     ToolbarItem(placement:.topBarTrailing) {
                         Button { showsSyncFailure = true } label: {
@@ -570,10 +703,18 @@ struct LearningView: View {
             Text((model.lastSyncFailure ?? "") + (model.snapshot == nil ? "" : "\n\n你仍可以阅读已下载的内容。"))
         }
     }
-    private var studyPresentations:some View {
+    private var studyPresentations: AnyView {
+        AnyView(
         rootView
             .fullScreenCover(item:$reference){ReferenceStudyView(study:$0).environment(\.courseGlossary,courseGlossary)}
             .fullScreenCover(item:$debugTranslation){EnglishReadingTranslation(material:$0)}
+            #if DEBUG
+            .fullScreenCover(item: $debugListening) { item in
+                NavigationStack {
+                    EnglishPaperView(workspace: .shared, attemptID: item.attemptID, initialQuestionID: nil)
+                }
+            }
+            #endif
             .sheet(item:$integralVerification){IntegralVerificationView(context:$0)}
             .modifier(AssistantTaskPresentation(selection: $assistantResult))
             .fullScreenCover(item: $englishPresentation) { presentation in
@@ -653,8 +794,10 @@ struct LearningView: View {
             .sheet(isPresented: $showReadingHistory) {
                 ReadingHistoryView(reader: reader, courseID: model.selected?.id)
             }
+        )
     }
-    private var personalPresentations:some View {
+    private var personalPresentations: AnyView {
+        AnyView(
         studyPresentations
             .sheet(item:$model.syncPresentation){progress in CourseSyncPopup(model:model,progress:progress,onRetry:{model.sync()})}
             .sheet(isPresented: $courses, onDismiss: {
@@ -677,8 +820,10 @@ struct LearningView: View {
             .confirmationDialog("选择笔记或讲解",isPresented:$chooseMark,titleVisibility:.visible){
                 ForEach(markChoices,id:\.self){id in Button(ai.annotations.items.first(where:{$0.id.uuidString==id})?.quote ?? ai.study.records.first(where:{$0.id.uuidString==id})?.title ?? "查看记录"){openMark(id)}}
             }
+        )
     }
-    @ViewBuilder private var assistantHost:some View {
+    private var assistantHost: AnyView {
+        AnyView(
         Group {
             if sizeClass == .regular {
                 readerDetail.inspector(isPresented:$assistantPanel) {
@@ -693,6 +838,7 @@ struct LearningView: View {
         .fullScreenCover(isPresented:$assistantHub) {
             assistantHubContents
         }
+        )
     }
     private var assistantContents: some View {
         ReaderToolsPanel(presented:$assistantPanel, snapshot:model.snapshot, reader:reader,
@@ -702,22 +848,31 @@ struct LearningView: View {
         AssistantHubView(tab:$assistantTab, agentNotes:agentNotes,
                          aiContext: currentLocation.flatMap { HomeAIContext(snapshot: model.snapshot, location: $0) } ?? homeAIContext,
                          agentCommand:pendingAgentCommand, agentNoteID:pendingAgentNoteID,
-                         onClose: { assistantHub=false })
+                         onClose: { assistantHub=false },
+                         onOpenCitation: { citation in openCitation(citation) })
     }
-    private var readerDetail:some View {
+    private var readerDetail: AnyView {
+        AnyView(
         personalPresentations
             .sheet(isPresented:$classrooms){ClassroomLibraryView(workspace:classroom,model:model,source:currentLocation)}
             .sheet(item:$chapterSource){source in ChapterReviewEditor(source:source,journal:journal,onRead:{openLocation(source)})}
             .sheet(isPresented: $settings, onDismiss: {
+                if let todoLink = pendingTodoLink {
+                    pendingTodoLink = nil
+                    openTodoLink(todoLink)
+                }
                 if let paper = weeklyPaperAfterSettings {
                     weeklyPaperAfterSettings = nil
                     openScheduledResult(paper)
                 }
             }) {
-                AppSettingsView(model: model, journal: journal, classroom: classroom) { paper in
+                AppSettingsView(model: model, journal: journal, classroom: classroom, onOpenWeeklyPaper: { paper in
                     weeklyPaperAfterSettings = paper
                     settings = false
-                }
+                }, onOpenLink: { link in
+                    pendingTodoLink = link
+                    settings = false
+                })
                 .modifier(AssistantResultHost())
             }
             .sheet(isPresented: $localMaterials) { LocalMaterialsView(library: pdfLibrary, web: webWorkspace) }
@@ -877,6 +1032,7 @@ struct LearningView: View {
             .onChange(of: reader.state?.path) { _, _ in
                 embedFullscreen = false
             }
+        )
     }
     private var currentLocation:LearningLocation? {
         guard let course=model.selected,reader.loadedSourceID == course.id,let state=reader.state,state.hasDocument,let kind=state.documentKind,kind=="note" || kind=="exercise" else{return nil}
@@ -919,6 +1075,47 @@ struct LearningView: View {
         pdfLibrary.markOpened(file)
         selectedPDF=pdfLibrary.files.first(where:{$0.id==file.id}) ?? file
     }
+    private func openAISource(_ source: StudySource) {
+        guard let course = model.library.sources.first(where: { $0.id == source.courseID }),
+              let kind = DocumentKind(rawValue: source.kind) else {
+            toast.show("原文来源缺少课程位置，可先复制后手动查找", icon: "exclamationmark.triangle")
+            return
+        }
+        Task { @MainActor in
+            if model.selected?.id != course.id { await model.select(course) }
+            guard model.selected?.id == course.id,
+                  model.snapshot?.course.documents.contains(where: { $0.kind == kind && $0.path == source.path }) == true else {
+                model.issue = "引用的原文已移动或不在当前课程中。"
+                return
+            }
+            openTarget(ReaderDocumentTarget(kind: kind, path: source.path, anchor: source.anchor), courseID: course.id)
+        }
+    }
+
+    private func openCitation(_ citation: AICitationSource) {
+        guard let courseID = citation.courseID, let kindRaw = citation.kind,
+              let kind = DocumentKind(rawValue: kindRaw), !citation.path.isEmpty else {
+            toast.show("这条引用缺少课程位置，可先复制后手动查找")
+            return
+        }
+        guard let course = model.library.sources.first(where: { $0.id == courseID }) else {
+            toast.show("引用所属课程已移除")
+            return
+        }
+        Task { @MainActor in
+            if model.selected?.id != course.id { await model.select(course) }
+            guard model.selected?.id == course.id,
+                  model.snapshot?.course.documents.contains(where: { $0.kind == kind && $0.path == citation.path }) == true else {
+                model.issue = "引用的原文已移动或不在当前课程中。"
+                return
+            }
+            assistantHub = false
+            citationReturn = .init(courseID: course.id, title: citation.title)
+            openTarget(ReaderDocumentTarget(kind: kind, path: citation.path, anchor: citation.anchor),
+                       courseID: course.id)
+        }
+    }
+
     private func openLocation(_ source:LearningLocation){
         guard let course=model.library.sources.first(where:{$0.id==source.courseID || LearningLocation(course:$0,kind:source.kind,path:source.path,title:source.title).courseKey==source.courseKey}),let kind=DocumentKind(rawValue:source.kind) else{model.issue="原课程已移除，请重新添加对应课程。";return}
         Task{@MainActor in
@@ -1321,3 +1518,86 @@ private struct ChoiceReviewRequest: Identifiable {
     let total: Int
     let wrong: [ChoiceReviewItem]
 }
+
+#if DEBUG
+private enum DebugListeningAudio {
+    static func make(seconds: Double = 10) -> URL? {
+        let sampleRate: UInt32 = 8_000
+        let sampleCount = Int(Double(sampleRate) * seconds)
+        var data = Data()
+        func append<T: FixedWidthInteger>(_ value: T) {
+            var little = value.littleEndian
+            withUnsafeBytes(of: &little) { data.append(contentsOf: $0) }
+        }
+        data.append(contentsOf: Array("RIFF".utf8))
+        append(UInt32(36 + sampleCount * 2))
+        data.append(contentsOf: Array("WAVEfmt ".utf8))
+        append(UInt32(16))
+        append(UInt16(1))
+        append(UInt16(1))
+        append(sampleRate)
+        append(sampleRate * 2)
+        append(UInt16(2))
+        append(UInt16(16))
+        data.append(contentsOf: Array("data".utf8))
+        append(UInt32(sampleCount * 2))
+        for index in 0..<sampleCount {
+            let value = Int16(sin(Double(index) * 2 * .pi * 440 / Double(sampleRate)) * 800)
+            append(value)
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("debug-listening.wav")
+        do {
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch { return nil }
+    }
+}
+
+@MainActor
+private enum DebugCETCourse {
+    static func prepare() throws {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let libraryURL = support.appendingPathComponent("LearningReader/library.json")
+        if FileManager.default.fileExists(atPath: libraryURL.path) {
+            var library = try CourseLibrary.read(at: libraryURL)
+            let stale = library.sources.filter { $0.localPath?.contains("/CETDebugCourse") == true }
+            if !stale.isEmpty {
+                library.sources.removeAll { $0.localPath?.contains("/CETDebugCourse") == true }
+                if !library.sources.contains(where: { $0.id == library.selectedID }) {
+                    library.selectedID = library.sources.first?.id
+                }
+                try library.save(at: libraryURL)
+            }
+        }
+        try write(at: FileManager.default.temporaryDirectory.appendingPathComponent("CETDebugCourse", isDirectory: true))
+    }
+
+    static func make() throws -> CourseSource {
+        let base = FileManager.default.temporaryDirectory
+        // 旧测试运行可能把 CETDebugCourse 留作当前课程；刷新它，避免启动时
+        // 因临时目录被清理而弹出“没有 course.json”并挡住真题库。
+        try prepare()
+        let root = base.appendingPathComponent("CETDebugCourse-\(UUID().uuidString)", isDirectory: true)
+        try write(at: root)
+        return CourseSource.local(root, configuration: .standard)
+    }
+
+    private static func write(at root: URL) throws {
+        let exercises = root.appendingPathComponent("exercises", isDirectory: true)
+        try FileManager.default.createDirectory(at: exercises, withIntermediateDirectories: true)
+        let manifest = CourseManifest(
+            schemaVersion: 1,
+            title: "CET 真题测试",
+            entry: "README.md",
+            sections: [
+                .init(kind: .note, path: ".", title: "课程"),
+                .init(kind: .exercise, path: "exercises", title: "练习")
+            ],
+            assets: ["."]
+        )
+        try JSONEncoder().encode(manifest).write(to: root.appendingPathComponent("course.json"), options: .atomic)
+        try "# CET 真题测试\n".write(to: root.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+        try "# 练习\n".write(to: exercises.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+    }
+}
+#endif

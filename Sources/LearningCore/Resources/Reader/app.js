@@ -118,11 +118,15 @@ function escHtml(s) {
 }
 
 ReaderSelectionCopy.bind($('article'));
+window.ReaderSelectionHighlight?.bind($('article'));
 
 function typeset(nodes = [$("article"), $("outline")]) {
   if (window.MathJax && MathJax.typesetPromise) {
     mathTypesetQueue = mathTypesetQueue
       .then(() => MathJax.typesetPromise(nodes))
+      .then(() => window.ReaderMathSelection?.decorateAll(nodes))
+      .then(() => window.ReaderSelectionHighlight?.refresh())
+      .then(() => scheduleAnnotationRefresh())
       .catch((e) => console.warn("MathJax:", e));
     return mathTypesetQueue;
   }
@@ -170,6 +174,7 @@ function afterChoiceAnswered(){
 }
 
 function showChoiceReviewButton(){
+  if(!window.READER_NATIVE_PANELS) return;
   if(document.getElementById("choiceReviewButton")) return;
   const host=($("article")?.querySelector(".prose"))||$("article");
   if(!host) return;
@@ -242,7 +247,7 @@ async function renderMarkdown(md, anchor = "", snapshot = null) {
       choiceView=ReaderStudyChoices.mount(article, studyQuestions, {
         render: value=>ReaderMarkdown.render(value),
         typeset: nodes=>typeset(nodes),
-        openAnswer: id=>{const button=document.createElement('button');openReferenceStudy(button,id);},
+        openAnswer: window.READER_NATIVE_PANELS ? (id=>{const button=document.createElement('button');openReferenceStudy(button,id);}) : null,
         store: history,
         onAnswered: (item, attempts) => {
           const result = choiceView.summary().results.find(result => result.id === item.id);
@@ -560,11 +565,12 @@ function moveFile(delta) {
 /* ---------- 参考答案自动收起（点击展开） ---------- */
 function setupCollapsibleReferences(root) {
   const headings = [...root.querySelectorAll("h1, h2, h3, h4")];
-  headings.forEach((h) => {
+  headings.forEach((h, index) => {
     if (!/^参考/.test((h.textContent || "").trim())) return;
     const level = +h.tagName[1];
     const body = document.createElement("div");
     body.className = "ref-body";
+    body.id = "reference-body-" + index;
     let el = h.nextElementSibling;
     while (el && !(/^H[1-4]$/.test(el.tagName) && +el.tagName[1] <= level)) {
       const next = el.nextElementSibling;
@@ -573,12 +579,15 @@ function setupCollapsibleReferences(root) {
     }
     const btn = document.createElement("button");
     btn.className = "ref-toggle";
-    btn.innerHTML = '<span class="caret" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M5 3 L11 8 L5 13 Z" fill="currentColor"/></svg></span><span>' +
+    btn.setAttribute("aria-controls", body.id);
+    btn.setAttribute("aria-expanded", "false");
+    btn.innerHTML = '<span class="caret" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none"><path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>' +
       escHtml((h.textContent || "").trim()) + "</span>";
     btn.onclick = async () => {
       if(window.READER_NATIVE_PANELS && studyQuestions.length){await openReferenceStudy(btn);return;}
-      body.classList.toggle("open");
-      btn.classList.toggle("open", body.classList.contains("open"));
+      const open = body.classList.toggle("open");
+      btn.classList.toggle("open", open);
+      btn.setAttribute("aria-expanded", String(open));
       saveScroll();
     };
     if(window.READER_NATIVE_PANELS){
@@ -920,22 +929,28 @@ function applySidebar() {
   document.body.classList.toggle("sidebar-open", sidebarOpen);
   document.body.classList.toggle("sidebar-closed", !sidebarOpen);
   $("mask").classList.toggle("show", sidebarOpen && window.matchMedia("(max-width: 860px)").matches);
-  hostBridge?.publish();
 }
 
 function toggleSidebar() {
   sidebarOpen = !sidebarOpen;
   applySidebar();
+  hostBridge?.publish();
 }
 
 /* ---------- 缩放 / 主题 / 样式 / 沉浸 ---------- */
+function fontScale() {
+  const value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--font-scale"));
+  return Number.isFinite(value) && value > 0 ? value : 1;
+}
+
 function setZoom(v) {
   zoom = Math.min(1.6, Math.max(0.7, v));
-  document.documentElement.style.setProperty("--fs", (17 * zoom).toFixed(1) + "px");
+  document.documentElement.style.setProperty("--fs", (17 * zoom * fontScale()).toFixed(1) + "px");
   $("zoomVal").textContent = Math.round(zoom * 100) + "%";
   readerStorage.setItem("reader_zoom", String(zoom));
   hostBridge?.publish();
 }
+window.addEventListener("reader-typography", () => setZoom(zoom));
 
 function toggleShortcuts() {
   const settings = $('settingsPanel');
@@ -982,11 +997,11 @@ function scheduleFocusParagraph() {
   });
 }
 
-function setOutline(on) {
+function setOutline(on, persist = true) {
   outlineOpen = on;
   document.body.classList.toggle("outline-closed", !on);
   $("outlineToggle").classList.toggle("active", on);
-  readerStorage.setItem("reader_outline", on ? "1" : "0");
+  if (persist) readerStorage.setItem("reader_outline", on ? "1" : "0");
   hostBridge?.publish();
   if (on && rightPanel === "graph" && graphView) {
     requestAnimationFrame(() => graphView.resize());
@@ -1100,6 +1115,7 @@ $('previewToggle').onclick = togglePreview;
 previewMedia.addEventListener('change', updatePreviewPreference);
 updatePreviewPreference();
 $("outlineToggle").onclick = () => setOutline(!outlineOpen);
+$("outlineClose").onclick = () => setOutline(false);
 $("outlineTab").onclick = () => setRightPanel("outline");
 $("graphTab").onclick = () => setRightPanel("graph");
 $("immersiveToggle").onclick = () => {
@@ -1220,9 +1236,15 @@ document.addEventListener("keydown", (e) => {
   else if (e.key.toLowerCase() === "f") setImmersive(!immersive);
 });
 
+let resizeFrame = 0;
 window.addEventListener("resize", () => {
-  applySidebar();
-  if (!window.matchMedia("(max-width: 1160px)").matches) setOutlineWidth(outlineWidth);
+  if (resizeFrame) return;
+  resizeFrame = requestAnimationFrame(() => {
+    resizeFrame = 0;
+    if (document.body.classList.contains("native-desktop")) return;
+    applySidebar();
+    if (!window.matchMedia("(max-width: 1160px)").matches) setOutlineWidth(outlineWidth);
+  });
 });
 $("article").addEventListener("scroll", () => {
   updateReadingProgress();
@@ -1269,6 +1291,11 @@ hostBridge = ReaderHostBridge.install({
     if(!value)return null;
     return {...value,courseID:window.READER_SOURCE_ID||'',kind:active.kind,path:active.path};
   },
+  selectionDetail: () => {
+    const value=ReaderExplanation.course(active, $('article'), $('crumb')?.textContent?.trim()||'');
+    if(!value)return null;
+    return {text:value.text, prefix:value.prefix, suffix:value.suffix, anchor:value.anchor};
+  },
   search: query => ReaderSearch.searchSections(SEARCH_SECTIONS,query),
   read: () => ({
     title: active ? sidebarLabel((activePool().find(file => file.path === active.path)) || { label: active.path }) : (window.COURSE?.title||'知序'),
@@ -1304,6 +1331,7 @@ hostBridge = ReaderHostBridge.install({
         break;
       }
       case 'outline': setOutline(!outlineOpen); break;
+      case 'outlinePanel': setOutline(true); setRightPanel('outline'); break;
       case 'graph': setOutline(true); setRightPanel(rightPanel === 'graph' ? 'outline' : 'graph'); break;
       case 'immersive': setImmersive(!immersive); break;
       case 'focusParagraph': setFocusParagraph(!focusParagraph); break;
@@ -1312,9 +1340,20 @@ hostBridge = ReaderHostBridge.install({
       case 'previews': togglePreview(); break;
       case 'zoomIn': setZoom(zoom + .05); break;
       case 'zoomOut': setZoom(zoom - .05); break;
+      case 'resetZoom': setZoom(1); break;
       case 'previous': moveFile(-1); break;
       case 'next': moveFile(1); break;
       case 'clearHistory': navigation.clear(); updateNavigation(); break;
+      case 'resetChoices': {
+        const path = payload?.path || active?.path;
+        if (!path) break;
+        choiceStore(path).save({});
+        if (active?.path === path && active.kind === 'exercise') {
+          const top = $('article').scrollTop;
+          renderMarkdown(active.source || '', '').then(() => { $('article').scrollTop = top; });
+        }
+        break;
+      }
       case 'deleteHistory': navigation.remove(payload?.kind,payload?.path); updateNavigation(); break;
       case 'undoHistory': navigation.undo(); updateNavigation(); break;
       case 'discardHistoryUndo': navigation.deleted=null; break;
@@ -1337,6 +1376,15 @@ hostBridge = ReaderHostBridge.install({
     }
   },
 });
+
+if (hostBridge) {
+  const connect = hostBridge.connect.bind(hostBridge);
+  hostBridge.connect = () => {
+    connect();
+    // The desktop host defaults the web outline closed until the user opens it there.
+    if (savedOutline === null && document.body.classList.contains("native-desktop")) setOutline(false);
+  };
+}
 
 if (appearancePreview) {
   document.body.classList.add("native-reader", "native-host", "reader-appearance-preview");
@@ -1427,6 +1475,15 @@ Promise.all([fetch(DATA_SOURCE.filesUrl()).then(r=>r.json()), fetch('/reader/doc
   .catch((err) => {
     $("article").innerHTML = '<div class="prose"><p class="err">加载文件列表失败：' +
       escHtml(String(err)) + "</p></div>";
+  });
+}
+
+let annotationRefreshFrame = 0;
+function scheduleAnnotationRefresh() {
+  if (annotationRefreshFrame) return;
+  annotationRefreshFrame = requestAnimationFrame(() => {
+    annotationRefreshFrame = 0;
+    refreshAnnotations();
   });
 }
 

@@ -104,10 +104,15 @@ struct AITaskDebugView: View {
     private func field(_ name: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            Text(text)
-                .font(.system(.caption, design: .monospaced))
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if text.count > 1_500 {
+                SelectableTextView(text: text)
+                    .frame(height: 240)
+            } else {
+                Text(text)
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 

@@ -22,6 +22,8 @@ final class ReaderModel: ObservableObject {
     @Published var workflowLog: String?
     private let client:GitHubClient
     private let authorization = DeviceAuthorization()
+    private let oauth = GitHubOAuth()
+    private let browser = InAppBrowser()
     private let directory: URL
     private var generation = UUID()
     private var lastAttempt = Date.distantPast
@@ -87,19 +89,76 @@ final class ReaderModel: ObservableObject {
     }
     #endif
 
-    func signIn(clientID: String, onChallenge: @escaping (DeviceChallenge) -> Void) async throws {
+    #if DEBUG
+    @discardableResult
+    func debugAddLocalCourse(at url: URL) throws -> CourseSource {
+        let source = CourseSource.local(url, configuration: .standard)
+        if let index = library.sources.firstIndex(where: { $0.id == source.id }) {
+            library.sources[index] = source
+        } else {
+            library.sources.append(source)
+        }
+        library.selectedID = source.id
+        try library.save(at: libraryURL)
+        return source
+    }
+    #endif
+
+    func signIn(clientID: String, web: Bool = false, onChallenge: @escaping (DeviceChallenge) -> Void) async throws {
         guard !authenticating, !syncing else { return }
         authenticating = true
         defer { authenticating = false }
         let id = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let challenge = try await authorization.begin(clientID: id)
-        UserDefaults.standard.set(id, forKey: "githubClientID")
-        onChallenge(challenge)
-        var credential = try await authorization.authorize(challenge: challenge, clientID: id)
+        var credential = web
+            ? try await signInWithBrowser(clientID: id)
+            : try await signInWithDeviceFlow(clientID: id, onChallenge: onChallenge)
         credential.login = try await client.login(token: credential.accessToken)
         try Credentials.save(credential)
         authorized = true
         account = credential.login ?? ""
+    }
+
+    private func signInWithBrowser(clientID: String) async throws -> GitHubCredential {
+        let redirect = GitHubOAuthConfig.redirectURI
+        let exchange = GitHubOAuthConfig.exchangeURL
+        let secret = GitHubOAuthConfig.devSecret
+        guard !clientID.isEmpty, !redirect.isEmpty, !exchange.isEmpty || !secret.isEmpty else {
+            throw AuthorizationError.invalidClient
+        }
+        let pkce = GitHubOAuth.PKCE()
+        let state = UUID().uuidString
+        let url = try oauth.authorizationURL(clientID: clientID, redirectURI: redirect, state: state, pkce: pkce)
+        defer { browser.cancel() }
+        guard let callback = try await browser.open(url: url, callbackScheme: "zhixu") else {
+            throw AuthorizationError.declined
+        }
+        let code = try oauth.callbackCode(from: callback, expectedState: state)
+        UserDefaults.standard.set(clientID, forKey: "githubClientID")
+        return try await oauth.exchange(
+            code: code,
+            clientID: clientID,
+            redirectURI: redirect,
+            verifier: pkce.verifier,
+            clientSecret: secret.isEmpty ? nil : secret,
+            serviceURL: exchange.isEmpty ? nil : URL(string: exchange)
+        )
+    }
+
+    private func signInWithDeviceFlow(clientID: String, onChallenge: @escaping (DeviceChallenge) -> Void) async throws -> GitHubCredential {
+        let challenge = try await authorization.begin(clientID: clientID)
+        UserDefaults.standard.set(clientID, forKey: "githubClientID")
+        onChallenge(challenge)
+        defer { browser.cancel() }
+        return try await authorization.authorize(challenge: challenge, clientID: clientID)
+    }
+
+    /// Opens GitHub's device verification page inside the app so the user never leaves 知序.
+    func openVerificationPage(_ challenge: DeviceChallenge) {
+        browser.cancel()
+        var components = URLComponents(url: challenge.verification_uri, resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "user_code", value: challenge.user_code)]
+        let url = components?.url ?? challenge.verification_uri
+        Task { try? await browser.open(url: url, callbackScheme: nil) }
     }
 
     func signOut() {

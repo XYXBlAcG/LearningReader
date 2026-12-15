@@ -9,8 +9,9 @@ public struct AIRequest: Sendable {
     public let messages: [AIMessage]
     public let sessionID: String
     public let responseFormat:AIResponseFormat
-    public init(profile: AIProfile, key: String, system: String, messages: [AIMessage], sessionID: String? = nil, responseFormat:AIResponseFormat = .text) {
-        self.profile = profile; self.key = key; self.system = system; self.messages = messages; self.sessionID = sessionID ?? UUID().uuidString; self.responseFormat=responseFormat
+    public let reasoning: AIReasoning?
+    public init(profile: AIProfile, key: String, system: String, messages: [AIMessage], sessionID: String? = nil, responseFormat:AIResponseFormat = .text, reasoning: AIReasoning? = nil) {
+        self.profile = profile; self.key = key; self.system = system; self.messages = messages; self.sessionID = sessionID ?? UUID().uuidString; self.responseFormat=responseFormat; self.reasoning=reasoning
     }
     private var requestModel: String { profile.normalizedModelID }
     public func urlRequest() throws -> URLRequest {
@@ -64,10 +65,11 @@ public struct AIRequest: Sendable {
             }
             body = ["systemInstruction": ["parts": [["text": system]]], "contents": input]
         }
+        let effectiveReasoning = reasoning ?? profile.reasoning
         if let limit=profile.maxOutputTokens {
             guard (1...1_000_000).contains(limit) else { throw AIError.configuration }
             switch profile.api {
-            case .chatCompletions: body[profile.reasoning?.mode == .deepSeek ? "max_tokens" : "max_completion_tokens"]=limit
+            case .chatCompletions: body[effectiveReasoning?.mode == .deepSeek ? "max_tokens" : "max_completion_tokens"]=limit
             case .responses: body["max_output_tokens"]=limit
             case .anthropic: body["max_tokens"]=limit
             case .gemini: body["generationConfig"]=["maxOutputTokens":limit]
@@ -80,7 +82,7 @@ public struct AIRequest: Sendable {
             default:throw AIError.configuration
             }
         }
-        try profile.reasoning?.apply(to:&body,api:profile.api)
+        try effectiveReasoning?.apply(to:&body,api:profile.api)
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         return request
     }

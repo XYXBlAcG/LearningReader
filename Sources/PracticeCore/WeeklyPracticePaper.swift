@@ -1,4 +1,5 @@
 import Foundation
+import AICore
 
 struct LegacyWeeklyPracticeTask: Codable {
     struct Timing: Codable {
@@ -15,6 +16,43 @@ struct LegacyWeeklyPracticeTask: Codable {
     let firstWeek: String?
     let reminder: Bool?
     let schedule: Timing?
+}
+
+public struct PracticeTarget: Codable, Equatable, Sendable {
+    public let obstacle: QuestionAssessment.Obstacle?
+    public let firstStep: QuestionAssessment.FirstStep?
+    public let hintLevel: Int?
+    public let error: String?
+    public let reflection: String?
+    public let evidenceIDs: [UUID]
+
+    public init(obstacle: QuestionAssessment.Obstacle? = nil, firstStep: QuestionAssessment.FirstStep? = nil,
+                hintLevel: Int? = nil, error: String? = nil, reflection: String? = nil,
+                evidenceIDs: [UUID] = []) {
+        self.obstacle = obstacle
+        self.firstStep = firstStep
+        self.hintLevel = hintLevel
+        self.error = error
+        self.reflection = reflection
+        self.evidenceIDs = evidenceIDs
+    }
+}
+
+public struct PracticeFollowUp: Codable, Equatable, Sendable {
+    public let id: UUID
+    public let source: QuestionAssessmentReference
+    public let lineageKey: String
+    public let obstacle: QuestionAssessment.Obstacle
+    public let error: String?
+    public let reflection: String?
+    public let hintLevel: Int?
+    public let firstStep: QuestionAssessment.FirstStep?
+    public let evidenceIDs: [UUID]
+    public let originRunID: UUID?
+    public let originDay: String
+    public let day: String
+    public let createdAt: Date
+    public let basis: WeeklyPracticeQuestion
 }
 
 public struct WeeklyPracticeQuestion: Codable, Equatable, Identifiable, Sendable {
@@ -34,9 +72,11 @@ public struct WeeklyPracticeQuestion: Codable, Equatable, Identifiable, Sendable
     public let evidenceIDs: [UUID]
     public let generated: Bool
     public let variant: VariantInfo?
+    public let target: PracticeTarget?
 
     public init(title: String, question: String, answer: String, reason: String, source: QuestionAssessmentReference?,
-                evidenceIDs: [UUID] = [], generated: Bool = false, variant: VariantInfo? = nil) {
+                evidenceIDs: [UUID] = [], generated: Bool = false, variant: VariantInfo? = nil,
+                target: PracticeTarget? = nil) {
         id = UUID()
         self.title = title
         self.question = question
@@ -46,6 +86,7 @@ public struct WeeklyPracticeQuestion: Codable, Equatable, Identifiable, Sendable
         self.evidenceIDs = evidenceIDs
         self.generated = generated
         self.variant = variant
+        self.target = target
     }
 }
 
@@ -65,15 +106,39 @@ public struct WeeklyPracticeRun: Codable, Equatable, Identifiable, Sendable {
     public var completedAt: Date?
     public var dismissedAt: Date?
     var scheduledDay: String?
+    public var selectedQuestionID: UUID? = nil
+    public var revealedQuestionIDs: Set<UUID>? = nil
+    public var seenAnswerQuestionIDs: Set<UUID>? = nil
+    public var questionedQuestionIDs: Set<UUID>? = nil
+    public var focusByQuestion: [UUID: String]? = nil
+    public var drafts: [UUID: String]? = nil
+    public var followUp: PracticeFollowUp? = nil
 
     public var kind: StudySchedule.Kind { schedule?.kind ?? .mathPaper }
     public var day: String { scheduledDay ?? period }
+    /// completedAt 记录生成完成；用户点“完成”的时间以 dismissedAt 为准。
+    public var finishedAt: Date? { dismissedAt ?? completedAt }
 
     public var visibleQuestions: [WeeklyPracticeQuestion] {
         state == .ready || plan != nil ? questions : []
     }
 
+    public var resumedQuestionID: UUID? {
+        let ids = Set(visibleQuestions.map(\.id))
+        if let selectedQuestionID, ids.contains(selectedQuestionID) { return selectedQuestionID }
+        return visibleQuestions.first?.id
+    }
+
     public var isLegacy: Bool { state == .ready && !kind.isEnglish && mode != .variants }
+
+    public func assessmentReference(for item: WeeklyPracticeQuestion) -> QuestionAssessmentReference? {
+        if !item.generated { return item.source }
+        let source = StudySource(courseID: courseID, kind: "weeklyPaper",
+                                 path: (item.variant == nil ? "周日自习卷 " : "每周自习卷 ") + period,
+                                 anchor: item.id.uuidString, courseKey: item.source?.courseKey ?? courseID)
+        return .init(source: source, title: item.title, question: item.question,
+                     basis: item.source.map(QuestionAssessmentReference.Basis.init))
+    }
 }
 
 public final class WeeklyPracticeStore {
@@ -197,6 +262,12 @@ public final class WeeklyPracticeStore {
         var updated = archive
         updated.runs[index].plan = plan
         updated.runs[index].questions = []
+        updated.runs[index].selectedQuestionID = nil
+        updated.runs[index].revealedQuestionIDs = nil
+        updated.runs[index].seenAnswerQuestionIDs = nil
+        updated.runs[index].questionedQuestionIDs = nil
+        updated.runs[index].focusByQuestion = nil
+        updated.runs[index].drafts = nil
         try save(updated)
     }
 
@@ -230,6 +301,26 @@ public final class WeeklyPracticeStore {
         updated.runs[index].mode = .variants
         updated.runs[index].issue = nil
         updated.runs[index].completedAt = date
+        try save(updated)
+    }
+
+    public func beginFollowUp(_ followUp: PracticeFollowUp, schedule: StudySchedule) throws -> WeeklyPracticeRun? {
+        guard schedule.kind == .mathPractice, schedule.count == 1,
+              !archive.runs.contains(where: { $0.followUp?.lineageKey == followUp.lineageKey && $0.state != .skipped }) else { return nil }
+        let run = WeeklyPracticeRun(id: UUID(), taskID: schedule.id, courseID: schedule.courseID, period: followUp.day,
+                                    state: .retry, mode: .variants, issue: "等待生成卡点练习",
+                                    questions: [followUp.basis], schedule: schedule, followUp: followUp)
+        var updated = archive
+        updated.runs.insert(run, at: 0)
+        try save(updated)
+        return run
+    }
+
+    public func updateProgress(_ id: UUID, _ edit: (inout WeeklyPracticeRun) -> Void) throws {
+        guard let index = archive.runs.firstIndex(where: { $0.id == id }) else { return }
+        var updated = archive
+        edit(&updated.runs[index])
+        guard updated.runs[index] != archive.runs[index] else { return }
         try save(updated)
     }
 

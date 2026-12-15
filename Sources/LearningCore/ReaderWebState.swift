@@ -1,7 +1,7 @@
 import Foundation
 
-public struct ReaderWebState: Decodable {
-    public struct Visit: Decodable, Identifiable {
+public struct ReaderWebState: Decodable, Equatable {
+    public struct Visit: Decodable, Identifiable, Equatable {
         public var id:String { kind+":"+path }
         public let kind: String
         public let path: String
@@ -9,7 +9,7 @@ public struct ReaderWebState: Decodable {
         public let label: String
         public let missing: Bool
     }
-    public struct Heading:Decodable,Identifiable {
+    public struct Heading:Decodable,Identifiable,Equatable {
         public let id:String
         public let title:String
         public let level:Int

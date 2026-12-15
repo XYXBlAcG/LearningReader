@@ -13,7 +13,7 @@
     const selection=article.ownerDocument.getSelection();
     if(selection?.rangeCount&&root.ReaderTextMap){
       const range=selection.getRangeAt(0);
-      for(const run of root.ReaderTextMap.collect(article)){
+      for(const run of root.ReaderTextMap.collect(article,{math:'token'})){
         const start=run.nodes.find(n=>n.node===range.startContainer),end=run.nodes.find(n=>n.node===range.endContainer);
         if(start&&end){prefix=run.text.slice(Math.max(0,start.start+range.startOffset-60),start.start+range.startOffset);suffix=run.text.slice(end.start+range.endOffset,end.start+range.endOffset+60);break;}
       }

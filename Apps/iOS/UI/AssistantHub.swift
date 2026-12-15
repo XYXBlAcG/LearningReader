@@ -1,5 +1,6 @@
 import SwiftUI
 import LearningCore
+import AICore
 
 struct AssistantHubView: View {
     @Binding var tab: AssistantTab
@@ -8,6 +9,7 @@ struct AssistantHubView: View {
     let agentCommand: String
     let agentNoteID: UUID?
     let onClose: () -> Void
+    var onOpenCitation: ((AICitationSource) -> Void)? = nil
     @EnvironmentObject private var workspace: AIWorkspace
     @Namespace private var pill
     @State private var page = 1
@@ -60,7 +62,7 @@ struct AssistantHubView: View {
             }
             .frame(width: width, height: height)
             HomeAIView(context: aiContext, onClose: onClose, hubTab: $tab,
-                       onOpenHistory: { move(to: 0) })
+                       onOpenHistory: { move(to: 0) }, onOpenCitation: onOpenCitation)
                 .frame(width: width, height: height)
             AgentWorkspaceView(notes: agentNotes, initialCommand: agentCommand,
                                initialNoteID: agentNoteID, onClose: onClose, hubTab: $tab)

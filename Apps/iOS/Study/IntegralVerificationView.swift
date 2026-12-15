@@ -34,6 +34,7 @@ private struct IntegralVerificationForm: View {
                 ProgressView()
             }
         }
+        .environment(\.font, nil)
         .onAppear {
             guard id == nil else { return }
             let opened = workspace.open(context)

@@ -81,7 +81,7 @@ struct QuestionAssessmentButton: View {
     @State private var opened = false
 
     var body: some View {
-        let mastery = workspace.archive.attempts(for: reference).first?.mastery
+        let mastery = workspace.latest(for: reference)?.mastery
         Button(mastery == nil ? "作答自评" : "已自评",
                systemImage: mastery == nil ? QuestionActionIcon.assessment.symbol : QuestionActionIcon.assessed.symbol) {
             opened = true

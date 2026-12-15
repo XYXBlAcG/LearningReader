@@ -1,5 +1,6 @@
 import SwiftUI
 import LearningCore
+import UniformTypeIdentifiers
 
 struct EnglishPaperView: View {
     @ObservedObject var workspace: EnglishPaperWorkspace
@@ -7,8 +8,10 @@ struct EnglishPaperView: View {
     let initialQuestionID: String?
     @EnvironmentObject private var ai: AIWorkspace
     @EnvironmentObject private var model: ReaderModel
+    @EnvironmentObject private var toast: ToastCenter
     @Environment(\.horizontalSizeClass) private var sizeClass
     @ObservedObject private var tasks = AssistantBackgroundTasks.shared
+    @StateObject private var listening = EnglishListeningController()
     @State private var selection = 0
     @State private var questionJump: UUID?
     @State private var browse = false
@@ -16,23 +19,54 @@ struct EnglishPaperView: View {
     @State private var submission: Submission?
     @State private var issue: String?
     @State private var showExport = false
+    @State private var fullScreenQuestion: EnglishPaper.Question?
+    @State private var materialRequest: MaterialRequest?
     @State private var phraseHints: [String: String] = [:]
     @State private var translation: EnglishReadingTranslation.Material?
+    @State private var courseRoot: URL?
+    @State private var audioURLs: [String: URL] = [:]
+    @State private var pendingClip: EnglishPaper.AudioClip?
+    @State private var showAudioImporter = false
+    @State private var confirmReset = false
     private enum ScrollAnchor { case question }
-    private enum Submission { case part(String), all }
+    private enum Submission: Equatable { case part(String), all, listening(String) }
+
+    private struct ListeningContext {
+        let part: EnglishPaper.Part
+        let clips: [(section: EnglishPaper.Section, clip: EnglishPaper.AudioClip)]
+        let items: [EnglishListeningItem]
+        let missing: [EnglishPaper.AudioClip]
+
+        var policy: EnglishPaper.Playback { clips.first?.section.playbackPolicy ?? EnglishPaper.Playback() }
+    }
+
+    private struct MaterialRequest: Identifiable {
+        let id: String
+    }
 
     var body: some View {
         Group {
             if let attempt = workspace.attempt(attemptID), attempt.paper.questions.indices.contains(selection) {
                 let question = attempt.paper.questions[selection]
                 let material = attempt.paper.material(for: question.section, blanks: filledBlanks(attempt, sectionID: question.section.id))
-                if sizeClass == .regular, let material {
+                let hasListening = hasListening(attempt, question: question)
+                if sizeClass == .regular, material != nil || hasListening {
                     HStack(spacing: 0) {
-                        ScrollView { materialContent(attempt, section: question.section, text: material).padding(24) }
-                            .id(question.section.materialID)
-                            .frame(maxWidth: .infinity)
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 18) {
+                                if let material {
+                                    materialContent(attempt, section: question.section, text: material)
+                                }
+                                if hasListening {
+                                    listeningPanel(attempt, question: question)
+                                }
+                            }
+                            .padding(24)
+                        }
+                        .id(question.section.materialID)
+                        .frame(maxWidth: .infinity)
                         Divider()
-                        questionScroll(attempt, question: question, material: nil).frame(maxWidth: .infinity)
+                        questionScroll(attempt, question: question, material: nil, showsListening: false).frame(maxWidth: .infinity)
                     }
                 } else {
                     questionScroll(attempt, question: question, material: material)
@@ -50,7 +84,11 @@ struct EnglishPaperView: View {
                     NavigationLink(value: EnglishPaperRoute.report(attemptID)) { Label("本次报告", systemImage: "chart.bar.xaxis") }
                     if let attempt = workspace.attempt(attemptID), attempt.paper.questions.indices.contains(selection) {
                         let question = attempt.paper.questions[selection]
-                        if attempt.paper.contentMode == .practice, attempt.editable(question),
+                        if let material = attempt.paper.material(for: question.section, blanks: filledBlanks(attempt, sectionID: question.section.id)),
+                           !material.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Button("查看阅读材料", systemImage: "book") { materialRequest = .init(id: question.section.id) }
+                        }
+                        if (attempt.runMode != .exam || attempt.paper.contentMode == .practice), attempt.editable(question),
                            question.item.kind != .readingResponse, let part = attempt.paper.part(for: question) {
                             let target = Submission.part(part.id)
                             Button("核对本题或题组", systemImage: "checkmark.circle") { submit(target) }
@@ -58,29 +96,108 @@ struct EnglishPaperView: View {
                         }
                     }
                     Button("导出试卷…", systemImage: "square.and.arrow.up") { showExport = true }
+                    if let attempt = workspace.attempt(attemptID) {
+                        Section("作答模式") {
+                            Label("当前：\(attempt.runMode.title)", systemImage: modeIcon(attempt.runMode))
+                            ForEach(EnglishAttempt.Mode.allCases, id: \.self) { mode in
+                                if mode != attempt.runMode {
+                                    Button("切换到\(mode.title)模式", systemImage: modeIcon(mode)) {
+                                        perform { $0.setMode(mode) }
+                                    }
+                                }
+                            }
+                        }
+                        Button("重置本卷作答", systemImage: "arrow.counterclockwise", role: .destructive) {
+                            confirmReset = true
+                        }
+                    }
                 } label: {
                     Label("试卷操作", systemImage: "ellipsis.circle").labelStyle(.iconOnly).appMenuIcon()
                 }
             }
         }
         .sheet(isPresented: $showExport) { EnglishExportView(workspace: workspace, attemptID: attemptID) }
+        .sheet(item: $fullScreenQuestion) { question in fullScreenEditor(question) }
+        .sheet(item: $materialRequest) { request in
+            if let attempt = workspace.attempt(attemptID),
+               let section = attempt.paper.sections.first(where: { $0.id == request.id }),
+               let material = attempt.paper.material(for: section, blanks: filledBlanks(attempt, sectionID: section.id)) {
+                NavigationStack {
+                    ScrollView {
+                        materialContent(attempt, section: section, text: material)
+                            .padding()
+                    }
+                    .navigationTitle(section.title)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("完成") { materialRequest = nil }
+                        }
+                    }
+                }
+            }
+        }
         .sheet(isPresented: $browse) { indexSheet }
         .fullScreenCover(item: $translation) { EnglishReadingTranslation(material: $0) }
+        .fileImporter(isPresented: $showAudioImporter, allowedContentTypes: [.audio]) { result in
+            guard let clip = pendingClip, let attempt = workspace.attempt(attemptID) else {
+                pendingClip = nil
+                return
+            }
+            defer { pendingClip = nil }
+            switch result {
+            case .success(let url):
+                Task { @MainActor in
+                    do {
+                        _ = try await Task.detached(priority: .userInitiated) {
+                            try EnglishAudioLibrary.shared.importAudio(from: url, paperID: attempt.paper.id, clipID: clip.id)
+                        }.value
+                        resolveAudio(workspace.attempt(attemptID) ?? attempt)
+                        toast.show("音频已导入")
+                    } catch { issue = error.localizedDescription }
+                }
+            case .failure(let error):
+                if (error as NSError).code != NSUserCancelledError { issue = error.localizedDescription }
+            }
+        }
         .task(id: attemptID) { await readPhraseHints() }
         .confirmationDialog("交卷", isPresented: Binding(get: { submission != nil }, set: { if !$0 { submission = nil } }), presenting: submission) { target in
             Button("确认交卷") { submit(target) }
-                .disabled(workspace.attempt(attemptID).map { unanswered($0, target: target) > 0 } ?? true)
+                .disabled(workspace.attempt(attemptID).map { $0.runMode == .exam && unanswered($0, target: target) > 0 } ?? true)
             Button("返回补答", role: .cancel) {}
         } message: { target in
-            if let attempt = workspace.attempt(attemptID) {
+            let practice = workspace.attempt(attemptID)?.runMode != .exam
+            if case .listening = target {
+                Text(practice ? "提交后仍可重新作答本部分，听力也可以再次播放。是否提交？"
+                     : "结束后本部分听力将锁定，未作答的题目按空白计分。是否确认？")
+            } else if let attempt = workspace.attempt(attemptID) {
                 let count = unanswered(attempt, target: target)
-                Text(count > 0 ? "还有 \(count) 题未作答。请返回补答。" : "提交后作答将锁定，是否确认？")
+                if practice {
+                    Text(count > 0 ? "还有 \(count) 题未作答，练习模式仍可提交。提交后可在题目下重新作答本部分。" : "提交后仍可重新作答本部分。是否提交？")
+                } else {
+                    Text(count > 0 ? "还有 \(count) 题未作答。请返回补答。" : "提交后作答将锁定，是否确认？")
+                }
             }
+        }
+        .confirmationDialog("重置本卷作答？", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("重置", role: .destructive) {
+                listening.stop()
+                do {
+                    try workspace.reset(attemptID)
+                    selection = 0
+                    toast.show("已重置本卷作答")
+                } catch { issue = error.localizedDescription }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("会清除本卷的答案、批改、听力记录和作答照片，保留当前作答模式。")
         }
         .alert("英语作答", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
             Button("好", role: .cancel) {}
         } message: { Text(issue ?? "") }
         .onAppear {
+            configureListeningCallbacks()
+            if let attempt = workspace.attempt(attemptID) { resolveAudio(attempt) }
             if let attempt = workspace.attempt(attemptID),
                let target = initialQuestionID ?? attempt.selectedQuestionID,
                let first = attempt.paper.questions.firstIndex(where: { $0.id == target }),
@@ -89,7 +206,11 @@ struct EnglishPaperView: View {
             }
             startVisiblePart()
         }
-        .onChange(of: selection) { _, _ in startVisiblePart() }
+        .onChange(of: selection) { _, _ in
+            startVisiblePart()
+            stopListeningIfNeeded()
+        }
+        .onDisappear { listening.stop() }
     }
 
     private func selectQuestion(_ index: Int) {
@@ -107,7 +228,8 @@ struct EnglishPaperView: View {
         return filled
     }
 
-    private func questionScroll(_ attempt: EnglishAttempt, question: EnglishPaper.Question, material: String?) -> some View {
+    private func questionScroll(_ attempt: EnglishAttempt, question: EnglishPaper.Question, material: String?,
+                                showsListening: Bool = true) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -121,6 +243,9 @@ struct EnglishPaperView: View {
                     Text(question.section.title).font(.title2.bold())
                     if let instructions = question.section.instructions {
                         EnglishMarkdown(text: instructions).font(.callout).foregroundStyle(.secondary)
+                    }
+                    if showsListening, hasListening(attempt, question: question) {
+                        listeningPanel(attempt, question: question)
                     }
                     if let material {
                         DisclosureGroup("阅读材料", isExpanded: $showMaterial) {
@@ -182,6 +307,252 @@ struct EnglishPaperView: View {
     }
 
     @ViewBuilder
+    private func listeningPanel(_ attempt: EnglishAttempt, question: EnglishPaper.Question) -> some View {
+        if let context = listeningContext(attempt, question: question) {
+            let partSubmitted = attempt.parts[context.part.id]?.submittedAt != nil
+            let active = listening.partID == context.part.id && listening.item != nil
+            let locked = context.policy.playLimit == .once && context.clips.contains {
+                EnglishListeningPolicy.isLocked($0.clip, in: $0.section, attempt: attempt)
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline) {
+                    Label("听力", systemImage: "headphones").font(.headline)
+                    Spacer(minLength: 8)
+                    Text(([context.part.minutes.map { "\($0) 分钟" },
+                           context.policy.playLimit == .once ? "仅播放一次" : "可重复播放"].compactMap { $0 })
+                        .joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if active, let item = listening.item {
+                    Text(item.clip.title).font(.subheadline.weight(.semibold))
+                    if listening.queueCount > 1 {
+                        Text("第 \(listening.index + 1) / \(listening.queueCount) 段")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if listening.duration > 0 {
+                        ProgressView(value: min(listening.currentTime, listening.duration), total: listening.duration)
+                        HStack {
+                            Text(clock(listening.currentTime))
+                            Spacer()
+                            Text(clock(listening.duration))
+                        }
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    listeningControls(context, attempt: attempt)
+                } else if partSubmitted, attempt.runMode == .exam {
+                    Label("本部分听力已结束", systemImage: "checkmark.circle")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                } else if !context.missing.isEmpty {
+                    Text("有 \(context.missing.count) 段音频尚未绑定。").font(.subheadline)
+                    ForEach(context.missing) { clip in
+                        Button("导入「\(clip.title)」", systemImage: "waveform.badge.plus") {
+                            pendingClip = clip
+                            showAudioImporter = true
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                } else if locked {
+                    Label("本部分已开始播放，按当前规则不能重播。", systemImage: "lock")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                } else {
+                    Text("共 \(context.items.count) 段，按顺序播放。")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button {
+                        startListening(context, attempt: attempt)
+                    } label: {
+                        Label("开始播放听力", systemImage: "play.circle.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                if let transcript = question.section.transcript, !transcript.isEmpty {
+                    if EnglishListeningPolicy.transcriptVisible(in: question.section, attempt: attempt, submitted: partSubmitted) {
+                        DisclosureGroup("听力原文") {
+                            EnglishMarkdown(text: transcript).padding(.top, 8)
+                        }
+                    } else if question.section.playbackPolicy.transcriptPolicy != .never {
+                        Text("交卷后显示听力原文").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if attempt.runMode == .debug {
+                    DisclosureGroup("调试信息") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            debugRow("作答模式", attempt.runMode.title)
+                            debugRow("试卷 ID", attempt.paper.id)
+                            debugRow("版本", String(attempt.paper.revision))
+                            debugRow("本部分", context.part.id)
+                            debugRow("已交卷", partSubmitted ? "是" : "否")
+                            debugRow("音频规则", context.policy.playLimit == .once ? "仅一次" : "可重复")
+                            debugRow("已播放", attempt.audio?.started.sorted().joined(separator: "、") ?? "无")
+                            debugRow("已播完", attempt.audio?.completed.sorted().joined(separator: "、") ?? "无")
+                            ForEach(context.clips, id: \.clip.id) { entry in
+                                debugRow(entry.clip.id, audioURLs[entry.clip.id]?.lastPathComponent ?? "未绑定")
+                            }
+                        }
+                        .font(.caption.monospaced())
+                        .padding(.top, 8)
+                    }
+                    .font(.caption)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
+
+    @ViewBuilder
+    private func listeningControls(_ context: ListeningContext, attempt: EnglishAttempt) -> some View {
+        HStack(spacing: 10) {
+            switch listening.state {
+            case .playing:
+                if context.policy.allowsPause {
+                    Button("暂停", systemImage: "pause.fill") { listening.pause() }
+                        .buttonStyle(.bordered)
+                }
+                Button("停止", systemImage: "stop.fill") { listening.stop() }
+                    .buttonStyle(.bordered)
+            case .paused:
+                Button("继续", systemImage: "play.fill") { listening.resume() }
+                    .buttonStyle(.borderedProminent)
+                Button("停止", systemImage: "stop.fill") { listening.stop() }
+                    .buttonStyle(.bordered)
+            case .waiting:
+                Text("下一段即将播放…").font(.subheadline).foregroundStyle(.secondary)
+                Button("停止", systemImage: "stop.fill") { listening.stop() }
+                    .buttonStyle(.bordered)
+            case .finished:
+                Label("本部分播放完毕", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if context.policy.playLimit == .practice || attempt.runMode != .exam {
+                    Button("重新播放", systemImage: "arrow.counterclockwise") {
+                        startListening(context, attempt: attempt)
+                    }
+                    .buttonStyle(.bordered)
+                }
+            case .failed(let message):
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(message).font(.caption).foregroundStyle(.red)
+                    HStack {
+                        if context.missing.isEmpty {
+                            Button("重试", systemImage: "arrow.clockwise") {
+                                startListening(context, attempt: attempt)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        if let item = listening.item {
+                            Button("替换音频", systemImage: "waveform.badge.plus") {
+                                pendingClip = item.clip
+                                showAudioImporter = true
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+            case .idle:
+                EmptyView()
+            }
+        }
+    }
+
+    private func listeningContext(_ attempt: EnglishAttempt, question: EnglishPaper.Question) -> ListeningContext? {
+        guard let part = attempt.paper.part(for: question) else { return nil }
+        let clips = attempt.paper.audioClips(for: part)
+        guard !clips.isEmpty else { return nil }
+        var items: [EnglishListeningItem] = []
+        var missing: [EnglishPaper.AudioClip] = []
+        for entry in clips {
+            if let url = audioURLs[entry.clip.id] {
+                items.append(EnglishListeningItem(sectionID: entry.section.id, sectionTitle: entry.section.title,
+                                                  clip: entry.clip, url: url))
+            } else {
+                missing.append(entry.clip)
+            }
+        }
+        return ListeningContext(part: part, clips: clips, items: items, missing: missing)
+    }
+
+    private func hasListening(_ attempt: EnglishAttempt, question: EnglishPaper.Question) -> Bool {
+        if question.section.isListening { return true }
+        guard let part = attempt.paper.part(for: question) else { return false }
+        return !attempt.paper.audioClips(for: part).isEmpty
+    }
+
+    private func startListening(_ context: ListeningContext, attempt: EnglishAttempt) {
+        guard context.missing.isEmpty, context.items.count == context.clips.count else { return }
+        guard attempt.parts[context.part.id]?.submittedAt == nil || attempt.runMode != .exam else {
+            issue = "本部分已经交卷。"
+            return
+        }
+        if context.policy.playLimit == .once,
+           context.clips.contains(where: { EnglishListeningPolicy.isLocked($0.clip, in: $0.section, attempt: attempt) }) {
+            issue = "按当前规则，本部分听力只能播放一次。"
+            return
+        }
+        listening.play(context.items, partID: context.part.id, allowPause: context.policy.allowsPause)
+    }
+
+    private func clock(_ value: Double) -> String {
+        guard value.isFinite, value >= 0 else { return "0:00" }
+        let total = Int(value.rounded())
+        return String(format: "%d:%02d", total / 60, total % 60)
+    }
+
+    private func debugRow(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(label).foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Text(value).multilineTextAlignment(.trailing).textSelection(.enabled)
+        }
+    }
+
+    private func modeIcon(_ mode: EnglishAttempt.Mode) -> String {
+        switch mode {
+        case .exam: "checkmark.seal"
+        case .practice: "pencil.and.outline"
+        case .debug: "ladybug"
+        }
+    }
+
+    private func resolveAudio(_ attempt: EnglishAttempt) {
+        var resolved: [String: URL] = [:]
+        for entry in attempt.paper.audioClips {
+            if let url = EnglishAudioLibrary.shared.resolve(entry.clip, paperID: attempt.paper.id, courseRoot: courseRoot) {
+                resolved[entry.clip.id] = url
+            }
+        }
+        audioURLs = resolved
+    }
+
+    private func loadAudio(_ attempt: EnglishAttempt) async {
+        if let source = model.library.sources.first(where: { $0.learningKey == attempt.courseKey }),
+           let snapshot = try? await model.agentSnapshot(courseID: source.id) {
+            courseRoot = snapshot.course.root
+        }
+        resolveAudio(attempt)
+    }
+
+    private func configureListeningCallbacks() {
+        listening.onStart = { item in
+            perform { try $0.startAudio(item.clip.id) }
+        }
+        listening.onProgress = { item, position in
+            perform { try $0.updateAudio(item.clip.id, position: position) }
+        }
+        listening.onFinish = { item in
+            perform { try $0.completeAudio(item.clip.id) }
+        }
+    }
+
+    private func stopListeningIfNeeded() {
+        guard let attempt = workspace.attempt(attemptID),
+              attempt.paper.questions.indices.contains(selection),
+              let part = attempt.paper.part(for: attempt.paper.questions[selection]) else { return }
+        if let playingPart = listening.partID, playingPart != part.id {
+            listening.stop()
+        }
+    }
+
+    @ViewBuilder
     private func editor(_ attempt: EnglishAttempt, question: EnglishPaper.Question) -> some View {
         let answer = response(question.id)
         if !question.choices.isEmpty {
@@ -189,28 +560,35 @@ struct EnglishPaperView: View {
                 Dictionary(uniqueKeysWithValues: attempt.paper.questions.filter { $0.section.id == question.section.id && $0.item.kind == .bankChoice && $0.id != question.id }.compactMap {
                     entry in attempt.responses[entry.id].map { ($0, entry.number) }
                 }) : [:]
-            VStack(spacing: 8) {
-                ForEach(attempt.displayChoices(for: question)) { choice in
-                    Button {
-                        answer.wrappedValue = choice.id == answer.wrappedValue ? "" : choice.id
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: choice.id == answer.wrappedValue ? "largecircle.fill.circle" : "circle")
-                                .foregroundStyle(.tint)
-                            Text(choice.label).fontWeight(.semibold)
-                            if let text = choice.text { EnglishMarkdown(text: text) }
-                            Spacer(minLength: 0)
-                            if let number = used[choice.id] { Text("第 \(number) 题").font(.caption) }
+            let choices = attempt.displayChoices(for: question)
+            if question.item.kind == .bankChoice, choices.count > 6 {
+                compactChoices(choices, used: used, answer: answer, lettersOnly: false)
+            } else if question.item.kind == .singleChoice, choices.count >= 10, question.section.materialID != nil {
+                compactChoices(choices, used: used, answer: answer, lettersOnly: true)
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(choices) { choice in
+                        Button {
+                            answer.wrappedValue = choice.id == answer.wrappedValue ? "" : choice.id
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: choice.id == answer.wrappedValue ? "largecircle.fill.circle" : "circle")
+                                    .foregroundStyle(.tint)
+                                Text(choice.label).fontWeight(.semibold)
+                                if let text = choice.text { EnglishMarkdown(text: text) }
+                                Spacer(minLength: 0)
+                                if let number = used[choice.id] { Text("第 \(number) 题").font(.caption) }
+                            }
+                            .foregroundStyle(.primary)
+                            .padding(12)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .background(choice.id == answer.wrappedValue ? AppTheme.accent.opacity(0.13) : Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+                            .contentShape(Rectangle())
                         }
-                        .foregroundStyle(.primary)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .background(choice.id == answer.wrappedValue ? AppTheme.accent.opacity(0.13) : Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(choice.id == answer.wrappedValue ? [.isSelected] : [])
+                        .disabled(used[choice.id] != nil)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(choice.id == answer.wrappedValue ? [.isSelected] : [])
-                    .disabled(used[choice.id] != nil)
                 }
             }
         } else if question.item.kind.extended {
@@ -228,6 +606,11 @@ struct EnglishPaperView: View {
             } else {
                 Text("\(count) 词").font(.caption).foregroundStyle(.secondary)
             }
+            Button("全屏作答", systemImage: "arrow.up.left.and.arrow.down.right") {
+                fullScreenQuestion = question
+            }
+            .font(.subheadline)
+            .buttonStyle(.bordered)
             EnglishWritingPhotos(workspace: workspace, attemptID: attemptID, questionID: question.id, answer: answer)
         } else {
             TextField("填写完整答案", text: answer)
@@ -238,7 +621,97 @@ struct EnglishPaperView: View {
     }
 
     @ViewBuilder
+    private func compactChoices(_ choices: [EnglishPaper.Choice], used: [String: Int],
+                                answer: Binding<String>, lettersOnly: Bool) -> some View {
+        LazyVGrid(columns: lettersOnly
+                  ? Array(repeating: GridItem(.flexible(), spacing: 8), count: 5)
+                  : [GridItem(.adaptive(minimum: 118), spacing: 8)],
+                  spacing: 8) {
+            ForEach(choices) { choice in
+                Button {
+                    answer.wrappedValue = choice.id == answer.wrappedValue ? "" : choice.id
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(choice.label).fontWeight(.semibold)
+                        if !lettersOnly, let text = choice.text {
+                            Text(text).lineLimit(1).minimumScaleFactor(0.75)
+                        }
+                        Spacer(minLength: 0)
+                        if used[choice.id] != nil { Image(systemName: "checkmark").font(.caption2) }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(used[choice.id] == nil ? .primary : .secondary)
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+                    .background(choice.id == answer.wrappedValue ? AppTheme.accent.opacity(0.13) : Color(uiColor: .secondarySystemGroupedBackground),
+                                in: RoundedRectangle(cornerRadius: 10))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel([choice.label, choice.text].compactMap { $0 }.joined(separator: ". "))
+                .accessibilityAddTraits(choice.id == answer.wrappedValue ? [.isSelected] : [])
+                .disabled(used[choice.id] != nil)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func fullScreenEditor(_ question: EnglishPaper.Question) -> some View {
+        let answer = response(question.id)
+        let count = EnglishWordCount.count(answer.wrappedValue)
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                ScrollView {
+                    EnglishMarkdown(text: prompt(question))
+                        .font(.body)
+                }
+                .frame(maxHeight: 150)
+                .padding(12)
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                TextEditor(text: answer)
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .padding(8)
+                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityLabel("英文作答")
+                HStack {
+                    if let min = question.item.minWords, let max = question.item.maxWords {
+                        Text("\(count) 词 · 要求 \(min)–\(max) 词")
+                    } else {
+                        Text("\(count) 词")
+                    }
+                    Spacer()
+                    Text("内容会自动保存").foregroundStyle(.tertiary)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            .padding()
+            .navigationTitle("第 \(question.number) 题 · \(question.item.kind.title)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("完成") { fullScreenQuestion = nil }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
     private func feedback(_ attempt: EnglishAttempt, question: EnglishPaper.Question) -> some View {
+        if (attempt.runMode != .exam || attempt.paper.contentMode == .practice),
+           let part = attempt.paper.part(for: question),
+           attempt.parts[part.id]?.submittedAt != nil {
+            Button("重新作答本部分", systemImage: "arrow.counterclockwise") {
+                listening.stop()
+                do { try workspace.reopen(part.id, in: attemptID) }
+                catch { issue = error.localizedDescription }
+            }
+            .buttonStyle(.bordered)
+            .font(.subheadline)
+        }
         let answer = attempt.responses[question.id] ?? ""
         let result = attempt.results.first(where: { $0.questionID == question.id })
         LabeledContent("你的作答", value: answer.isEmpty ? "未答" : attempt.displayChoiceTitle(answer, for: question) ?? answer)
@@ -315,11 +788,19 @@ struct EnglishPaperView: View {
                     }
                     .accessibilityLabel("还有 \(remaining.count) 题未答，跳到第 \(next.number) 题")
                 }
-                Button { submission = .all } label: {
-                    Text("提交全部").lineLimit(1).minimumScaleFactor(0.85)
+                if let part = attempt.paper.part(for: question), !attempt.paper.audioClips(for: part).isEmpty,
+                   attempt.parts[part.id]?.submittedAt == nil {
+                    Button { submission = .listening(part.id) } label: {
+                        Text(attempt.runMode == .exam ? "结束听力" : "交本部分").lineLimit(1).minimumScaleFactor(0.85)
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else {
+                    Button { submission = .all } label: {
+                        Text("提交全部").lineLimit(1).minimumScaleFactor(0.85)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!remaining.isEmpty && attempt.runMode == .exam)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(!remaining.isEmpty)
             } else {
                 NavigationLink(value: EnglishPaperRoute.report(attemptID)) {
                     Text("报告").lineLimit(1)
@@ -337,27 +818,91 @@ struct EnglishPaperView: View {
 
     private var indexSheet: some View {
         NavigationStack {
-            List {
-                if let attempt = workspace.attempt(attemptID) {
-                    ForEach(attempt.paper.documentParts) { part in
-                        Section(part.title) {
-                            ForEach(attempt.paper.questions.filter { part.sectionIDs.contains($0.section.id) }) { question in
-                                Button {
-                                    selectQuestion(question.number - 1)
-                                    browse = false
-                                } label: {
-                                    LabeledContent("第 \(question.number) 题 · " + question.item.kind.title,
-                                                   value: attempt.responses[question.id] == nil ? "未答" : attempt.guesses.contains(question.id) ? "猜的" : "已答")
-                                }.foregroundStyle(.primary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if let attempt = workspace.attempt(attemptID) {
+                        let total = attempt.paper.questions.count
+                        let answered = attempt.paper.questions.filter { attempt.responses[$0.id] != nil }.count
+                        HStack {
+                            Text("已答 \(answered) / \(total)")
+                            Spacer()
+                            Text("剩 \(total - answered) 题")
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        ForEach(attempt.paper.documentParts) { part in
+                            let questions = attempt.paper.questions.filter { part.sectionIDs.contains($0.section.id) }
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Text(part.title).font(.headline)
+                                    Spacer()
+                                    Text("\(questions.filter { attempt.responses[$0.id] != nil }.count)/\(questions.count)")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 8) {
+                                    ForEach(questions) { question in
+                                        indexCell(attempt, question: question)
+                                    }
+                                }
                             }
+                        }
+                        HStack(spacing: 16) {
+                            indexLegend("已答", color: AppTheme.accent.opacity(0.16))
+                            indexLegend("猜的", color: .orange.opacity(0.18))
+                            indexLegend("未答", color: Color(uiColor: .secondarySystemBackground))
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle("答题卡")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("完成") { browse = false } }
+                if let next = workspace.attempt(attemptID)?.unansweredQuestions.first {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("下一未答") {
+                            selectQuestion(next.number - 1)
+                            browse = false
                         }
                     }
                 }
-            }.navigationTitle("题号列表")
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { browse = false } } }
+            }
         }
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled()
+    }
+
+    private func indexCell(_ attempt: EnglishAttempt, question: EnglishPaper.Question) -> some View {
+        let answered = attempt.responses[question.id] != nil
+        let guess = attempt.guesses.contains(question.id)
+        let current = attempt.paper.questions.indices.contains(selection) && attempt.paper.questions[selection].id == question.id
+        let fill = guess ? Color.orange.opacity(0.18)
+            : answered ? AppTheme.accent.opacity(0.16)
+            : Color(uiColor: .secondarySystemBackground)
+        return Button {
+            selectQuestion(question.number - 1)
+            browse = false
+        } label: {
+            Text("\(question.number)")
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(answered || guess ? .primary : .secondary)
+                .frame(maxWidth: .infinity, minHeight: 42)
+                .background(fill, in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(current ? AppTheme.accent : .clear, lineWidth: 1.5))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("第 \(question.number) 题，\(guess ? "猜的" : answered ? "已答" : "未答")")
+    }
+
+    private func indexLegend(_ title: String, color: Color) -> some View {
+        HStack(spacing: 5) {
+            RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 14, height: 14)
+            Text(title)
+        }
     }
 
     private func response(_ questionID: String) -> Binding<String> {
@@ -378,7 +923,7 @@ struct EnglishPaperView: View {
     }
 
     private func prompt(_ question: EnglishPaper.Question) -> String {
-        let original = question.item.prompt
+        let original = EnglishPaperPrint.displayPrompt(question)
         guard question.item.kind == .textEntry, let hint = phraseHints[question.id],
               let blank = original.range(of: #"_{3,}"#, options: .regularExpression) else { return original }
         var result = original
@@ -387,10 +932,13 @@ struct EnglishPaperView: View {
     }
 
     private func readPhraseHints() async {
-        guard let attempt = workspace.attempt(attemptID),
-              let course = model.library.sources.first(where: { $0.learningKey == attempt.courseKey }) else { return }
+        guard let attempt = workspace.attempt(attemptID) else { return }
+        resolveAudio(attempt)
+        guard let course = model.library.sources.first(where: { $0.learningKey == attempt.courseKey }) else { return }
         do {
             let snapshot = try await model.agentSnapshot(courseID: course.id)
+            courseRoot = snapshot.course.root
+            resolveAudio(attempt)
             let paper = attempt.paper
             let hints = try await BackgroundWork.run {
                 try EnglishQuizReview.catalog(in: snapshot.course).values.lazy
@@ -405,6 +953,7 @@ struct EnglishPaperView: View {
     }
 
     private func unanswered(_ attempt: EnglishAttempt, target: Submission) -> Int {
+        if case .listening = target { return 0 }
         let questions = attempt.unansweredQuestions
         if case .part(let id) = target {
             return questions.filter { attempt.paper.part(for: $0)?.id == id }.count
@@ -424,8 +973,14 @@ struct EnglishPaperView: View {
                         attempt.editable($0) && attempt.paper.part(for: $0)?.id == id
                     }.map(\.id))
                     try attempt.submit(id)
+                case .listening(let id):
+                    submitted = Set(attempt.paper.questions.filter {
+                        attempt.editable($0) && attempt.paper.part(for: $0)?.id == id
+                    }.map(\.id))
+                    try attempt.submit(id)
                 }
             }
+            listening.stop()
             try workspace.gradeSubmitted(submitted, in: attemptID, ai: ai)
         } catch { issue = error.localizedDescription }
     }

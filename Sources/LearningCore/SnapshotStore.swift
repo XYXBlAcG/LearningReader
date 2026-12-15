@@ -133,7 +133,7 @@ public final class SnapshotStore: @unchecked Sendable {
         try Task.checkCancellation()
         let derived = directory.appendingPathComponent("local-derived")
         try Self.ensureDerived(course: course, to: derived, force: rebuilt)
-        return .init(revision: UUID().uuidString, root: root, course: course, derived: derived)
+        return .init(revision: fingerprint, root: root, course: course, derived: derived)
     }
 
     public func cachedLocal(root: URL, configuration: ImportConfiguration) -> CourseSnapshot? {

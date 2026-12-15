@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WebKit
 import LearningCore
 import AICore
@@ -7,6 +8,45 @@ import PracticeCore
 struct MarkdownScrollTarget:Equatable {
     let id=UUID()
     let title:String
+}
+
+/// Read-only text view for long, constantly growing model output. SwiftUI
+/// `Text` re-lays out the whole string on every token and blocks scrolling.
+struct SelectableTextView: UIViewRepresentable {
+    let text: String
+    var fontSize: CGFloat = 11
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.isSelectable = true
+        view.isScrollEnabled = true
+        view.alwaysBounceVertical = true
+        view.backgroundColor = .clear
+        view.textContainerInset = UIEdgeInsets(top: 2, left: 0, bottom: 2, right: 0)
+        view.textContainer.lineFragmentPadding = 0
+        view.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        view.textColor = .secondaryLabel
+        view.adjustsFontForContentSizeCategory = true
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        if view.font?.pointSize != fontSize {
+            view.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        }
+        guard view.text != text else { return }
+        let wasNearBottom = view.contentOffset.y + view.bounds.height >= view.contentSize.height - 40
+        let offset = view.contentOffset
+        view.text = text
+        view.layoutIfNeeded()
+        if wasNearBottom {
+            let bottom = max(0, view.contentSize.height - view.bounds.height + view.contentInset.bottom)
+            view.setContentOffset(CGPoint(x: 0, y: bottom), animated: false)
+        } else {
+            view.setContentOffset(offset, animated: false)
+        }
+    }
 }
 
 class HorizontalPagingWebView: WKWebView {
@@ -40,6 +80,7 @@ struct MarkdownContentView: UIViewRepresentable {
     var linkBase:String?
     var scrollHeading:MarkdownScrollTarget?
     var onQuote: ((String) -> Void)?
+    var quoteMenuTitle = "引用追问"
     var acceptsQuiz = false
     var horizontalPaging = false
     var quizResponseComplete = true
@@ -57,6 +98,7 @@ struct MarkdownContentView: UIViewRepresentable {
         if let onQuote {
             let quoting = ExplainingWebView(frame: .zero, configuration: configuration, installsReaderBridge: false)
             quoting.onChatQuote = onQuote
+            quoting.quoteMenuTitle = quoteMenuTitle
             web = quoting
         } else {
             web = HorizontalPagingWebView(frame: .zero, configuration: configuration)
@@ -90,6 +132,7 @@ struct MarkdownContentView: UIViewRepresentable {
     }
     func updateUIView(_ web: WKWebView, context: Context) {
         (web as? ExplainingWebView)?.onChatQuote = onQuote
+        (web as? ExplainingWebView)?.quoteMenuTitle = quoteMenuTitle
         context.coordinator.scrollHeading=scrollHeading
         if let jumpToLatest, jumpToLatest != context.coordinator.jumpToLatest {
             context.coordinator.jumpToLatest = jumpToLatest

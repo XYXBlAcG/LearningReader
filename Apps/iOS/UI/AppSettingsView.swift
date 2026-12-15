@@ -7,6 +7,7 @@ struct AppSettingsView: View {
     @ObservedObject var journal:LearningJournal
     @ObservedObject var classroom:ClassroomWorkspace
     var onOpenWeeklyPaper: (WeeklyPracticeRun) -> Void
+    var onOpenLink: (LearningTodoLink) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var aiWorkspace: AIWorkspace
     @State private var github = false
@@ -23,7 +24,11 @@ struct AppSettingsView: View {
         NavigationStack {
             Form {
                 Section("学习") {
-                    NavigationLink("学习目标") { LearningGoalView() }
+                    NavigationLink("今日清单") {
+                        LearningTodoView(linkOptions: LearningTodoLink.options(model: model, weekly: aiWorkspace.weeklyPapers)) { link in
+                            onOpenLink(link)
+                        }
+                    }
                     NavigationLink("学习计划") {
                         StudyPlanView(model: model, journal: journal, workspace: aiWorkspace.weeklyPapers, onOpen: onOpenWeeklyPaper)
                     }

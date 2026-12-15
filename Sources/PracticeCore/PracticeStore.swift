@@ -64,8 +64,16 @@ public final class PracticeStore {
     }
 
     public func revealSession(_ revealed: Bool, subject: PracticeSubject = .general) throws {
+        let key = sessionKey(subject)
+        guard var session = archive[keyPath: key] else { return }
+        if revealed {
+            var evidence = session.evidence ?? ReviewEvidence()
+            evidence.answerRevealed = true
+            session.evidence = evidence
+        }
+        session.revealed = revealed
         var next = archive
-        next[keyPath: sessionKey(subject)]?.revealed = revealed
+        next[keyPath: key] = session
         try save(next)
     }
 
@@ -211,6 +219,25 @@ public final class PracticeStore {
             next.items[index].choice?.lastDiscussedAt = now.timeIntervalSince1970
         }
         try save(next)
+    }
+
+    /// Removes the choice-practice history for one exercise section so the
+    /// questions can be answered again from a clean state.
+    @discardableResult
+    public func resetChoices(courseID: String, path: String, kind: String? = nil) throws -> Int {
+        var next = archive
+        let matches: (PracticeItem) -> Bool = {
+            $0.source?.courseID == courseID && $0.source?.path == path && (kind == nil || $0.source?.kind == kind)
+        }
+        let before = next.items.count
+        next.items.removeAll { matches($0) && $0.kind == "choice" }
+        for index in next.items.indices where matches(next.items[index]) {
+            next.items[index].choice = nil
+        }
+        let removed = before - next.items.count
+        guard removed > 0 || next.items.contains(where: { matches($0) && $0.choice == nil }) else { return 0 }
+        try save(next)
+        return removed
     }
 
     public enum RecallKind: String, Sendable { case toolbox, vocabulary }

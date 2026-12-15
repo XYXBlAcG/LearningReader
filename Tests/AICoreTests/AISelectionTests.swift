@@ -37,6 +37,19 @@ final class AISelectionTests: XCTestCase {
         XCTAssertThrowsError(try payload(profile))
     }
 
+    func testRequestReasoningOverridesTheProfileForOneRequest() throws {
+        var profile = AIProfile(name: "DeepSeek", baseURL: "https://api.deepseek.com", model: "m")
+        profile.reasoning = AIReasoning(mode: .effort, effort: .low)
+        profile.maxOutputTokens = 4096
+        let overridden = try payload(profile, reasoning: AIReasoning(mode: .deepSeek, effort: .max))
+        XCTAssertEqual(overridden["reasoning_effort"] as? String, "max")
+        XCTAssertEqual(overridden["max_tokens"] as? Int, 4096)
+        XCTAssertNil(overridden["max_completion_tokens"])
+        let inherited = try payload(profile)
+        XCTAssertEqual(inherited["reasoning_effort"] as? String, "low")
+        XCTAssertEqual(inherited["max_completion_tokens"] as? Int, 4096)
+    }
+
     func testActionSettingsKeepOldPromptAndContextPreferences() throws {
         var settings = AISettings()
         settings.actions = [AISelectionAction(title:"出一道变式",prompt:"只出题",enabled:true)]
@@ -104,8 +117,8 @@ final class AISelectionTests: XCTestCase {
         XCTAssertNil(cancelled.conversation)
     }
 
-    private func payload(_ profile: AIProfile) throws -> [String:Any] {
-        let request = try AIRequest(profile:profile,key:"fixture",system:"teach",messages:[.init(role:.user,text:"question")]).urlRequest()
+    private func payload(_ profile: AIProfile, reasoning: AIReasoning? = nil) throws -> [String:Any] {
+        let request = try AIRequest(profile:profile,key:"fixture",system:"teach",messages:[.init(role:.user,text:"question")],reasoning:reasoning).urlRequest()
         return try JSONSerialization.jsonObject(with:request.httpBody!) as! [String:Any]
     }
 }

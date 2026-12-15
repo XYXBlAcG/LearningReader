@@ -1,10 +1,12 @@
 import SwiftUI
 import PracticeCore
 import LearningCore
+import AICore
 
 struct PracticeDetailView: View {
     private let queue: [UUID]?
     @EnvironmentObject private var practice: PracticeWorkspace
+    @EnvironmentObject private var ai: AIWorkspace
     @EnvironmentObject private var toast: ToastCenter
     @State private var currentID: UUID
     @State private var revealed = false
@@ -13,6 +15,8 @@ struct PracticeDetailView: View {
     @State private var notes = false
     @State private var evidence = false
     @State private var editingAnswer = false
+    @State private var assessmentIssue: String?
+    @State private var pendingMastery: QuestionAssessment.Mastery?
     @State private var tally: [ReviewConfidence: Int] = [:]
 
     init(id: UUID, queue: [UUID]? = nil) {
@@ -72,6 +76,12 @@ struct PracticeDetailView: View {
             revealed = practice.session?.revealed ?? false
             lastReviewed = practice.session?.lastGraded
         }
+        .alert("自评保存失败", isPresented: Binding(get: { assessmentIssue != nil },
+                                                set: { if !$0 { assessmentIssue = nil } })) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(assessmentIssue ?? "")
+        }
     }
 
     private struct CardPosition: Hashable {
@@ -109,8 +119,19 @@ struct PracticeDetailView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                ReviewGradeBar(subject: item.subject, disabled: item.answer.isEmpty) { choice in
-                    grade(item, choice)
+                if let reference = assessmentReference(for: item) {
+                    QuickAssessmentBar(reference: reference, workspace: ai.assessments,
+                                       issue: $assessmentIssue, revealed: true,
+                                       onSelect: { mastery in choose(mastery, for: item) })
+                    .id(reference.questionKey)
+                }
+                if pendingMastery != nil {
+                    Button("下一题", systemImage: "arrow.right") {
+                        guard let mastery = pendingMastery else { return }
+                        pendingMastery = nil
+                        grade(item, mastery.reviewConfidence)
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
                 Button("作答记录（自评）") { evidence = true }
                     .font(.caption)
@@ -129,7 +150,7 @@ struct PracticeDetailView: View {
 
     private var tallyDetail: String? {
         guard !tally.isEmpty else { return nil }
-        return "掌握 \(tally[.remembered] ?? 0) · 模糊 \(tally[.uncertain] ?? 0) · 不会 \(tally[.forgotten] ?? 0)"
+        return "独立完成 \(tally[.remembered] ?? 0) · 提示后完成 \(tally[.uncertain] ?? 0) · 仍不会 \(tally[.forgotten] ?? 0)"
     }
 
     private var completion: some View {
@@ -193,11 +214,45 @@ struct PracticeDetailView: View {
     }
 
     private func grade(_ item: PracticeItem, _ choice: ReviewConfidence) {
+        syncAssessmentEvidence(for: item)
+        guard practice.issue == nil else { return }
         practice.grade(item, choice.rawValue)
         guard practice.issue == nil else { return }
         tally[choice, default: 0] += 1
         lastReviewed = item.id
         advanced()
+    }
+
+    private func syncAssessmentEvidence(for item: PracticeItem) {
+        guard let reference = assessmentReference(for: item),
+              let latest = ai.assessments.latest(for: reference) else { return }
+        var evidence = practice.session?.evidence ?? ReviewEvidence()
+        if evidence.answerRevealed == nil { evidence.answerRevealed = latest.evidence.answerRevealed }
+        if evidence.hintLevel == nil { evidence.hintLevel = latest.evidence.hintLevel }
+        if evidence.error == nil, let obstacle = latest.obstacle { evidence.error = obstacle.title }
+        if evidence.minutes == nil, let duration = latest.duration { evidence.minutes = duration.minutes }
+        practice.saveEvidence(evidence)
+    }
+
+    private func choose(_ mastery: QuestionAssessment.Mastery, for item: PracticeItem) {
+        switch mastery {
+        case .independent:
+            pendingMastery = nil
+            grade(item, .remembered)
+        case .developing, .unable:
+            pendingMastery = mastery
+        }
+    }
+
+    private func assessmentReference(for item: PracticeItem) -> QuestionAssessmentReference? {
+        let source: StudySource
+        if let existing = item.source, !existing.courseID.isEmpty, !existing.anchor.isEmpty {
+            source = existing
+        } else {
+            source = StudySource(courseID: "practice", kind: "review", path: "练习库",
+                                 anchor: item.id.uuidString, courseKey: "practice")
+        }
+        return .init(source: source, title: item.title, question: item.question)
     }
 
     private func deferCurrent() {
@@ -208,6 +263,8 @@ struct PracticeDetailView: View {
 
     private func advanced() {
         revealed = false
+        pendingMastery = nil
+        assessmentIssue = nil
         if let next = practice.session?.current {
             currentID = next
         } else {
@@ -236,6 +293,16 @@ struct PracticeDetailView: View {
 
     private func tint(_ item: PracticeItem) -> Color {
         (item.kind == "knowledge" || item.kind == "toolbox") ? AppTheme.assistant : AppTheme.review
+    }
+}
+
+private extension QuestionAssessment.Mastery {
+    var reviewConfidence: ReviewConfidence {
+        switch self {
+        case .independent: .remembered
+        case .developing: .uncertain
+        case .unable: .forgotten
+        }
     }
 }
 

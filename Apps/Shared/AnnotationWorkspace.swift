@@ -2,6 +2,11 @@ import SwiftUI
 import PracticeCore
 import AICore
 import WebContent
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 @MainActor
 final class AnnotationWorkspace:ObservableObject {
@@ -69,6 +74,91 @@ struct AnnotationEditor:View {
         _color=State(initialValue:Color(red:Double((value>>16)&255)/255,green:Double((value>>8)&255)/255,blue:Double(value&255)/255))
     }
     var body:some View {
+        #if os(macOS)
+        macBody
+        #else
+        phoneBody
+        #endif
+    }
+
+    #if os(macOS)
+    private var macBody:some View {
+        VStack(spacing:0) {
+            HStack {
+                Text("笔记与高亮").font(.headline)
+                Spacer()
+            }
+            .padding(.horizontal,16)
+            .padding(.top,14)
+            .padding(.bottom,2)
+            Form {
+                Section("关联选文") {
+                    editor($item.quote,height:72,label:"关联的原文文字")
+                        .onChange(of:item.quote){ item.prefix="";item.suffix=""}
+                    if annotations.unresolved.contains(item.id.uuidString) {
+                        Text("原文位置尚未匹配。可将当前原文的准确文字粘贴到上方重新关联；原笔记仍保留。")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+                Section("笔记") {
+                    editor($item.note,height:132,label:"笔记正文")
+                }
+                Section("高亮") {
+                    Toggle("显示颜色高亮",isOn:$item.highlighted)
+                    ColorPicker("高亮颜色",selection:$color,supportsOpacity:false)
+                        .disabled(!item.highlighted)
+                    if item.highlighted {
+                        Button(role:.destructive){removeHighlight()}label:{
+                            Label("取消高亮",systemImage:"highlighter")
+                        }
+                        .foregroundStyle(.red)
+                    }
+                }
+                if let issue=annotations.issue {
+                    Text(issue).foregroundStyle(.red)
+                }
+                if annotations.items.contains(where:{$0.id==item.id}) {
+                    Section {
+                        Button(role:.destructive){confirmedDelete=true}label:{
+                            Label("删除笔记与标记",systemImage:"trash")
+                        }
+                        .foregroundStyle(.red)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            Divider()
+            HStack {
+                Spacer()
+                Button("取消"){dismiss()}
+                    .keyboardShortcut(.cancelAction)
+                Button("保存"){save()}
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+            }
+            .padding(.horizontal,16)
+            .padding(.vertical,12)
+        }
+        .frame(minWidth:460,minHeight:500)
+        .confirmationDialog("删除这条笔记及其高亮？",isPresented:$confirmedDelete,titleVisibility:.visible){
+            Button("删除",role:.destructive){if annotations.delete(item){toast.show("已删除笔记与标记",icon:"trash");dismiss()}}
+        }
+    }
+
+    private func editor(_ text:Binding<String>,height:CGFloat,label:String)->some View {
+        TextEditor(text:text)
+            .font(.callout)
+            .scrollContentBackground(.hidden)
+            .padding(6)
+            .frame(height:height)
+            .background(RoundedRectangle(cornerRadius:6).fill(Color(nsColor:.textBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius:6).strokeBorder(.quaternary))
+            .accessibilityLabel(label)
+    }
+    #endif
+
+    private var phoneBody:some View {
         NavigationStack {
             Form {
                 Section("关联选文") {
@@ -81,31 +171,43 @@ struct AnnotationEditor:View {
                     Toggle("显示颜色高亮",isOn:$item.highlighted)
                     ColorPicker("高亮颜色",selection:$color,supportsOpacity:false)
                     if item.highlighted {
-                        Button("取消高亮",role:.destructive) {
-                            item.highlighted=false
-                            item.updatedAt=Date()
-                            if item.note.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-                                if annotations.delete(item){toast.show("已取消高亮",icon:"highlighter");dismiss()}
-                            } else if annotations.save(item) {
-                                toast.show("已取消高亮，笔记保留",icon:"note.text");dismiss()
-                            }
-                        }
+                        Button("取消高亮",role:.destructive){removeHighlight()}
                     }
                 }
                 if let issue=annotations.issue {Text(issue).foregroundStyle(.red)}
                 if annotations.items.contains(where:{$0.id==item.id}) {Button("删除笔记与标记",role:.destructive){confirmedDelete=true}}
-            }.navigationTitle("笔记与高亮").navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle("笔记与高亮")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}
-                ToolbarItem(placement:.confirmationAction){Button("保存"){
-                    var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0
-                    guard UIColor(color).getRed(&r,green:&g,blue:&b,alpha:&a) else {annotations.issue="无法读取所选颜色";return}
-                    item.color=String(format:"#%02X%02X%02X",Int(min(1,max(0,r))*255),Int(min(1,max(0,g))*255),Int(min(1,max(0,b))*255));item.updatedAt=Date()
-                    if annotations.save(item){toast.show("笔记与高亮已保存");dismiss()}
-                }}
+                ToolbarItem(placement:.confirmationAction){Button("保存"){save()}}
             }
             .confirmationDialog("删除这条笔记及其高亮？",isPresented:$confirmedDelete,titleVisibility:.visible){Button("删除",role:.destructive){if annotations.delete(item){toast.show("已删除笔记与标记",icon:"trash");dismiss()}}}
         }
+    }
+
+    private func removeHighlight(){
+        item.highlighted=false
+        item.updatedAt=Date()
+        if item.note.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+            if annotations.delete(item){toast.show("已取消高亮",icon:"highlighter");dismiss()}
+        } else if annotations.save(item) {
+            toast.show("已取消高亮，笔记保留",icon:"note.text");dismiss()
+        }
+    }
+
+    private func save(){
+        var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0
+        #if os(iOS)
+        guard UIColor(color).getRed(&r,green:&g,blue:&b,alpha:&a) else {annotations.issue="无法读取所选颜色";return}
+        #else
+        guard let ns=NSColor(color).usingColorSpace(.sRGB) else {annotations.issue="无法读取所选颜色";return}
+        r=ns.redComponent;g=ns.greenComponent;b=ns.blueComponent;a=ns.alphaComponent
+        #endif
+        item.color=String(format:"#%02X%02X%02X",Int(min(1,max(0,r))*255),Int(min(1,max(0,g))*255),Int(min(1,max(0,b))*255));item.updatedAt=Date()
+        if annotations.save(item){toast.show("笔记与高亮已保存");dismiss()}
     }
 }
 

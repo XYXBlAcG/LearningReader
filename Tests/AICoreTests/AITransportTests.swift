@@ -117,6 +117,31 @@ final class AITransportTests: XCTestCase {
     }
 
     @MainActor
+    func testRequestHintRecordsTierContextAndFullUpgrade() async throws {
+        let initial = try AIMaterial(title: "题目", text: "求导").message()
+        let session = AIConversation(title: "题目", profile: request("complete").profile, key: "fixture-key",
+                                     system: "teach", initial: initial, client: client(), hintLevel: .nudge)
+        session.retry()
+        for _ in 0..<500 { if !session.running { break }; try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(session.record.versions.first?.stage, .hint)
+        XCTAssertEqual(session.record.versions.first?.hintLevel, .nudge)
+
+        session.requestHint(.check, attempt: "我猜先换元")
+        for _ in 0..<500 { if !session.running { break }; try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(session.record.versions.last?.stage, .hint)
+        XCTAssertEqual(session.record.versions.last?.hintLevel, .check)
+        let checkInput = try XCTUnwrap(session.record.versions.last?.input.last?.text)
+        XCTAssertTrue(checkInput.contains("我猜先换元"))
+        XCTAssertTrue(checkInput.contains(AIHintTier.check.prompt))
+
+        session.requestHint(.full)
+        for _ in 0..<500 { if !session.running { break }; try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(session.record.versions.last?.stage, .full)
+        XCTAssertEqual(session.record.versions.last?.hintLevel, .full)
+        XCTAssertEqual(session.record.versions.count, 3)
+    }
+
+    @MainActor
     func testResumeOldVersionBranchesWithoutDiscardingNewerAnswers() async throws {
         let material=AIMaterial(title:"题目",text:"原题")
         var record=StudyRecord(material:material,initial:try material.message(),system:"教学",action:.explain)
@@ -131,6 +156,155 @@ final class AITransportTests: XCTestCase {
         XCTAssertEqual(session.record.versions[1].answer,"新答案")
         XCTAssertEqual(session.messages[1].text,"旧答案")
         XCTAssertEqual(session.answer,"数学公式")
+    }
+
+    @MainActor
+    func testHintTierSystemInstructionFollowsEffectiveLevelAcrossRetryUpgradeAndFollowUp() async throws {
+        let mode = "hint-tier-upgrade"
+        let material = AIMaterial(title: "题目", text: "求导", document: "# 定义\n内容")
+        let built = AIContextBuilder.build(settings: AISettings(), material: material, action: AIHintTier.nudge.action,
+                                           includeDocument: true, learningMemory: LearningMemory(),
+                                           socratic: true, hintLevel: .nudge)
+        XCTAssertEqual(built.system.components(separatedBy: AIHintTier.nudge.prompt).count - 1, 1)
+        let session = AIConversation(title: "题目", profile: request(mode).profile, key: "fixture-key",
+                                     system: built.system, initial: try material.message(), client: client(),
+                                     action: AIHintTier.nudge.action, hintLevel: .nudge)
+        XCTAssertEqual(session.initialHintLevel, .nudge)
+        XCTAssertFalse(session.record.system.contains("当前提示层级"))
+        XCTAssertFalse(session.record.system.contains(AIHintTier.nudge.prompt))
+
+        session.retry()
+        try await waitUntilIdle(session)
+        XCTAssertEqual(session.record.versions.last?.hintLevel, .nudge)
+        let retrySystem = try XCTUnwrap(AIHTTPFixture.lastSystem(for: mode))
+        XCTAssertTrue(retrySystem.hasSuffix(AIContextBuilder.hintInstruction(for: .nudge)))
+        XCTAssertFalse(retrySystem.contains(AIHintTier.full.prompt))
+        XCTAssertEqual(hintInstructionCount(in: retrySystem), 1)
+
+        session.requestHint(.check, attempt: "先换元")
+        try await waitUntilIdle(session)
+        XCTAssertEqual(session.record.versions.last?.hintLevel, .check)
+        let checkSystem = try XCTUnwrap(AIHTTPFixture.lastSystem(for: mode))
+        XCTAssertTrue(checkSystem.contains(AIHintTier.check.prompt))
+        XCTAssertTrue(checkSystem.contains("当前提示层级：\(AIHintTier.check.title)。"))
+        XCTAssertFalse(checkSystem.contains(AIHintTier.nudge.prompt))
+        XCTAssertFalse(checkSystem.contains(AIHintTier.full.prompt))
+        XCTAssertEqual(hintInstructionCount(in: checkSystem), 1)
+
+        session.requestHint(.full)
+        try await waitUntilIdle(session)
+        XCTAssertEqual(session.record.versions.last?.hintLevel, .full)
+        let fullSystem = try XCTUnwrap(AIHTTPFixture.lastSystem(for: mode))
+        XCTAssertTrue(fullSystem.contains(AIHintTier.full.prompt))
+        XCTAssertTrue(fullSystem.contains("当前提示层级：\(AIHintTier.full.title)。"))
+        XCTAssertFalse(fullSystem.contains(AIHintTier.nudge.prompt))
+        XCTAssertFalse(fullSystem.contains(AIHintTier.check.prompt))
+        XCTAssertEqual(hintInstructionCount(in: fullSystem), 1)
+        XCTAssertFalse(session.record.system.contains("当前提示层级"))
+
+        session.followUp("再讲一讲")
+        try await waitUntilIdle(session)
+        XCTAssertEqual(session.record.versions.last?.hintLevel, .full)
+        let followUpSystem = try XCTUnwrap(AIHTTPFixture.lastSystem(for: mode))
+        XCTAssertTrue(followUpSystem.contains(AIHintTier.full.prompt))
+        XCTAssertFalse(followUpSystem.contains(AIHintTier.nudge.prompt))
+        XCTAssertEqual(hintInstructionCount(in: followUpSystem), 1)
+    }
+
+    @MainActor
+    func testRestoredLegacyRecordSanitizesEmbeddedHintInstruction() async throws {
+        let mode = "hint-tier-legacy"
+        let material = AIMaterial(title: "题目", text: "求导")
+        let legacySystem = "教学\n\n" + AIHintTier.nudge.prompt + "\n\n默认说明"
+            + AIContextBuilder.hintInstruction(for: .nudge) + "\n\n来源引用：旧引用说明"
+        var record = StudyRecord(material: material, initial: try material.message(), system: legacySystem,
+                                 action: AIHintTier.nudge.action)
+        var version = StudyVersion(input: [], model: "old", service: "Test")
+        version.answer = "旧答案"
+        version.status = .complete
+        version.stage = .hint
+        record.versions = [version]
+        let session = AIConversation(title: "题目", profile: request(mode).profile, key: "fixture-key",
+                                     system: record.system, initial: record.initial, client: client(), restored: record)
+        XCTAssertEqual(session.initialHintLevel, .nudge)
+        XCTAssertEqual(session.record.system, "教学\n\n默认说明\n\n来源引用：旧引用说明")
+        XCTAssertFalse(session.record.system.contains("当前提示层级"))
+        XCTAssertFalse(session.record.system.contains(AIHintTier.nudge.prompt))
+
+        session.retry()
+        try await waitUntilIdle(session)
+        XCTAssertEqual(session.record.versions.last?.hintLevel, .nudge)
+        let retrySystem = try XCTUnwrap(AIHTTPFixture.lastSystem(for: mode))
+        XCTAssertTrue(retrySystem.hasPrefix("教学\n\n默认说明\n\n来源引用：旧引用说明"))
+        XCTAssertTrue(retrySystem.hasSuffix(AIContextBuilder.hintInstruction(for: .nudge)))
+        XCTAssertFalse(retrySystem.contains(AIHintTier.full.prompt))
+        XCTAssertEqual(retrySystem.components(separatedBy: AIHintTier.nudge.prompt).count - 1, 1)
+        XCTAssertEqual(hintInstructionCount(in: retrySystem), 1)
+
+        session.requestHint(.full)
+        try await waitUntilIdle(session)
+        let fullSystem = try XCTUnwrap(AIHTTPFixture.lastSystem(for: mode))
+        XCTAssertTrue(fullSystem.hasPrefix("教学\n\n默认说明\n\n来源引用：旧引用说明"))
+        XCTAssertTrue(fullSystem.contains(AIHintTier.full.prompt))
+        XCTAssertFalse(fullSystem.contains(AIHintTier.nudge.prompt))
+        XCTAssertEqual(hintInstructionCount(in: fullSystem), 1)
+    }
+
+    @MainActor
+    func testResumeInterruptedKeepsHintTierInstruction() async throws {
+        let mode = "hint-tier-resume"
+        let session = AIConversation(title: "题目", profile: request(mode).profile, key: "fixture-key",
+                                     system: "teach", initial: .init(role: .user, text: "问题"),
+                                     client: client(), hintLevel: .step)
+        session.retry()
+        session.interrupt("暂停")
+        XCTAssertEqual(session.record.versions.first?.hintLevel, .step)
+        XCTAssertTrue(session.resumeInterrupted())
+        try await waitUntilIdle(session)
+        XCTAssertEqual(session.record.versions.count, 1)
+        XCTAssertEqual(session.currentVersion?.hintLevel, .step)
+        let system = try XCTUnwrap(AIHTTPFixture.lastSystem(for: mode))
+        XCTAssertTrue(system.contains(AIHintTier.step.prompt))
+        XCTAssertFalse(system.contains(AIHintTier.nudge.prompt))
+        XCTAssertEqual(hintInstructionCount(in: system), 1)
+    }
+
+    @MainActor
+    func testContinueExplanationReplacesHintInstructionWithFull() async throws {
+        let mode = "hint-tier-continue"
+        let session = AIConversation(title: "题目", profile: request(mode).profile, key: "fixture-key",
+                                     system: "teach" + AIContextBuilder.hintInstruction(for: .nudge),
+                                     initial: .init(role: .user, text: "求导"), client: client(),
+                                     socratic: true, hintLevel: .nudge)
+        XCTAssertFalse(session.record.system.contains("当前提示层级"))
+        session.retry()
+        try await waitUntilIdle(session)
+        XCTAssertTrue(session.canContinueHint)
+        let hintSystem = try XCTUnwrap(AIHTTPFixture.lastSystem(for: mode))
+        XCTAssertTrue(hintSystem.contains(AIHintTier.nudge.prompt))
+        XCTAssertFalse(hintSystem.contains(AIHintTier.full.prompt))
+        XCTAssertEqual(hintInstructionCount(in: hintSystem), 1)
+
+        session.continueExplanation()
+        try await waitUntilIdle(session)
+        XCTAssertEqual(session.record.versions.last?.stage, .full)
+        XCTAssertEqual(session.record.versions.last?.hintLevel, .full)
+        let fullSystem = try XCTUnwrap(AIHTTPFixture.lastSystem(for: mode))
+        XCTAssertTrue(fullSystem.contains(AIHintTier.full.prompt))
+        XCTAssertFalse(fullSystem.contains(AIHintTier.nudge.prompt))
+        XCTAssertEqual(hintInstructionCount(in: fullSystem), 1)
+    }
+
+    @MainActor
+    private func waitUntilIdle(_ session: AIConversation) async throws {
+        for _ in 0..<500 {
+            if !session.running { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertFalse(session.running)
+    }
+    private func hintInstructionCount(in system: String) -> Int {
+        system.components(separatedBy: "当前提示层级：").count - 1
     }
 
     private func client() -> AIClient {
@@ -148,15 +322,40 @@ private actor AITextCapture {
     func set(_ value: String) { text = value }
 }
 
+private final class AIRequestRecorder: @unchecked Sendable {
+    static let shared = AIRequestRecorder()
+    private let lock = NSLock()
+    private var systemsByMode: [String: [String]] = [:]
+
+    func record(mode: String, system: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        systemsByMode[mode, default: []].append(system)
+    }
+
+    func systems(for mode: String) -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return systemsByMode[mode] ?? []
+    }
+}
+
 private final class AIHTTPFixture: URLProtocol {
     private var delayed: Task<Void, Never>?
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "fixture.invalid" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    static func systems(for mode: String) -> [String] { AIRequestRecorder.shared.systems(for: mode) }
+    static func lastSystem(for mode: String) -> String? { systems(for: mode).last }
     override func startLoading() {
         guard let url = request.url else { return }
         XCTAssertEqual(request.httpMethod, "POST")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-key")
         let mode = url.pathComponents[1]
+        if let body = requestBody(),
+           let payload = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+           let system = systemText(in: payload) {
+            AIRequestRecorder.shared.record(mode: mode, system: system)
+        }
         if mode == "slow" {
             delayed = Task { try? await Task.sleep(nanoseconds: 10_000_000_000) }
             return
@@ -169,4 +368,33 @@ private final class AIHTTPFixture: URLProtocol {
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() { delayed?.cancel() }
+
+    private func systemText(in payload: [String: Any]) -> String? {
+        if let system = payload["system"] as? String { return system }
+        if let instructions = payload["instructions"] as? String { return instructions }
+        if let messages = payload["messages"] as? [[String: Any]],
+           let first = messages.first, first["role"] as? String == "system",
+           let content = first["content"] as? String { return content }
+        if let instruction = payload["systemInstruction"] as? [String: Any],
+           let parts = instruction["parts"] as? [[String: Any]],
+           let text = parts.first?["text"] as? String { return text }
+        return nil
+    }
+
+    private func requestBody() -> Data? {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        let bufferSize = 4096
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: bufferSize)
+        defer { buffer.deallocate() }
+        while true {
+            let read = stream.read(buffer, maxLength: bufferSize)
+            guard read > 0 else { break }
+            data.append(buffer, count: read)
+        }
+        return data
+    }
 }

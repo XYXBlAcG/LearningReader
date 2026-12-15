@@ -30,6 +30,9 @@ targets:
       properties:
         CFBundleDevelopmentRegion: zh-Hans
         CFBundleLocalizations: [zh-Hans]
+        GitHubOAuthClientID: ""
+        GitHubOAuthRedirect: ""
+        GitHubOAuthExchangeURL: ""
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         CFBundleDocumentTypes:
@@ -54,6 +57,7 @@ targets:
         UIBackgroundModes:
           - processing
           - fetch
+          - audio
         CFBundleURLTypes:
           - CFBundleURLName: chatgpt.nice114514.MathLearning.zhixu
             CFBundleURLSchemes:
@@ -201,6 +205,7 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: chatgpt.nice114514.MathLearning.LearningReaderUITests
         TEST_TARGET_NAME: LearningReader
         BUNDLE_LOADER: ""
         TEST_HOST: ""

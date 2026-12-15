@@ -203,6 +203,110 @@ final class WeeklyPracticePaperTests: XCTestCase {
         XCTAssertEqual(reopened.runs.last?.visibleQuestions.map(\.id), [original.id])
     }
 
+    func testProgressPersistsSelectedQuestionRevealFocusAndDraft() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("weekly.json")
+        let store = try WeeklyPracticeStore(url: url)
+        let task = StudySchedule(courseID: "course", kind: .mathPaper, timeZoneID: "UTC")
+        try store.configure(task)
+        let run = try XCTUnwrap(store.begin(schedule: task, day: "2026-11-22", automatic: false))
+        let basis = WeeklyPracticeQuestion(title: "原题", question: "求 $x^2$ 的导数。", answer: "等于 $2x$。",
+                                           reason: "导数定义", source: nil)
+        let plan = try WeeklyPracticePlan(count: 1, bases: [basis])
+        try store.savePlan(run.id, plan: plan)
+        let accepted = try plan.accept(.init(slotID: plan.slots[0].id, skill: "导数",
+            change: "改为判断不可导", question: "用定义判断 $f(x)=|x|$ 在原点是否可导。",
+            answer: "左导数为 -1，右导数为 1，因此不可导。", check: "分别计算左右极限。"),
+            excluding: [])
+        try store.append(run.id, questions: [accepted])
+        try store.finish(run.id)
+        let question = try XCTUnwrap(store.runs.first?.questions.first)
+
+        try store.updateProgress(run.id) { current in
+            current.selectedQuestionID = question.id
+            current.revealedQuestionIDs = [question.id]
+            current.seenAnswerQuestionIDs = [question.id]
+            current.questionedQuestionIDs = [question.id]
+            current.focusByQuestion = [question.id: "关键在换元"]
+            current.drafts = [question.id: "我先写出定义"]
+        }
+
+        let reopened = try WeeklyPracticeStore(url: url).runs.first
+        XCTAssertEqual(reopened?.selectedQuestionID, question.id)
+        XCTAssertEqual(reopened?.resumedQuestionID, question.id)
+        XCTAssertEqual(reopened?.revealedQuestionIDs, [question.id])
+        XCTAssertEqual(reopened?.seenAnswerQuestionIDs, [question.id])
+        XCTAssertEqual(reopened?.questionedQuestionIDs, [question.id])
+        XCTAssertEqual(reopened?.focusByQuestion?[question.id], "关键在换元")
+        XCTAssertEqual(reopened?.drafts?[question.id], "我先写出定义")
+    }
+
+    func testSavePlanClearsProgressForOldQuestions() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try WeeklyPracticeStore(url: root.appendingPathComponent("weekly.json"))
+        var task = StudySchedule(courseID: "course", kind: .mathPaper, timeZoneID: "UTC")
+        task.count = 3
+        try store.configure(task)
+        let run = try XCTUnwrap(store.begin(schedule: task, day: "2026-11-22", automatic: false))
+        let stale = UUID()
+        try store.updateProgress(run.id) { current in
+            current.selectedQuestionID = stale
+            current.revealedQuestionIDs = [stale]
+            current.seenAnswerQuestionIDs = [stale]
+            current.questionedQuestionIDs = [stale]
+            current.focusByQuestion = [stale: "旧重点"]
+            current.drafts = [stale: "旧草稿"]
+        }
+        let basis = WeeklyPracticeQuestion(title: "原题", question: "求 $x^2$ 的导数。", answer: "等于 $2x$。",
+                                           reason: "导数定义", source: nil)
+        let plan = try WeeklyPracticePlan(count: 3, bases: [basis])
+        try store.savePlan(run.id, plan: plan)
+
+        let updated = try XCTUnwrap(store.runs.first)
+        XCTAssertNil(updated.selectedQuestionID)
+        XCTAssertNil(updated.revealedQuestionIDs)
+        XCTAssertNil(updated.seenAnswerQuestionIDs)
+        XCTAssertNil(updated.questionedQuestionIDs)
+        XCTAssertNil(updated.focusByQuestion)
+        XCTAssertNil(updated.drafts)
+        XCTAssertNil(updated.resumedQuestionID)
+    }
+
+    func testResumedQuestionFallsBackWhenSelectionIsGone() {
+        let first = WeeklyPracticeQuestion(title: "题一", question: "问一", answer: "答一", reason: "", source: nil)
+        let second = WeeklyPracticeQuestion(title: "题二", question: "问二", answer: "答二", reason: "", source: nil)
+        var run = WeeklyPracticeRun(id: UUID(), taskID: UUID(), courseID: "course", period: "2026-11-22",
+                                    state: .ready, mode: nil, issue: nil, questions: [first, second])
+        XCTAssertEqual(run.resumedQuestionID, first.id)
+        run.selectedQuestionID = second.id
+        XCTAssertEqual(run.resumedQuestionID, second.id)
+        run.selectedQuestionID = UUID()
+        XCTAssertEqual(run.resumedQuestionID, first.id)
+        run.selectedQuestionID = second.id
+        run.questions = []
+        XCTAssertNil(run.resumedQuestionID)
+    }
+
+    func testOldRunWithoutProgressKeysStillDecodes() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("weekly.json")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let json = """
+        {"runs":[{"id":"\(UUID().uuidString)","taskID":"\(UUID().uuidString)","courseID":"course",
+        "period":"2026-11-22","state":"ready","questions":[]}]}
+        """
+        try XCTUnwrap(json.data(using: .utf8)).write(to: url)
+
+        let reopened = try XCTUnwrap(try WeeklyPracticeStore(url: url).runs.first)
+        XCTAssertEqual(reopened.state, .ready)
+        XCTAssertNil(reopened.resumedQuestionID)
+        XCTAssertNil(reopened.selectedQuestionID)
+        XCTAssertNil(reopened.drafts)
+    }
+
     private func writeLegacy(_ task: LegacyWeeklyPracticeTask, run: WeeklyPracticeRun, to url: URL) throws {
         struct Archive: Encodable {
             let task: LegacyWeeklyPracticeTask

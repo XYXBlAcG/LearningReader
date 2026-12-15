@@ -13,6 +13,15 @@ struct PrintBlock: Encodable {
 }
 
 enum EnglishPaperPrint {
+    static func displayPrompt(_ question: EnglishPaper.Question) -> String {
+        let prompt = question.item.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard question.item.kind == .singleChoice, !question.choices.isEmpty,
+              prompt.range(of: #"^\s*(?:\d{1,3}\s*[.．、]\s*)?[A-D]\s*[)）.．、]"#, options: .regularExpression) != nil
+        else { return prompt }
+        if question.section.isListening { return "听录音，选择正确答案。" }
+        return question.section.materialID == nil ? "选择正确答案。" : "根据材料选择正确答案。"
+    }
+
     static func blocks(_ paper: EnglishPaper, answerSpace: Bool, selected: Set<String>? = nil,
                        includeMaterials: Bool = true, showMeta: Bool = false) -> [PrintBlock] {
         let all = paper.questions
@@ -50,7 +59,7 @@ enum EnglishPaperPrint {
                     blocks.append(.init(markdown: choices.map { [$0.label, $0.text].compactMap { $0 }.joined(separator: ". ") }.joined(separator: " · ")))
                 }
                 for question in sectionQuestions {
-                    var lines = [question.item.prompt]
+                    var lines = [displayPrompt(question)]
                     if question.item.kind == .singleChoice {
                         lines += question.choices.map { "**" + $0.label + ".** " + ($0.text ?? "") }
                     }

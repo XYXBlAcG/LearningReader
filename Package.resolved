@@ -1,5 +1,4 @@
 {
-  "originHash" : "18f8476b2873d750a2d7238ef546fb5a9918bf228553f43a0a3fcb95da0d5b34",
   "pins" : [
     {
       "identity" : "swift-fsrs",
@@ -14,8 +13,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/mgriebling/SwiftMath.git",
       "state" : {
-        "revision" : "fa8244ed032f4a1ade4cb0571bf87d2f1a9fd2d7",
-        "version" : "1.7.3"
+        "revision" : "cd11ac420d1f064cea4b76378c82a9733d830da0",
+        "version" : "1.8.0"
       }
     },
     {
@@ -28,5 +27,5 @@
       }
     }
   ],
-  "version" : 3
+  "version" : 2
 }
