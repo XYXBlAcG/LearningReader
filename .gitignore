@@ -15,3 +15,5 @@ Apps/iOS/Generated-MathKeyboard-Info.plist
 Apps/iOS/Generated-ClassroomShare-Info.plist
 .swiftpm/
 Config/iOS-Local.xcconfig
+/AGENTS.md
+/.dsh/skills/zhixu-dev/
