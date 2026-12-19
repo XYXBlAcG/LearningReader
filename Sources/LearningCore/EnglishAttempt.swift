@@ -181,6 +181,9 @@ public struct EnglishAttempt: Codable, Equatable, Sendable, Identifiable {
                     (answers.count > $0.count || Array($0.prefix(answers.count)).map(\.id) != answers)
             } ?? positions.first { Array($0.prefix(answers.count)).map(\.id) != answers } ?? shuffled
         }
+        if ordered.map(\.id) == original.map(\.id) {
+            ordered = Array(ordered.dropFirst() + ordered.prefix(1))
+        }
         return ordered.enumerated().map { index, choice in
             let letters = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
             let title = index < letters.count ? String(letters[index]) : String(index + 1)
