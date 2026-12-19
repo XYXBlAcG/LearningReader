@@ -1,10 +1,10 @@
 import Mark from 'mark.js/dist/mark.js';
 import {computePosition,autoUpdate,offset,flip,shift,size} from '@floating-ui/dom';
 
-const excluded=window.ReaderTextMap.excluded;
+const excluded=window.ReaderTextMap.excluded+',.vocab-term';
 export function ranges(article,matcher,once=false){
  const result=[],seen=new Set();
- for(const run of window.ReaderTextMap.collect(article))for(const match of matcher.find(run.text)){
+ for(const run of window.ReaderTextMap.collect(article,{extraExcluded:'.vocab-term'}))for(const match of matcher.find(run.text)){
   if(once&&match.ids.every(id=>seen.has(id)))continue;
   match.ids.forEach(id=>seen.add(id));result.push({...match,start:run.start+match.start});
  }
