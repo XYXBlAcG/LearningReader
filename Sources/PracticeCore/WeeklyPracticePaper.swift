@@ -73,10 +73,14 @@ public struct WeeklyPracticeQuestion: Codable, Equatable, Identifiable, Sendable
     public let generated: Bool
     public let variant: VariantInfo?
     public let target: PracticeTarget?
+    public let mathKind: StudySchedule.MathQuestionKind?
+    public let options: [String]?
+    public let correct: [String]?
 
     public init(title: String, question: String, answer: String, reason: String, source: QuestionAssessmentReference?,
                 evidenceIDs: [UUID] = [], generated: Bool = false, variant: VariantInfo? = nil,
-                target: PracticeTarget? = nil) {
+                target: PracticeTarget? = nil, mathKind: StudySchedule.MathQuestionKind? = nil,
+                options: [String]? = nil, correct: [String]? = nil) {
         id = UUID()
         self.title = title
         self.question = question
@@ -87,6 +91,30 @@ public struct WeeklyPracticeQuestion: Codable, Equatable, Identifiable, Sendable
         self.generated = generated
         self.variant = variant
         self.target = target
+        self.mathKind = mathKind
+        self.options = options
+        self.correct = correct
+    }
+
+    public static func optionLabel(_ index: Int) -> String {
+        let letters = Array("ABCDEFGH")
+        return index >= 0 && index < letters.count ? String(letters[index]) : String(index + 1)
+    }
+
+    /// 题面加选项列表，供导出、AI 提问和加入复习等只读取 question 的场景使用。
+    public var questionWithOptions: String {
+        guard let options, !options.isEmpty else { return question }
+        let list = options.enumerated().map { index, option in
+            Self.optionLabel(index) + ". " + option
+        }.joined(separator: "\n")
+        return question + "\n\n" + list
+    }
+
+    /// 在答案前标明正确选项，供导出、AI 提问和加入复习等只读取 answer 的场景使用。
+    public var answerWithCorrect: String {
+        guard let correct, !correct.isEmpty else { return answer }
+        let prefix = "正确选项：" + correct.joined(separator: "、")
+        return answer.isEmpty ? prefix : prefix + "\n\n" + answer
     }
 }
 

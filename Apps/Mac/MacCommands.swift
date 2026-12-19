@@ -14,17 +14,26 @@ struct MacReaderActions {
     var openGlossary: () -> Void = {}
     var openCounterpart: () -> Void = {}
     var toggleOutline: () -> Void = {}
+    var contextualSelection: () -> Void = {}
     var annotateSelection: () -> Void = {}
     var highlightSelection: () -> Void = {}
     var adjustFontScale: (Double) -> Void = { _ in }
     var resetTypography: () -> Void = {}
     var openReaderSettings: () -> Void = {}
+    var openDocument: () -> Void = {}
+    var openPDF: () -> Void = {}
+    var openWeb: () -> Void = {}
+    var exitPDF: () -> Void = {}
+    var togglePDFCapture: () -> Void = {}
+    var togglePDFAnnotation: () -> Void = {}
     var canGoBack = false
     var canGoForward = false
     var hasDocument = false
     var outlineOpen = false
     var canSyncCourse = false
     var counterpartTitle = ""
+    var isPDFMode = false
+    var isWebMode = false
 }
 
 struct MacReaderActionsKey: FocusedValueKey {
@@ -43,17 +52,34 @@ struct MacReaderCommands: Commands {
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
-            Button("添加课程…") { actions?.addCourse() }
-                .keyboardShortcut("o", modifiers: .command)
-                .disabled(actions == nil)
+            Button(actions?.isPDFMode == true ? "打开 PDF…" : (actions?.isWebMode == true ? "打开本地 HTML…" : "添加课程…")) {
+                actions?.openDocument()
+            }
+            .keyboardShortcut("o", modifiers: .command)
+            .disabled(actions == nil)
+            Divider()
+            Button("单文件 PDF 工作台") { actions?.openPDF() }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+                .disabled(actions == nil || actions?.isPDFMode == true)
+            Button("网页阅读") { actions?.openWeb() }
+                .disabled(actions == nil || actions?.isWebMode == true)
+            Button("返回课程阅读") { actions?.exitPDF() }
+                .keyboardShortcut("1", modifiers: .command)
+                .disabled(actions?.isPDFMode != true && actions?.isWebMode != true)
         }
         CommandMenu("阅读") {
             Button("搜索课程") { actions?.search() }
                 .keyboardShortcut("f", modifiers: .command)
-                .disabled(actions == nil)
+                .disabled(actions == nil || actions?.isPDFMode == true || actions?.isWebMode == true)
             Button("AI 讲解") { actions?.toggleAssistant() }
                 .keyboardShortcut("k", modifiers: .command)
                 .disabled(actions == nil)
+            Button("截图问 AI") { actions?.togglePDFCapture() }
+                .keyboardShortcut("2", modifiers: [.command, .shift])
+                .disabled(actions?.isPDFMode != true)
+            Button("标注 PDF") { actions?.togglePDFAnnotation() }
+                .keyboardShortcut("3", modifiers: [.command, .shift])
+                .disabled(actions?.isPDFMode != true)
             Button("同步课程…") { actions?.syncCourse() }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
                 .disabled(actions?.canSyncCourse != true)
@@ -102,9 +128,12 @@ struct MacReaderCommands: Commands {
             Button("阅读设置…") { actions?.openReaderSettings() }
                 .disabled(actions == nil)
             Divider()
+            Button("语境理解选中文字") { actions?.contextualSelection() }
+                .keyboardShortcut("t", modifiers: [.command, .option])
+                .disabled(actions == nil)
             Button("高亮选中文字") { actions?.highlightSelection() }
                 .keyboardShortcut("h", modifiers: [.command, .shift])
-                .disabled(actions?.hasDocument != true)
+                .disabled(actions == nil)
             Button("为选中文字添加笔记") { actions?.annotateSelection() }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(actions == nil)

@@ -7,6 +7,7 @@ struct PrintBlock: Encodable {
     var lines = 0
     var keepTogether = false
     var isQuestion = false
+    var isMaterial = false
     var imageURL: String?
     var imageAlt: String?
     var note: String?
@@ -50,13 +51,13 @@ enum EnglishPaperPrint {
                    let material = paper.material(for: section) {
                     if let (illustration, alt) = paper.illustration(for: section) {
                         let url = "data:" + illustration.mimeType + ";base64," + illustration.data.base64EncodedString()
-                        blocks.append(.init(markdown: material, imageURL: url, imageAlt: alt))
+                        blocks.append(.init(markdown: material, isMaterial: true, imageURL: url, imageAlt: alt))
                     } else {
-                        blocks.append(.init(markdown: material))
+                        blocks.append(.init(markdown: material, isMaterial: true))
                     }
                 }
                 if let choices = section.choices, sectionQuestions.contains(where: { $0.item.kind == .bankChoice }) {
-                    blocks.append(.init(markdown: choices.map { [$0.label, $0.text].compactMap { $0 }.joined(separator: ". ") }.joined(separator: " · ")))
+                    blocks.append(.init(markdown: choices.map { [$0.label, $0.text].compactMap { $0 }.joined(separator: ". ") }.joined(separator: "；")))
                 }
                 for question in sectionQuestions {
                     var lines = [displayPrompt(question)]
@@ -69,7 +70,7 @@ enum EnglishPaperPrint {
                     let count = answerSpace ? (question.item.kind.extended ? question.item.printLines ?? 8 : 1) : 0
                     blocks.append(.init(heading: "\(question.number).", markdown: lines.joined(separator: "\n\n"),
                                         lines: count, keepTogether: !question.item.kind.extended, isQuestion: true,
-                                        note: showMeta ? "\(question.item.kind.title) · \(question.item.points) 分" : nil))
+                                        note: showMeta ? "\(question.item.kind.title)（\(question.item.points) 分）" : nil))
                 }
             }
         }
@@ -105,7 +106,7 @@ enum EnglishPaperPrint {
                 let lines = max(1, question.item.printLines ?? 8)
                 return .init(label: String(question.number), options: [], kind: "written", lines: lines,
                              points: question.item.points, section: section,
-                             hint: "\(question.item.kind.title) · \(question.item.points) 分")
+                             hint: "\(question.item.kind.title)（\(question.item.points) 分）")
             }
         }
     }

@@ -33,7 +33,7 @@ struct LearningTodoLink: Codable, Equatable, Sendable {
     }
 
     static func paper(_ run: WeeklyPracticeRun, detail: String? = nil) -> Self {
-        .init(kind: .paper, title: run.kind.title + " · " + run.day, detail: detail, runID: run.id)
+        .init(kind: .paper, title: run.kind.title + " " + run.day, detail: detail, runID: run.id)
     }
 
     @MainActor
@@ -192,6 +192,7 @@ final class LearningTodoStore: ObservableObject {
 
 struct LearningTodoView: View {
     var linkOptions: [LearningTodoLink] = []
+    var focusDraftOnAppear = false
     var onOpen: ((LearningTodoLink) -> Void)? = nil
     @EnvironmentObject private var store: LearningTodoStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -223,9 +224,10 @@ struct LearningTodoView: View {
                     .disabled(store.isReadOnly)
                 if !linkOptions.isEmpty {
                     Menu {
-                        Button("不关联") { draftLink = nil }
+                        Button("不关联", systemImage: "xmark.circle") { draftLink = nil }
                         ForEach(linkOptions, id: \.key) { option in
-                            Button((draftLink?.key == option.key ? "✓ " : "") + option.title) {
+                            Button((draftLink?.key == option.key ? "✓ " : "") + option.title,
+                                   systemImage: option.kind == .paper ? "doc.richtext" : "doc.text") {
                                 draftLink = option
                             }
                         }
@@ -262,11 +264,11 @@ struct LearningTodoView: View {
                     }
                 }
             } header: {
-                Text(active.isEmpty ? "待办" : "待办 · \(active.count)")
+                Text(active.isEmpty ? "待办" : "待办（\(active.count)）")
             }
 
             if !completed.isEmpty {
-                Section("已完成 · \(completed.count)") {
+                Section("已完成（\(completed.count)）") {
                     ForEach(completed) { task in
                         if store.isReadOnly {
                             todoRow(task)
@@ -279,14 +281,18 @@ struct LearningTodoView: View {
 
             if let issue = store.issue {
                 Section {
-                    Text(issue).font(.caption).foregroundStyle(.red)
+                    Text(issue).font(.caption).foregroundStyle(AppTheme.dangerText)
                 }
             }
         }
+        .appSettingsChrome()
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("今日清单")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { now = Date() }
+        .onAppear {
+            now = Date()
+            if focusDraftOnAppear { adding = true }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { now = Date() }
         }
@@ -321,9 +327,10 @@ struct LearningTodoView: View {
                 }
                 if !linkOptions.isEmpty {
                     Menu("关联学习内容", systemImage: "link") {
-                        Button("不关联") { store.setLink(task.id, nil) }
+                        Button("不关联", systemImage: "xmark.circle") { store.setLink(task.id, nil) }
                         ForEach(linkOptions, id: \.key) { option in
-                            Button((task.link?.key == option.key ? "✓ " : "") + option.title) {
+                            Button((task.link?.key == option.key ? "✓ " : "") + option.title,
+                                   systemImage: option.kind == .paper ? "doc.richtext" : "doc.text") {
                                 store.setLink(task.id, option)
                             }
                         }
@@ -352,7 +359,7 @@ struct LearningTodoView: View {
             } label: {
                 Image(systemName: done ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(done ? AppTheme.accent : Color.secondary)
+                    .foregroundStyle(done ? AppTheme.accentText : Color.secondary)
                     .symbolEffect(.bounce, value: reduceMotion ? false : done)
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())

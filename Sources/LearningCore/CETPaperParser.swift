@@ -513,7 +513,7 @@ public struct CETPaperParser {
             guard !items.isEmpty else { continue }
             sections.append([
                 "id": "listening-\(letter.lowercased())",
-                "title": "Part II Listening · Section \(letter)",
+                "title": "Part II Listening Section \(letter)",
                 "instructions": listeningInstructions(letter, band: input.band),
                 "kind": "listening",
                 "items": items
@@ -629,7 +629,7 @@ public struct CETPaperParser {
             passage = passage.replacingOccurrences(of: "{{q\(number)}}", with: "______")
         }
         return (
-            ["id": "reading-a", "title": "Part III Reading · Section A",
+            ["id": "reading-a", "title": "Part III Reading Section A",
              "instructions": "选词填空。", "materialID": "reading-a-material",
              "reuseChoices": false, "choices": choices, "items": items],
             ["id": "reading-a-material", "markdown": passage]
@@ -677,7 +677,7 @@ public struct CETPaperParser {
         }
         guard !items.isEmpty else { return nil }
         return (
-            ["id": "reading-b", "title": "Part III Reading · Section B",
+            ["id": "reading-b", "title": "Part III Reading Section B",
              "instructions": "段落匹配。", "materialID": "reading-b-material",
              "reuseChoices": true, "choices": choices, "items": items],
             ["id": "reading-b-material", "markdown": passage]
@@ -735,7 +735,7 @@ public struct CETPaperParser {
             guard !items.isEmpty else { continue }
             sections.append([
                 "id": id,
-                "title": "Part III Reading · Passage \(label)",
+                "title": "Part III Reading Passage \(label)",
                 "instructions": "仔细阅读。",
                 "materialID": materialID,
                 "items": items

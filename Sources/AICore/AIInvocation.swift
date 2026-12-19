@@ -12,8 +12,9 @@ public final class AIInvocation: ObservableObject, Identifiable {
     @Published public private(set) var needsContextChoice = false
     @Published public var includeDocument: Bool
     @Published public var comment = ""
+    @Published public var hintLevel: AIHintTier?
     public let requestsComment: Bool
-    public var shouldReviewBeforeSending: Bool { needsContextChoice || requestsComment }
+    public var shouldReviewBeforeSending: Bool { needsContextChoice || requestsComment || hintLevel != nil || action.hintTier != nil }
     @Published public var conversation: AIConversation?
     private let askForContext: Bool
     public let autoSave: Bool
@@ -23,9 +24,11 @@ public final class AIInvocation: ObservableObject, Identifiable {
 
     public init(action: AISelectionAction, askForContext: Bool, includeDocument: Bool, autoSave: Bool = true, requestsComment: Bool = false, reasoning: AIReasoning? = nil, compact: Bool = false) {
         self.action=action; self.askForContext=askForContext; self.includeDocument=includeDocument; self.autoSave=autoSave; self.requestsComment = requestsComment; self.reasoning = reasoning; self.compact = compact
+        self.hintLevel = action.hintTier
     }
     public init(conversation:AIConversation) {
         action=conversation.record.action;askForContext=false;includeDocument=true;autoSave=true;requestsComment=false;reasoning=conversation.reasoningOverride;compact=false
+        self.hintLevel = conversation.currentHintLevel ?? conversation.initialHintLevel
         preparing=false;self.conversation=conversation
     }
     public func prepare(timeoutNanoseconds: UInt64 = 8_000_000_000, load: @escaping @MainActor () async throws -> AIMaterial) {

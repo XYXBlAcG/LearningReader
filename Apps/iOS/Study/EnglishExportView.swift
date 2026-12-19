@@ -83,12 +83,12 @@ struct EnglishExportView:View {
                     Text("答题卡按题型生成：选择题使用实际选项字母，填空题留横线，翻译与写作留答题行。")
                         .font(.caption).foregroundStyle(.secondary)
                     if output != .answers {
-                        Text("将导出 \(selected.count) 道题" + (materialCount > 0 ? " · \(materialCount) 篇阅读材料" : ""))
+                        Text("将导出 \(selected.count) 道题" + (materialCount > 0 ? "，\(materialCount) 篇阅读材料" : ""))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if output != .answers, !includeMaterials {
                         Text("阅读材料已关闭，导出的 PDF 里不会出现文章。")
-                            .font(.caption).foregroundStyle(.orange)
+                            .font(.caption).foregroundStyle(AppTheme.warningText)
                     }
                 }.disabled(generating)
                 Section("题目与按篇选择") {
@@ -102,7 +102,7 @@ struct EnglishExportView:View {
                             .font(.caption).foregroundStyle(.secondary)
                         if !missingAnswers.isEmpty {
                             Text("未提供参考答案："+missingAnswers.prefix(6).joined(separator:"、")+(missingAnswers.count>6 ? " 等" : ""))
-                                .font(.caption).foregroundStyle(.orange)
+                                .font(.caption).foregroundStyle(AppTheme.warningText)
                         }
                     } else {
                         Text("找不到试卷。").foregroundStyle(.secondary)
@@ -129,7 +129,7 @@ struct EnglishExportView:View {
                     Picker("每张纸答案页数",selection:$answerPagesPerSheet) {Text("1 页").tag(1);Text("2 页").tag(2);Text("4 页").tag(4)}
                     Toggle("题目页为奇数时插入空白页",isOn:$blankPageWhenOdd)
                 }.disabled(generating)
-                if let issue {Text(issue).foregroundStyle(.red)}
+                if let issue {Text(issue).foregroundStyle(AppTheme.dangerText)}
                 if let rendered {
                     Section {
                         LabeledContent("已选题目",value:"\(selected.count) 题")
@@ -180,7 +180,7 @@ struct EnglishExportView:View {
             let appendix=output.appendsAnswers ? EnglishPaperPrint.solutions(source,selected:selected) : []
             let card=(answerSheet && output != .answers) ? EnglishPaperPrint.answerCard(source,selected:selected) : []
             if answerSheet,output != .answers,card.isEmpty {issue="所选题目没有可生成的答题卡内容。";return}
-            let title=source.title+(output == .answers ? " · 答案" : "")
+            let title=source.title+(output == .answers ? "（答案）" : "")
             var print=try await renderer.compose(title:title,sections:content,answers:appendix)
             print=print.withAnswerCard(card)
             rendered=print
@@ -232,8 +232,8 @@ private struct EnglishQuestionSelectionView:View {
                 ToolbarItem(placement:.cancellationAction) {Button("完成"){dismiss()}}
                 ToolbarItem(placement:.primaryAction) {
                     Menu("批量") {
-                        Button("全选"){selected=Set(paper.questions.map(\.id))}
-                        Button("全部不选"){selected.removeAll()}
+                        Button("全选", systemImage: "checkmark.circle"){selected=Set(paper.questions.map(\.id))}
+                        Button("全部不选", systemImage: "circle"){selected.removeAll()}
                     }
                 }
             }
@@ -242,7 +242,7 @@ private struct EnglishQuestionSelectionView:View {
                     .font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth:.infinity)
                     .padding(.vertical,10)
-                    .background(.bar)
+                    .background(AppTheme.pageBackground)
             }
         }
     }
@@ -258,7 +258,7 @@ private struct EnglishQuestionSelectionView:View {
                 Image(systemName:icon).foregroundStyle(.tint)
                 VStack(alignment:.leading,spacing:2) {
                     Text(section.title).font(.headline).foregroundStyle(.primary)
-                    Text("\(questions.count) 题"+(section.materialID == nil ? "" : " · 含阅读材料"))
+                    Text("\(questions.count) 题"+(section.materialID == nil ? "" : "，含阅读材料"))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -276,12 +276,12 @@ private struct EnglishQuestionSelectionView:View {
         } label: {
             HStack(alignment:.top,spacing:10) {
                 Image(systemName:isSelected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(isSelected ? AppTheme.accentText : Color.secondary)
                     .padding(.top,2)
                 VStack(alignment:.leading,spacing:3) {
                     HStack(spacing:6) {
                         Text("第 \(question.number) 题").font(.subheadline.weight(.semibold))
-                        Text(question.item.kind.title+" · \(question.item.points) 分")
+                        Text(question.item.kind.title+"（\(question.item.points) 分）")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Text(question.item.prompt.replacingOccurrences(of:"\n",with:" "))

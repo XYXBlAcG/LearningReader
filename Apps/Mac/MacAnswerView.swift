@@ -28,7 +28,7 @@ struct MacAnswerView: NSViewRepresentable {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.userContentController.addUserScript(WKUserScript(
-            source: "document.body.classList.add('native-host', 'native-desktop')",
+            source: "document.documentElement.classList.add('native-answer-root'); document.body.classList.add('native-host', 'native-desktop', 'native-answer')",
             injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         let web = MacAnswerWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = context.coordinator
@@ -124,7 +124,7 @@ struct MacAnswerView: NSViewRepresentable {
                 }
             } ?? NSNull()
             web.callAsyncJavaScript(
-                "await window.AIAnswer.update(source, true, 0, '', 'off', streaming, messages);",
+                "await window.AIAnswer.update(source, true, 0, '', 'off', streaming, messages, true);",
                 arguments: ["source": pending.0, "streaming": pending.2, "messages": messages],
                 in: nil, in: .page
             ) { [weak self] _ in

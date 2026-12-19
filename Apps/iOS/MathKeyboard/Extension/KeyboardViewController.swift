@@ -254,11 +254,12 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
                 switch command {
                 case .text(let value): host.insert(value)
                 case .template(let template): host.insert(template)
-                case .matrix(let matrix): host.insert(matrix.pattern.generated)
+                case .matrix(let matrix): host.insert(matrix)
                 case .move(let amount): host.moveCaret(by: amount)
                 case .nextSlot: host.nextSlot()
                 case .previousSlot: host.previousSlot()
                 case .deleteBackward: host.deleteBackward()
+                case .matrixCell(let row, let column): host.selectMatrixCell(row: row, column: column)
                 case .clear, .transposeMatrix, .resizeMatrix: break
                 }
             case .undo, .redo: break
@@ -273,6 +274,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         }
         insertButton.isEnabled = !buffer.latex.isEmpty
         clearButton.isEnabled = !buffer.latex.isEmpty
+        panel.matrixEditingState = draftMode ? buffer.matrixEditingState : host.matrixEditingState
         panel.canTransformMatrix = draftMode && buffer.matrixConfiguration != nil
         panel.update(previous: draftMode ? buffer.canGoPrevious : host.canGoBack,
                      next: draftMode ? buffer.canGoNext : host.activeSlot != nil,

@@ -36,7 +36,7 @@ public struct PracticeProgress: Equatable, Sendable {
         if let obstacle = record.obstacle { parts.append(obstacle.title) }
         if let hint = record.evidence.hintLevel, hint > 0, hint < 4 { parts.append("提示 \(hint) 级") }
         if record.evidence.answerRevealed == true { parts.append("看过答案") }
-        return parts.joined(separator: " · ")
+        return parts.joined(separator: "，")
     }
 
     private static func masteryTitle(_ mastery: QuestionAssessment.Mastery) -> String {

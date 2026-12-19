@@ -11,8 +11,8 @@ struct StudyTitleEditor:View {
     var body:some View {
         NavigationStack {
             VStack(alignment:.leading,spacing:12) {
-                TextEditor(text:$title).font(.body).padding(8).background(.quaternary,in:RoundedRectangle(cornerRadius:12)).accessibilityLabel("讲解标题")
-                if let issue {Text(issue).foregroundStyle(.red)}
+                TextEditor(text:$title).font(.body).scrollContentBackground(.hidden).padding(8).studyInputSurface().accessibilityLabel("讲解标题")
+                if let issue {Text(issue).foregroundStyle(AppTheme.dangerText)}
             }.padding().navigationTitle("修改标题").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}

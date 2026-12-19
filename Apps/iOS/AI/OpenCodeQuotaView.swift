@@ -32,6 +32,7 @@ struct OpenCodeQuotaView: View {
                 if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
             }
         }
+        .appSettingsChrome()
         .navigationTitle("OpenCode Go 额度")
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { task?.cancel(); dismiss() } } }
         .task { load() }

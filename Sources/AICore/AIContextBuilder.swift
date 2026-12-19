@@ -24,9 +24,14 @@ public enum AIContextBuilder {
         let memory = learningMemory.learningSection(courseID: courseID, courseName: material.chapter?.title,
                                                     topicText: topicText)
         let effectiveHintLevel = hintLevel ?? action.hintTier
-        let systemAction = effectiveHintLevel == nil
-            ? action
-            : AISelectionAction(id: action.id, title: action.title, prompt: "", enabled: action.enabled)
+        let systemAction: AISelectionAction
+        if effectiveHintLevel != nil, action.hintTier != nil {
+            // Hint actions carry the tier prompt in their action prompt; replace it
+            // with the single dynamic system instruction below.
+            systemAction = AISelectionAction(id: action.id, title: action.title, prompt: "", enabled: action.enabled)
+        } else {
+            systemAction = action
+        }
         var system = AIPrompts.system(settings: settings, image: material.image != nil, action: systemAction,
                                       socratic: socratic, humanities: humanities, learningMemory: memory)
         if compact { system += "\n\n" + AIPrompts.readerBrief }

@@ -22,7 +22,6 @@ struct MacCourseSyncSheet: View {
             footer
         }
         .frame(minWidth: 680, minHeight: 520)
-        .interactiveDismissDisabled(service.running)
         .task {
             await service.prepare(source: source)
             autoStartIfNeeded()
@@ -51,19 +50,15 @@ struct MacCourseSyncSheet: View {
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("同步课程 · \(source.title)")
+                Text("同步课程：\(source.title)")
                     .font(.headline)
                 HStack(spacing: 6) {
                     Text(service.phase.title)
                         .font(.caption)
-                        .foregroundStyle(service.phase == .failed ? .red : .secondary)
+                        .foregroundStyle(service.phase == .failed ? StudyAppearance.dangerText : Color.secondary)
                     if let proposal = service.proposal {
-                        Text("·")
-                            .foregroundStyle(.secondary)
                         Text("分支 \(proposal.info.branch)")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text("·")
                             .foregroundStyle(.secondary)
                         Text(service.usesScript ? "结束学习.py" : "内置 Git 流程")
                             .font(.caption)
@@ -72,10 +67,21 @@ struct MacCourseSyncSheet: View {
                 }
             }
             Spacer(minLength: 0)
-            if service.running {
+            if service.running || service.phase == .preparing {
                 ProgressView()
                     .controlSize(.small)
             }
+            Button {
+                closeSheet()
+            } label: {
+                Image(systemName: "xmark")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .disabled(service.running || service.phase == .preparing)
+            .help(service.running || service.phase == .preparing ? "运行中请使用下方「停止并关闭」" : "关闭")
+            .accessibilityLabel("关闭")
         }
         .padding(16)
     }
@@ -86,7 +92,7 @@ struct MacCourseSyncSheet: View {
                 if let error = service.error, !error.isEmpty {
                     Label(error, systemImage: "exclamationmark.triangle.fill")
                         .font(.callout)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(StudyAppearance.dangerText)
                         .textSelection(.enabled)
                 }
 
@@ -109,11 +115,9 @@ struct MacCourseSyncSheet: View {
             HStack(spacing: 8) {
                 Text("待提交文件")
                     .font(.subheadline.weight(.semibold))
-                Text("\(service.changes.count)")
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(Color.secondary.opacity(0.12), in: Capsule())
+                Text("\(service.changes.count) 个")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             if service.usesScript {
                 Text("结束学习.py 会按自己的同步范围重新暂存；下面是当前 git 状态预览。")
@@ -146,9 +150,7 @@ struct MacCourseSyncSheet: View {
                     }
                 }
             }
-            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.18)))
-            .frame(maxHeight: 190)
+            .macInputSurface()
         }
     }
 
@@ -166,8 +168,7 @@ struct MacCourseSyncSheet: View {
                         .id("sync-log-bottom")
                 }
                 .frame(minHeight: 180)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.18)))
+                .macInputSurface()
                 .onChange(of: service.log) { _, _ in
                     withAnimation(.easeOut(duration: 0.12)) {
                         proxy.scrollTo("sync-log-bottom", anchor: .bottom)
@@ -189,26 +190,30 @@ struct MacCourseSyncSheet: View {
                 }
             }
             Spacer(minLength: 0)
-            if service.running {
-                Button("停止", role: .destructive) { service.stop() }
+            if service.running || service.phase == .preparing {
+                Button("停止并关闭", role: .destructive) { closeSheet() }
             } else if service.phase == .ready, showCommitFiles, !service.changes.isEmpty {
-                Button("全部放行，不再查看") {
-                    begin()
-                }
+                Button("取消") { dismiss() }
                 Button("确认并提交") {
                     begin()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(MacCompactPrimaryButtonStyle())
             } else if service.phase == .ready {
+                Button("取消") { dismiss() }
                 Button("开始同步") {
                     begin()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(MacCompactPrimaryButtonStyle())
             } else {
-                Button("关闭") { dismiss() }
+                Button("关闭") { closeSheet() }
             }
         }
         .padding(16)
+    }
+
+    private func closeSheet() {
+        if service.phase == .preparing || service.running { service.stop() }
+        dismiss()
     }
 
     private func autoStartIfNeeded() {
@@ -228,10 +233,10 @@ struct MacCourseSyncSheet: View {
 
     private func color(for kind: MacCourseChange.Kind) -> Color {
         switch kind {
-        case .added, .untracked: return .green
-        case .modified: return .blue
-        case .deleted, .conflict: return .red
-        case .renamed, .copied: return .orange
+        case .added, .untracked: return StudyAppearance.accentText
+        case .modified: return .secondary
+        case .deleted, .conflict: return StudyAppearance.dangerText
+        case .renamed, .copied: return StudyAppearance.warningText
         case .other: return .secondary
         }
     }

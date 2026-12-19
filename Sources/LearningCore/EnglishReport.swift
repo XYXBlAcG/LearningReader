@@ -88,12 +88,12 @@ public struct EnglishReport: Sendable {
         }
         if correct + incorrect > 0 { lines.append("客观题：答对 \(correct) 题，答错 \(incorrect) 题") }
         if !guesses.isEmpty {
-            lines.append("其中猜答 \(guesses.count) 题：猜对 \(guesses.count { $0.status == .correct }) 题 · 猜错 \(guesses.count { $0.status == .incorrect }) 题")
+            lines.append("其中猜答 \(guesses.count) 题：猜对 \(guesses.count { $0.status == .correct }) 题，猜错 \(guesses.count { $0.status == .incorrect }) 题")
         }
         if pending.isEmpty {
-            lines.append("未答 \(results.count { $0.status == .unanswered }) 题 · 未交 \(results.count { $0.status == .draft }) 题")
+            lines.append("未答 \(results.count { $0.status == .unanswered }) 题，未交 \(results.count { $0.status == .draft }) 题")
         } else {
-            lines.append("待批 \(pending.count) 题（\(pending.reduce(0) { $0 + $1.possible }) 分）· 未答 \(results.count { $0.status == .unanswered }) 题")
+            lines.append("待批 \(pending.count) 题（\(pending.reduce(0) { $0 + $1.possible }) 分），未答 \(results.count { $0.status == .unanswered }) 题")
         }
         let bySkill = Dictionary(grouping: results.compactMap { result in
             attempt.paper.questions.first { $0.id == result.questionID }.map { (result, $0) }
@@ -109,7 +109,7 @@ public struct EnglishReport: Sendable {
     public var markdown: String { markdown(includeWritingDetails: true) }
 
     public func markdown(includeWritingDetails: Bool) -> String {
-        var lines = ["# 英语练习报告", "", "共 \(attempts.count) 次交卷 · \(independent.count) 份试卷的首做已纳入能力统计。", ""]
+        var lines = ["# 英语练习报告", "", "共 \(attempts.count) 次交卷，\(independent.count) 份试卷的首做已纳入能力统计。", ""]
         for attempt in attempts {
             lines += ["## " + attempt.paper.title, "", attempt.createdAt.formatted(date: .abbreviated, time: .omitted)]
             lines += Self.feedback(attempt).map { "- " + $0 }
@@ -127,7 +127,7 @@ public struct EnglishReport: Sendable {
             }
             for question in attempt.paper.questions where includeWritingDetails {
                 if let grade = attempt.grades[question.id]?.last {
-                    lines.append("\n### 第 \(question.number) 题 · AI 练习批改 \(grade.points) / \(question.item.points)")
+                    lines.append("\n### 第 \(question.number) 题：AI 练习批改 \(grade.points) / \(question.item.points)")
                     lines += grade.dimensions.map { rating in
                         let label = question.item.rubric?.first(where: { $0.id == rating.id })?.label ?? rating.id
                         let quote = rating.quote.map { "「" + $0 + "」" } ?? ""
@@ -141,7 +141,7 @@ public struct EnglishReport: Sendable {
         if !skills.isEmpty {
             lines += ["## 能力证据", ""]
             lines += skills.map { skill in
-                "- \(Self.skillTitle(skill.id)) · \(skill.evidence.count) 道已作答 · \(skill.incorrect) 道客观题答错。"
+                "- \(Self.skillTitle(skill.id))：\(skill.evidence.count) 道已作答，\(skill.incorrect) 道客观题答错。"
             }
         }
         let priorities = skills.filter { $0.incorrect > 0 }.prefix(3)

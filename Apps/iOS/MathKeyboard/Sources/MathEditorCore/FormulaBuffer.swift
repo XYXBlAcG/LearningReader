@@ -3,7 +3,7 @@ import Foundation
 public enum FormulaEdit {
     case text(String), template(FormulaTemplate), matrix(MatrixConfiguration)
     case move(Int), nextSlot, previousSlot, deleteBackward
-    case clear, transposeMatrix, resizeMatrix(rows: Int, columns: Int)
+    case clear, transposeMatrix, resizeMatrix(rows: Int, columns: Int), matrixCell(row: Int, column: Int)
 }
 
 public struct FormulaBuffer {
@@ -20,6 +20,15 @@ public struct FormulaBuffer {
         return result
     }
     public var matrixConfiguration: MatrixConfiguration? { document.root.matrix(containing: document.cursor.slotID) }
+    public var matrixEditingState: MatrixEditingState? {
+        guard let details = document.root.matrixDetails(containing: document.cursor.slotID) else { return nil }
+        let cells = details.children.map { child -> String in
+            var render = FormulaRender()
+            render.append(child)
+            return render.text
+        }
+        return MatrixEditingState(configuration: details.configuration, activeIndex: details.activeIndex, cells: cells)
+    }
     public var latex: String { rendered.text }
     public var caretOffset: Int { rendered.positions[document.cursor] ?? 0 }
     public var activeSlot: String { document.root.find(document.cursor.slotID)?.label ?? "" }
@@ -119,6 +128,14 @@ public struct FormulaBuffer {
                 return .structure(configuration.pattern, fresh)
             }
             if let replacementFocus { document.cursor = FormulaCursor(slotID: replacementFocus, index: 0) }
+        case .matrixCell(let row, let column):
+            recordsHistory = false
+            if let details = document.root.matrixDetails(containing: document.cursor.slotID),
+               (0..<details.configuration.rows).contains(row),
+               (0..<details.configuration.columns).contains(column) {
+                let child = details.children[row * details.configuration.columns + column]
+                document.cursor = FormulaCursor(slotID: child.id, index: child.nodes.count)
+            }
         }
         if recordsHistory, document != before {
             past.append(before)

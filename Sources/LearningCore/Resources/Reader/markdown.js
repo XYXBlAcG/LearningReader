@@ -3,6 +3,27 @@
   const mathPattern = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\begin\{[\s\S]+?\\end\{[^}]+\}|\$[^$\n]+?\$|\\\([\s\S]+?\\\)/g;
   const parser = new marked.Marked({gfm:true,breaks:false}, ReaderCJK.default());
   const streamTokens = new RegExp('(`{3,}[\\s\\S]*?(?:`{3,}|$)|`+[^`\\n]*`+)|(' + mathPattern.source + ')|(\\$\\$|\\$|\\\\\\(|\\\\\\[|\\\\begin\\{[^}]+\\})','g');
+  const trailingMathPunctuation = /^[。，、；：！？）》」』】…,.;:!?%)\]}]+/;
+
+  function bindMathPunctuation(root) {
+    for (const math of [...root.querySelectorAll('.math-source[data-math-block="false"]')]) {
+      if (!math.parentElement || math.closest('pre,code')) continue;
+      if (math.parentElement.classList.contains('math-punctuation')) continue;
+      const next = math.nextSibling;
+      if (!next || next.nodeType !== 3) continue;
+      const match = next.data.match(trailingMathPunctuation);
+      if (!match) continue;
+      const punctuation = match[0];
+      const wrapper = document.createElement('span');
+      wrapper.className = 'math-punctuation';
+      math.parentNode.insertBefore(wrapper, math);
+      wrapper.appendChild(math);
+      wrapper.appendChild(document.createTextNode(punctuation));
+      next.data = next.data.slice(punctuation.length);
+      if (!next.data) next.remove();
+    }
+    return root;
+  }
 
   function streamPrefix(source) {
     for (const token of source.matchAll(streamTokens)) {
@@ -53,8 +74,9 @@
       for(const option of q.options){const li=document.createElement('li');li.innerHTML=render(option.text,value=>value,false);options.append(li);}
       box.append(options);node.replaceWith(box);
     }
+    bindMathPunctuation(template.content);
     return DOMPurify.sanitize(template.innerHTML, {FORBID_TAGS:['iframe','form','style'], FORBID_ATTR:['style']});
   }
 
-  root.ReaderMarkdown = {render,streamPrefix};
+  root.ReaderMarkdown = {render,streamPrefix,bindMathPunctuation};
 })(window);

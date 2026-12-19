@@ -45,7 +45,7 @@ struct FocusSummary: Equatable, Sendable {
     var subtitle: String {
         if hasActive { return "专注进行中，回到专注页继续" }
         if weekMinutes <= 0 { return "25 分钟沉浸学习，减少切换" }
-        return "本周 \(weekMinutes) 分钟 · 连续 \(streakDays) 天"
+        return "本周 \(weekMinutes) 分钟，连续 \(streakDays) 天"
     }
 }
 

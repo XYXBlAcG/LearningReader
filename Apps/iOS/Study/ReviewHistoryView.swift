@@ -8,7 +8,7 @@ struct ReviewHistoryView: View {
             if item.reviews.isEmpty { ContentUnavailableView("暂无作答记录", systemImage: "clock") }
             ForEach(Array(item.reviews.enumerated().reversed()), id: \.offset) { _, review in
                 Section(review.date.formatted()) {
-                    Text("记忆反馈 · " + (ReviewConfidence(rawValue: review.grade)?.title ?? String(review.grade)))
+                    Text("记忆反馈：" + (ReviewConfidence(rawValue: review.grade)?.title ?? String(review.grade)))
                     if let evidence = review.evidence {
                         LabeledContent("独立起手", value: evidence.firstStepIndependent.map { $0 ? "是" : "否" } ?? "未记录")
                         LabeledContent("提示层级", value: evidence.hintLevel.map { String($0) } ?? "未记录")
@@ -19,6 +19,6 @@ struct ReviewHistoryView: View {
                     } else { Text("此条记录未填写作答自评").foregroundStyle(.secondary) }
                 }
             }
-        }.navigationTitle("历史作答 · 自评")
+        }.navigationTitle("历史作答（自评）")
     }
 }

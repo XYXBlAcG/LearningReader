@@ -8,16 +8,17 @@ struct PracticeDetailView: View {
     @EnvironmentObject private var practice: PracticeWorkspace
     @EnvironmentObject private var ai: AIWorkspace
     @EnvironmentObject private var toast: ToastCenter
+    @Environment(\.toolboxContext) private var toolboxContext
     @State private var currentID: UUID
     @State private var revealed = false
     @State private var lastReviewed: UUID?
     @State private var finished = false
     @State private var notes = false
-    @State private var evidence = false
     @State private var editingAnswer = false
+    @State private var toolboxShowing = false
     @State private var assessmentIssue: String?
-    @State private var pendingMastery: QuestionAssessment.Mastery?
     @State private var tally: [ReviewConfidence: Int] = [:]
+    @State private var deferredCount = 0
 
     init(id: UUID, queue: [UUID]? = nil) {
         _currentID = State(initialValue: id)
@@ -26,7 +27,7 @@ struct PracticeDetailView: View {
 
     var body: some View {
         ZStack {
-            ReviewSessionBackground(tint: AppTheme.assistant)
+            ReviewSessionBackground(tint: currentTint)
             if finished {
                 completion
             } else if let item = practice.items.first(where: { $0.id == currentID }) {
@@ -38,6 +39,10 @@ struct PracticeDetailView: View {
         }
     }
 
+    private var currentTint: Color {
+        practice.items.first { $0.id == currentID }.map { tint($0) } ?? AppTheme.assistant
+    }
+
     private func session(_ item: PracticeItem) -> some View {
         let session = practice.session
         let reviewing = session?.isReviewingPrevious == true
@@ -46,15 +51,11 @@ struct PracticeDetailView: View {
                                  current: min((session?.position ?? 0) + 1, session?.ids.count ?? 1),
                                  total: session?.ids.count ?? 1,
                                  revealed: revealed,
-                                 detail: tallyDetail,
                                  step: session?.step,
                                  totalSteps: session?.totalSteps,
-                                 isReviewingPrevious: reviewing,
-                                 onBack: (session?.step ?? 0) > 0 && !reviewing ? { practice.goBack() } : nil)
-            QuestionToolboxButton(source: item.kind == "vocabulary" || (item.kind == "toolbox" && !revealed) ? nil : item.source)
-                .font(.caption)
+                                 isReviewingPrevious: reviewing)
             ScrollView {
-                ReviewFlipCard(revealed: revealed || reviewing, tint: tint(item), hint: frontHint(item), revealedHint: "参考答案",
+                ReviewFlipCard(revealed: revealed || reviewing, tint: tint(item), revealedHint: "参考答案",
                                action: revealed || reviewing ? nil : revealAnswer,
                                front: { front(item) },
                                back: { back(item) })
@@ -69,8 +70,8 @@ struct PracticeDetailView: View {
         .modifier(FormulaNavigationTitle(source: item.title))
         .toolbar { menu(item) }
         .sheet(isPresented: $notes) { PracticeNoteEditor(item: item) }
-        .sheet(isPresented: $evidence) { ReviewEvidenceEditor() }
         .sheet(isPresented: $editingAnswer) { PracticeAnswerEditor(item: item) }
+        .sheet(isPresented: $toolboxShowing) { toolboxSheet(for: item) }
         .onAppear {
             practice.begin(currentID, ids: queue)
             revealed = practice.session?.revealed ?? false
@@ -90,26 +91,17 @@ struct PracticeDetailView: View {
     }
 
     private func front(_ item: PracticeItem) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            FormulaSummary(source: item.title)
-                .font(.title3.weight(.semibold))
-            PracticeMarkdownFace(markdown: item.question)
-        }
+        PracticeMarkdownFace(markdown: item.question)
     }
 
     private func back(_ item: PracticeItem) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            FormulaSummary(source: item.title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-            PracticeMarkdownFace(markdown: item.answer.isEmpty ? "暂无参考答案，可在题目笔记中补充或稍后处理。" : item.answer)
-        }
+        PracticeMarkdownFace(markdown: item.answer.isEmpty ? "暂无参考答案，可在题目笔记中补充或稍后处理。" : item.answer)
     }
 
     @ViewBuilder private func footer(_ item: PracticeItem, reviewing: Bool) -> some View {
         VStack(spacing: 10) {
             if reviewing {
-                ReviewRevealButton(title: "回到当前进度", tint: AppTheme.accent) { practice.resumeCurrent() }
+                ReviewRevealButton(title: "回到当前进度") { practice.resumeCurrent() }
                 Text("回看中，评分已暂停；回到当前进度后可继续作答。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -120,42 +112,35 @@ struct PracticeDetailView: View {
                         .foregroundStyle(.secondary)
                 }
                 if let reference = assessmentReference(for: item) {
-                    QuickAssessmentBar(reference: reference, workspace: ai.assessments,
-                                       issue: $assessmentIssue, revealed: true,
-                                       onSelect: { mastery in choose(mastery, for: item) })
-                    .id(reference.questionKey)
+                    ReviewAssessmentPanel(reference: reference, workspace: ai.assessments,
+                                          revealed: revealed, issue: $assessmentIssue,
+                                          onGrade: { mastery in grade(item, mastery.reviewConfidence) })
+                        .id(reference.questionKey)
                 }
-                if pendingMastery != nil {
-                    Button("下一题", systemImage: "arrow.right") {
-                        guard let mastery = pendingMastery else { return }
-                        pendingMastery = nil
-                        grade(item, mastery.reviewConfidence)
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-                Button("作答记录（自评）") { evidence = true }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             } else {
-                ReviewRevealButton(title: "显示答案", tint: AppTheme.accent) { revealAnswer() }
+                ReviewRevealButton(title: "显示答案") { revealAnswer() }
             }
             if !reviewing {
-                Button("稍后处理") { deferCurrent() }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Button {
+                    deferCurrent()
+                } label: {
+                    Text("稍后处理")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 20)
     }
 
-    private var tallyDetail: String? {
-        guard !tally.isEmpty else { return nil }
-        return "独立完成 \(tally[.remembered] ?? 0) · 提示后完成 \(tally[.uncertain] ?? 0) · 仍不会 \(tally[.forgotten] ?? 0)"
-    }
-
     private var completion: some View {
-        ReviewCompletionView(tint: AppTheme.accent, title: "本轮完成",
-                             message: "稍后处理的题目仍保留在到期列表。", tally: tally) {
+        ReviewCompletionView(tint: AppTheme.primaryFill, title: "本轮完成",
+                             message: deferredCount > 0 ? "已稍后处理 \(deferredCount) 题，仍保留在到期列表。" : nil,
+                             labels: [.remembered: "独立完成", .uncertain: "提示后完成", .forgotten: "仍然不会"],
+                             tally: tally) {
             if let lastReviewed, let previous = practice.items.first(where: { $0.id == lastReviewed }) {
                 ReviewSecondaryButton(title: "撤销上次评分", symbol: "arrow.uturn.backward") {
                     practice.undo(previous)
@@ -172,38 +157,86 @@ struct PracticeDetailView: View {
     @ToolbarContentBuilder private func menu(_ item: PracticeItem) -> some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             Menu {
-                Button("题目笔记", systemImage: "square.and.pencil") { notes = true }
-                if item.kind != "toolbox" {
-                    Button("补充或修改参考答案", systemImage: "text.book.closed") { editingAnswer = true }
-                }
-                NavigationLink("历史作答") { ReviewHistoryView(item: item) }
-                if revealed {
-                    Button("隐藏答案") {
-                        practice.reveal(false)
-                        if practice.issue == nil { revealed = false }
+                Section {
+                    if canReviewPrevious {
+                        Button("回看上一题", systemImage: "chevron.backward") { practice.goBack() }
+                    }
+                    Button("题目笔记", systemImage: "square.and.pencil") { notes = true }
+                    if item.kind != "toolbox" {
+                        Button("补充或修改参考答案", systemImage: "text.book.closed") { editingAnswer = true }
+                    }
+                    if let source = toolboxSource(for: item) {
+                        Button(source.kind == "toolbox" ? "查看工具原卡" : "查看关联工具", systemImage: "wrench.and.screwdriver") {
+                            toolboxShowing = true
+                        }
+                    }
+                    NavigationLink {
+                        ReviewHistoryView(item: item)
+                    } label: {
+                        Label("历史作答", systemImage: "clock.arrow.circlepath")
+                    }
+                    if let source = item.source {
+                        Button("复制来源路径", systemImage: QuestionActionIcon.copy.symbol) {
+                            UIPasteboard.general.string = source.path
+                            toast.show("已复制来源路径", icon: QuestionActionIcon.copy.symbol)
+                        }
                     }
                 }
-                Toggle("收藏", isOn: Binding(get: { item.favorite }, set: { value in
-                    practice.update(item) { $0.favorite = value }
-                    if practice.issue == nil { toast.show(value ? "已收藏" : "已取消收藏", icon: value ? "star.fill" : "star") }
-                }))
-                Toggle("错题", isOn: Binding(get: { item.mistake }, set: { value in practice.update(item) { $0.mistake = value } }))
-                Toggle("安排复习", isOn: Binding(get: { item.scheduled }, set: { value in practice.update(item) { $0.scheduled = value } }))
-                if item.isRemoved {
-                    Button("恢复复习", systemImage: "arrow.uturn.backward") { practice.restoreReview(item) }
-                } else {
-                    Button("不再复习", systemImage: "minus.circle", role: .destructive) { practice.removeFromReview(item) }
-                }
-                Button("撤销上次评分") {
-                    if let lastReviewed, let previous = practice.items.first(where: { $0.id == lastReviewed }) {
-                        practice.undo(previous)
-                        if practice.issue == nil { currentID = lastReviewed; self.lastReviewed = nil; revealed = true }
+                Section {
+                    if revealed {
+                        Button("隐藏答案", systemImage: "eye.slash") {
+                            practice.reveal(false)
+                            if practice.issue == nil { revealed = false }
+                        }
                     }
+                    Toggle("收藏", systemImage: item.favorite ? "star.fill" : "star", isOn: Binding(get: { item.favorite }, set: { value in
+                        practice.update(item) { $0.favorite = value }
+                        if practice.issue == nil { toast.show(value ? "已收藏" : "已取消收藏", icon: value ? "star.fill" : "star") }
+                    }))
+                    Toggle("错题", systemImage: item.mistake ? "flag.fill" : "flag", isOn: Binding(get: { item.mistake }, set: { value in practice.update(item) { $0.mistake = value } }))
+                    Toggle("安排复习", systemImage: item.scheduled ? "calendar.badge.clock" : "calendar", isOn: Binding(get: { item.scheduled }, set: { value in practice.update(item) { $0.scheduled = value } }))
                 }
-                .disabled(lastReviewed == nil)
+                Section {
+                    if item.isRemoved {
+                        Button("恢复复习", systemImage: "arrow.uturn.backward") { practice.restoreReview(item) }
+                    } else {
+                        Button("不再复习", systemImage: "minus.circle", role: .destructive) { practice.removeFromReview(item) }
+                    }
+                    Button("撤销上次评分", systemImage: "arrow.uturn.backward") {
+                        if let lastReviewed, let previous = practice.items.first(where: { $0.id == lastReviewed }) {
+                            practice.undo(previous)
+                            if practice.issue == nil { currentID = lastReviewed; self.lastReviewed = nil; revealed = true }
+                        }
+                    }
+                    .disabled(lastReviewed == nil)
+                }
             } label: {
-                Image(systemName: "ellipsis.circle").appMenuIcon()
+                Image(systemName: "ellipsis").appMenuIcon()
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
+        }
+    }
+
+    private func toolboxSource(for item: PracticeItem) -> StudySource? {        guard item.kind != "vocabulary",
+              let source = item.source,
+              ["exercise", "toolbox"].contains(source.kind),
+              let context = toolboxContext,
+              source.courseID == context.courseID else { return nil }
+        if item.kind == "toolbox" && !revealed { return nil }
+        return source
+    }
+
+    @ViewBuilder private func toolboxSheet(for item: PracticeItem) -> some View {
+        if let source = toolboxSource(for: item), let context = toolboxContext {
+            Group {
+                if source.kind == "toolbox" {
+                    ToolboxView(snapshot: context.snapshot, courseID: context.courseID, onOpen: context.open, filterIDs: [source.path])
+                } else {
+                    QuestionToolboxView(context: context, question: .init(path: source.path, number: source.questionNumber ?? Int(source.anchor)))
+                }
+            }
+            .environment(\.font, nil)
         }
     }
 
@@ -234,16 +267,6 @@ struct PracticeDetailView: View {
         practice.saveEvidence(evidence)
     }
 
-    private func choose(_ mastery: QuestionAssessment.Mastery, for item: PracticeItem) {
-        switch mastery {
-        case .independent:
-            pendingMastery = nil
-            grade(item, .remembered)
-        case .developing, .unable:
-            pendingMastery = mastery
-        }
-    }
-
     private func assessmentReference(for item: PracticeItem) -> QuestionAssessmentReference? {
         let source: StudySource
         if let existing = item.source, !existing.courseID.isEmpty, !existing.anchor.isEmpty {
@@ -255,15 +278,19 @@ struct PracticeDetailView: View {
         return .init(source: source, title: item.title, question: item.question)
     }
 
+    private var canReviewPrevious: Bool {
+        (practice.session?.step ?? 0) > 0 && practice.session?.isReviewingPrevious != true
+    }
+
     private func deferCurrent() {
         practice.deferCurrent()
         guard practice.issue == nil else { return }
+        deferredCount += 1
         advanced()
     }
 
     private func advanced() {
         revealed = false
-        pendingMastery = nil
         assessmentIssue = nil
         if let next = practice.session?.current {
             currentID = next
@@ -276,7 +303,7 @@ struct PracticeDetailView: View {
         switch item.kind {
         case "vocabulary": "英语词汇"
         case "knowledge", "toolbox": "闪卡"
-        default: "问答题"
+        default: "题目"
         }
     }
 
@@ -285,10 +312,6 @@ struct PracticeDetailView: View {
         case "knowledge", "toolbox": "rectangle.stack.fill"
         default: "questionmark.circle.fill"
         }
-    }
-
-    private func frontHint(_ item: PracticeItem) -> String {
-        (item.kind == "knowledge" || item.kind == "toolbox") ? "先回忆，再翻面" : "先作答，再看答案"
     }
 
     private func tint(_ item: PracticeItem) -> Color {
@@ -311,7 +334,7 @@ private struct PracticeMarkdownFace: View {
     @State private var height: Double = 1
 
     var body: some View {
-        MarkdownContentView(markdown: markdown, onHeight: { height = $0 })
+        MarkdownContentView(markdown: markdown, onHeight: { height = $0 }, transparentBackground: true)
             .frame(height: max(1, height))
     }
 }

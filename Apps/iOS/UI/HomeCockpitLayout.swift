@@ -16,6 +16,7 @@ struct HomeCockpitLayout: View {
     let todoReadOnly: Bool
     let onTodoToggle: (UUID) -> Void
     let onTodoOpen: (LearningTodoTask) -> Void
+    let onTodoAdd: () -> Void
     let onTodoEditor: () -> Void
     let onHide: (String, String) -> Void
     let canResumeVocabulary: Bool
@@ -28,6 +29,8 @@ struct HomeCockpitLayout: View {
     let onRefreshRecommendations: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("focusDailyGoalMinutes") private var focusDailyGoalMinutes = 45
+    @State private var chaptersExpanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -54,7 +57,7 @@ struct HomeCockpitLayout: View {
             }
             actionsPanel
             if let issue {
-                Text(issue).font(.caption).foregroundStyle(.red)
+                Text(issue).font(.caption).foregroundStyle(AppTheme.dangerText)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -101,7 +104,7 @@ struct HomeCockpitLayout: View {
     private var continueTitle: String {
         let resume = visibility.resume
         if resume == .vocabulary, showsEnglish { return "继续背词" }
-        if resume == .review, showsReview { return "继续复习" }
+        if resume == .review, showsReview { return "继续做题" }
         return dashboard.hasCourse ? "继续学习" : "添加课程"
     }
 
@@ -129,6 +132,39 @@ struct HomeCockpitLayout: View {
         else if resume == .review, showsReview, let id = dashboard.reviewAction { actions.onReview(id) }
         else if dashboard.hasCourse { actions.onContinue() }
         else { actions.onCourses() }
+    }
+
+    private var dailyGoalMinutes: Int { max(1, focusDailyGoalMinutes) }
+
+    private var todayProgress: Double {
+        let minutes = focusSummary?.todayMinutes ?? 0
+        return min(1, max(0, Double(minutes) / Double(dailyGoalMinutes)))
+    }
+
+    private func dailyProgressRow(_ summary: FocusSummary) -> some View {
+        let goal = dailyGoalMinutes
+        let progress = todayProgress
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("今日已学 \(summary.todayMinutes) 分钟")
+                Spacer(minLength: 8)
+                Text("目标 \(goal) 分钟")
+            }
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(AppTheme.homeInk.opacity(0.68))
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(AppTheme.accent.opacity(0.14))
+                    Capsule()
+                        .fill(AppTheme.primaryFill)
+                        .frame(width: geometry.size.width * progress)
+                }
+            }
+            .frame(height: 4)
+            .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("今日已学 \(summary.todayMinutes) 分钟，目标 \(goal) 分钟")
     }
 
     private var continueCard: some View {
@@ -162,6 +198,9 @@ struct HomeCockpitLayout: View {
             .buttonStyle(CatalogPressStyle())
             .foregroundStyle(AppTheme.homeInk)
             .accessibilityElement(children: .combine)
+            if let focusSummary {
+                dailyProgressRow(focusSummary)
+            }
             if visibility.shows("focus"), continueReady, focusSummary?.hasActive != true {
                 Divider()
                 Menu {
@@ -174,17 +213,36 @@ struct HomeCockpitLayout: View {
                 } label: {
                     Label("顺便开始专注", systemImage: "timer")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppTheme.accent)
+                        .foregroundStyle(AppTheme.accentText)
                 }
                 .accessibilityHint("打开当前学习内容并开始在应用内计时")
             }
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppTheme.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .background {
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: StudyAppearance.radiusCard, style: .continuous)
+                    .fill(AppTheme.accentSurface)
+                if todayProgress > 0 {
+                    GeometryReader { geometry in
+                        LinearGradient(colors: [AppTheme.accent.opacity(0.24),
+                                                AppTheme.accent.opacity(0.09),
+                                                .clear],
+                                       startPoint: .leading, endPoint: .trailing)
+                            .frame(width: geometry.size.width * todayProgress,
+                                   height: geometry.size.height)
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: StudyAppearance.radiusCard, style: .continuous))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: todayProgress)
+        }
         .overlay {
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .strokeBorder(AppTheme.accent.opacity(0.16), lineWidth: 1)
+            RoundedRectangle(cornerRadius: StudyAppearance.radiusCard, style: .continuous)
+                .strokeBorder(AppTheme.accentText.opacity(0.12), lineWidth: 1)
         }
     }
 
@@ -208,9 +266,9 @@ struct HomeCockpitLayout: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(AppTheme.homeSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(AppTheme.homeSurface, in: RoundedRectangle(cornerRadius: StudyAppearance.radiusSecondaryCard, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                RoundedRectangle(cornerRadius: StudyAppearance.radiusSecondaryCard, style: .continuous)
                     .strokeBorder(AppTheme.homeBorder, lineWidth: 1)
             }
         }
@@ -221,9 +279,13 @@ struct HomeCockpitLayout: View {
         let total = todoActive.count + todoDone
         let showsGoal = visibility.shows("goal")
         let scheduleCount = [scheduleShowsReview, scheduleShowsEnglish, !visibleChapters.isEmpty, weekly != nil].filter { $0 }.count
+        let summary = todaySubtitle(total: total, showsGoal: showsGoal, scheduleCount: scheduleCount)
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                CatalogIcon(symbol: "checklist", tint: AppTheme.accent, size: 34)
+                Image(systemName: "checklist")
+                    .font(.body)
+                    .foregroundStyle(AppTheme.accentText)
+                    .frame(width: 32, height: 32)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 5) {
                         Text("今天要做").font(.subheadline.weight(.semibold))
@@ -231,56 +293,58 @@ struct HomeCockpitLayout: View {
                         if showsGoal, total > 0, todoActive.isEmpty {
                             Image(systemName: "checkmark.seal.fill")
                                 .font(.caption)
-                                .foregroundStyle(AppTheme.accent)
+                                .foregroundStyle(AppTheme.accentText)
                                 .transition(.scale.combined(with: .opacity))
                         }
                     }
-                    Text(todaySubtitle(total: total, showsGoal: showsGoal, scheduleCount: scheduleCount))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .contentTransition(.numericText())
+                    if !summary.isEmpty {
+                        Text(summary)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .contentTransition(.numericText())
+                    }
                 }
                 Spacer(minLength: 8)
                 if showsGoal {
-                    Button("编辑", action: onTodoEditor)
-                        .font(.caption.weight(.semibold))
+                    HStack(spacing: 0) {
+                        Button(action: onTodoAdd) {
+                            Image(systemName: "plus")
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(todoReadOnly ? Color.secondary : AppTheme.accentText)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
                         .buttonStyle(.plain)
-                        .foregroundStyle(AppTheme.accent)
+                        .disabled(todoReadOnly)
+                        .accessibilityLabel("添加任务")
+                        Button(action: onTodoEditor) {
+                            Image(systemName: "pencil")
+                                .font(.body)
+                                .foregroundStyle(AppTheme.accentText)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("管理今日清单")
+                    }
                 }
             }
             if showsGoal {
                 if total == 0 {
-                    Button(action: onTodoEditor) {
-                        HStack(spacing: 8) {
-                            Text("写下今天想做的事，做完再勾掉").font(.subheadline)
-                                .foregroundStyle(AppTheme.homeInk)
-                            Spacer(minLength: 8)
-                            Text("添加").font(.caption.weight(.semibold)).foregroundStyle(AppTheme.accent)
-                            Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.quaternary)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                    Text("写下今天想做的事，做完再勾掉")
+                        .font(.subheadline)
+                        .foregroundStyle(AppTheme.homeInk)
                 } else if todoActive.isEmpty {
-                    Button(action: onTodoEditor) {
-                        HStack(spacing: 8) {
-                            Text("清单完成了，保持节奏").font(.subheadline.weight(.medium))
-                                .foregroundStyle(AppTheme.homeInk)
-                            Spacer(minLength: 8)
-                            Text("查看").font(.caption.weight(.semibold)).foregroundStyle(AppTheme.accent)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                    Text("清单完成了，保持节奏")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(AppTheme.homeInk)
                 } else {
                     ForEach(Array(todoActive.prefix(3))) { task in
                         HStack(spacing: 10) {
                             Button { onTodoToggle(task.id) } label: {
                                 Image(systemName: "circle")
                                     .font(.title3)
-                                    .foregroundStyle(AppTheme.accent)
+                                    .foregroundStyle(AppTheme.accentText)
                                     .frame(width: 32, height: 32)
                                     .contentShape(Rectangle())
                             }
@@ -321,27 +385,20 @@ struct HomeCockpitLayout: View {
                         Text("今日清单为只读，已停止写入以保护原文件。")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
-                    }
-                    if todoActive.count > 3 {
-                        Button(action: onTodoEditor) {
-                            Text("还有 \(todoActive.count - 3) 项")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(AppTheme.accent)
-                        }
-                        .buttonStyle(.plain)
+                            .padding(.leading, 42)
                     }
                 }
             }
             if hasSchedule {
-                if showsGoal && (total > 0) { Divider() }
-                VStack(alignment: .leading, spacing: 12) { scheduleRows }
+                if showsGoal && hasSchedule { Divider() }
+                VStack(alignment: .leading, spacing: 2) { scheduleRows }
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppTheme.homeSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(AppTheme.homeSurface, in: RoundedRectangle(cornerRadius: StudyAppearance.radiusSecondaryCard, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
+            RoundedRectangle(cornerRadius: StudyAppearance.radiusSecondaryCard, style: .continuous)
                 .strokeBorder(AppTheme.homeBorder, lineWidth: 1)
         }
         .animation(reduceMotion ? nil : .spring(duration: 0.45, bounce: 0.16), value: todoActive.isEmpty)
@@ -350,24 +407,32 @@ struct HomeCockpitLayout: View {
     }
 
     private func todaySubtitle(total: Int, showsGoal: Bool, scheduleCount: Int) -> String {
-        if showsGoal, total > 0 {
-            return todoActive.isEmpty ? "清单全部完成" : "清单已完成 \(todoDone) / \(total) 项"
+        if showsGoal {
+            if total > 0 {
+                return todoActive.isEmpty ? "清单全部完成" : "清单还有 \(todoActive.count) 项"
+            }
+            if scheduleCount > 0 { return "\(scheduleCount) 项学习安排" }
+            return "今天还没有安排"
         }
-        if scheduleCount > 0 { return "\(scheduleCount) 项学习安排" }
-        return "写下今天想做的事"
+        return scheduleCount > 0 ? "\(scheduleCount) 项学习安排" : ""
     }
 
     private var recommendationCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center) {
                 Text(recommendationMinutes.map { "还有 \($0) 分钟？" } ?? "现在可以做什么")
-                    .font(.headline).accessibilityAddTraits(.isHeader)
+                    .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                     .homeHideAction { onHide("recommendations", "现在可以做什么") }
                 Spacer(minLength: 8)
-                Button("换一批", systemImage: "arrow.triangle.2.circlepath") { onRefreshRecommendations() }
-                    .font(.caption)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(AppTheme.accent)
+                Button { onRefreshRecommendations() } label: {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(AppTheme.accentText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("换一批")
             }
             HStack(spacing: 6) {
                 ForEach([(5, "5 分钟"), (15, "15 分钟"), (30, "30 分钟")] as [(Int, String)], id: \.0) { minutes, title in
@@ -375,22 +440,22 @@ struct HomeCockpitLayout: View {
                         .font(.caption2.weight(.medium))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(recommendationMinutes == minutes ? AppTheme.accent : Color.primary.opacity(0.05),
+                        .background(recommendationMinutes == minutes ? AppTheme.accentSurface : Color.primary.opacity(0.05),
                                     in: Capsule())
-                        .foregroundStyle(recommendationMinutes == minutes ? .white : Color.secondary)
+                        .foregroundStyle(recommendationMinutes == minutes ? AppTheme.accentText : Color.secondary)
                         .buttonStyle(.plain)
                 }
                 Button("不限") { onRecommendationMinutes(nil) }
                     .font(.caption2.weight(.medium))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(recommendationMinutes == nil ? AppTheme.accent : Color.primary.opacity(0.05), in: Capsule())
-                    .foregroundStyle(recommendationMinutes == nil ? .white : Color.secondary)
+                    .background(recommendationMinutes == nil ? AppTheme.accentSurface : Color.primary.opacity(0.05), in: Capsule())
+                    .foregroundStyle(recommendationMinutes == nil ? AppTheme.accentText : Color.secondary)
                     .buttonStyle(.plain)
                 Spacer(minLength: 0)
             }
             if recommendations.isEmpty {
-                Text("这个时长内暂时没有合适的任务，换个时长或点「换一批」。")
+                Text("这个时长内暂时没有合适的任务，换个时长再试试。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -398,40 +463,50 @@ struct HomeCockpitLayout: View {
                 Button { onRecommendation(main) } label: {
                     HStack(alignment: .top, spacing: 12) {
                         VStack(alignment: .leading, spacing: 5) {
-                            HStack(spacing: 8) {
-                                Text(main.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-                                Text("\(main.minutes) 分钟")
-                                    .font(.caption2)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2)
-                                    .background(AppTheme.accent.opacity(0.12), in: Capsule())
-                                    .foregroundStyle(AppTheme.accent)
-                            }
-                            Text(main.reason).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                            Text(main.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                            Text("\(main.reason)，\(main.minutes) 分钟")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
                         }
                         Spacer(minLength: 0)
                         Image(systemName: "arrow.right")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(AppTheme.accent)
+                            .foregroundStyle(AppTheme.accentText)
                             .padding(.top, 2)
                     }
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(AppTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(AppTheme.homeSurface, in: RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous)
+                            .strokeBorder(AppTheme.homeBorder, lineWidth: 1)
+                    }
                 }
                 .buttonStyle(CatalogPressStyle())
                 .homeHideAction { onHide(main.id, main.title) }
             }
             ForEach(Array(recommendations.dropFirst().prefix(2))) { recommendation in
                 Button { onRecommendation(recommendation) } label: {
-                    HStack(spacing: 10) {
-                        Text(recommendation.title).font(.caption).lineLimit(1)
-                        Text(recommendation.reason).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                        Spacer(minLength: 0)
-                        Text("\(recommendation.minutes) 分钟").font(.caption2).foregroundStyle(.tertiary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(recommendation.title)
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            Text("\(recommendation.minutes) 分钟")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                        Text(recommendation.reason)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 5)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .homeHideAction { onHide(recommendation.id, recommendation.title) }
@@ -439,22 +514,49 @@ struct HomeCockpitLayout: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppTheme.homeSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(AppTheme.homeSurface, in: RoundedRectangle(cornerRadius: StudyAppearance.radiusSecondaryCard, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
+            RoundedRectangle(cornerRadius: StudyAppearance.radiusSecondaryCard, style: .continuous)
                 .strokeBorder(AppTheme.homeBorder, lineWidth: 1)
         }
     }
 
     private var chaptersGroup: some View {
-        DisclosureGroup("待回顾章节 · \(visibleChapters.count) 项") {
-            ForEach(visibleChapters) { item in
-                CatalogRow(title: item.source.title, subtitle: item.due.formatted(date: .abbreviated, time: .omitted),
-                           symbol: "clock.arrow.circlepath", tint: AppTheme.assistant, action: { actions.onChapter(item) })
-                    .homeHideAction { onHide(item.homeHideKey, item.source.title) }
+        VStack(alignment: .leading, spacing: 2) {
+            Button {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) { chaptersExpanded.toggle() }
+            } label: {
+                HStack(spacing: 10) {
+                    CatalogIcon(symbol: "clock.arrow.circlepath", tint: AppTheme.assistant, size: 32)
+                    Text("待回顾章节")
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 8)
+                    Text("\(visibleChapters.count) 项")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.quaternary)
+                        .rotationEffect(.degrees(chaptersExpanded ? 90 : 0))
+                }
+                .padding(.vertical, 4)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(CatalogPressStyle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("待回顾章节 \(visibleChapters.count) 项")
+            .accessibilityValue(chaptersExpanded ? "已展开" : "已折叠")
+            .accessibilityAddTraits(.isButton)
+            if chaptersExpanded {
+                ForEach(visibleChapters) { item in
+                    CatalogRow(title: item.source.title, subtitle: item.due.formatted(date: .abbreviated, time: .omitted),
+                               symbol: "clock.arrow.circlepath", tint: AppTheme.assistant, action: { actions.onChapter(item) })
+                        .homeHideAction { onHide(item.homeHideKey, item.source.title) }
+                }
             }
         }
-        .font(.subheadline)
     }
 }
 
@@ -499,9 +601,13 @@ enum HomeDestination: String, Identifiable, CaseIterable {    case assistant, co
     var tint: Color {
         switch self {
         case .assistant: AppTheme.assistant
-        case .courses: AppTheme.accent
+        case .courses: AppTheme.accentText
         case .records: AppTheme.classroom
-        default: AppTheme.neutral
+        case .english, .englishReview, .englishContinue: AppTheme.favorite
+        case .classroom, .glossary: AppTheme.classroom
+        case .materials: AppTheme.localFile
+        case .toolbox: AppTheme.assistant
+        case .tools: AppTheme.neutral
         }
     }
 
@@ -543,7 +649,19 @@ struct HomeToolsView: View {
 
     private func buttons(_ destinations: [HomeDestination]) -> some View {
         ForEach(destinations) { destination in
-            Button(destination.title, systemImage: destination.symbol) { onOpen(destination) }
+            Button { onOpen(destination) } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: destination.symbol)
+                        .font(.body)
+                        .foregroundStyle(destination.tint)
+                        .frame(width: 24)
+                    Text(destination.title).foregroundStyle(.primary)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
     }
 }

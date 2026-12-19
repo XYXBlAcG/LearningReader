@@ -225,8 +225,8 @@ struct ScheduledStudyQuery: EntityQuery {
             }.joined(separator: "、")
             let time = String(format: "%02d:%02d", schedule.hour, schedule.minute)
             let topic = schedule.randomEnglishTheme == true ? "随机不重复" : schedule.scope
-            let title = [schedule.kind.title, titles[schedule.courseID] ?? "", topic].filter { !$0.isEmpty }.joined(separator: " · ")
-            return .init(id: schedule.id, title: title, detail: "\(weekdays) \(time) · \(schedule.timeZoneID)")
+            let title = [schedule.kind.title, titles[schedule.courseID] ?? "", topic].filter { !$0.isEmpty }.joined(separator: " ")
+            return .init(id: schedule.id, title: title, detail: "\(weekdays) \(time)（\(schedule.timeZoneID)）")
         }
     }
 }

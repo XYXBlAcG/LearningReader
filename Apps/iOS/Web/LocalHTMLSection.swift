@@ -16,13 +16,13 @@ struct LocalHTMLSection: View {
                 Button { model.open(recent) } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(recent.name)
-                        Text("最近阅读 · " + recent.openedAt.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                        Text("最近阅读：" + recent.openedAt.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .disabled(model.importing)
                 .contextMenu {
-                    Button("重命名") { renaming = recent; title = recent.name }
-                    Button("移除导入副本", role: .destructive) { model.remove(recent) }
+                    Button("重命名", systemImage: "pencil") { renaming = recent; title = recent.name }
+                    Button("移除导入副本", systemImage: "trash", role: .destructive) { model.remove(recent) }
                 }
             }
             ForEach(Array(model.importResults.enumerated()), id: \.offset) { _, result in Text(result).font(.caption).foregroundStyle(.secondary) }

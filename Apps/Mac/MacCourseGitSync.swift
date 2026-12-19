@@ -103,15 +103,19 @@ enum MacCourseGit {
     }
 
     static func validate(root: URL, configuration: ImportConfiguration) async throws {
+        try Task.checkCancellation()
         _ = try await BackgroundWork.run {
             try CourseIndexer.build(root: root, configuration: configuration)
         }
+        try Task.checkCancellation()
     }
 
     static func scriptPreview(root: URL, script: URL, onLine: @escaping @Sendable (String) -> Void,
                               processBox: MacProcessBox? = nil) async throws -> String {
+        try Task.checkCancellation()
         let result = try await run(python, ["python3", script.lastPathComponent, "--preview"], cwd: root,
                                    onLine: onLine, processBox: processBox)
+        try Task.checkCancellation()
         guard result.status == 0 else {
             throw MacCourseSyncError.command(commandError(result, fallback: "结束学习.py --preview 失败。"))
         }
@@ -120,8 +124,10 @@ enum MacCourseGit {
 
     static func runScript(root: URL, script: URL, onLine: @escaping @Sendable (String) -> Void,
                           processBox: MacProcessBox? = nil) async throws -> Int32 {
+        try Task.checkCancellation()
         let result = try await run(python, ["python3", script.lastPathComponent], cwd: root,
                                    onLine: onLine, processBox: processBox)
+        try Task.checkCancellation()
         guard result.status == 0 else {
             throw MacCourseSyncError.command(commandError(result, fallback: "结束学习.py 执行失败。"))
         }
@@ -131,18 +137,23 @@ enum MacCourseGit {
     static func commitAndPush(root: URL, branch: String, configuration: ImportConfiguration,
                               log: @escaping @Sendable (String) -> Void,
                               processBox: MacProcessBox? = nil) async throws -> String {
+        try Task.checkCancellation()
         log("正在校验课程内容…")
         try await validate(root: root, configuration: configuration)
+        try Task.checkCancellation()
         log("正在暂存课程改动…")
         let add = try await run(git, ["add", "-A", "--", "."], cwd: root, processBox: processBox)
+        try Task.checkCancellation()
         guard add.status == 0 else {
             throw MacCourseSyncError.command(commandError(add, fallback: "git add 失败。"))
         }
         let staged = try await run(git, ["diff", "--cached", "--quiet"], cwd: root, processBox: processBox)
+        try Task.checkCancellation()
         if staged.status == 1 {
-            let message = "知序课程更新 · " + Self.timestamp()
+            let message = "知序课程更新 " + Self.timestamp()
             log("正在提交：\(message)")
             let commit = try await run(git, ["commit", "-m", message], cwd: root, processBox: processBox)
+            try Task.checkCancellation()
             guard commit.status == 0 else {
                 throw MacCourseSyncError.command(commandError(commit, fallback: "git commit 失败。"))
             }
@@ -152,7 +163,9 @@ enum MacCourseGit {
             log("没有需要提交的改动，继续检查远端。")
         }
 
+        try Task.checkCancellation()
         let remoteHeads = try await run(git, ["ls-remote", "--heads", "origin", branch], cwd: root, processBox: processBox)
+        try Task.checkCancellation()
         guard remoteHeads.status == 0 else {
             throw MacCourseSyncError.command(commandError(remoteHeads, fallback: "无法读取远端分支。"))
         }
@@ -160,11 +173,13 @@ enum MacCourseGit {
         if remoteExists {
             log("正在获取远端更新…")
             let fetch = try await run(git, ["fetch", "origin", branch], cwd: root, processBox: processBox)
+            try Task.checkCancellation()
             guard fetch.status == 0 else {
                 throw MacCourseSyncError.command(commandError(fetch, fallback: "git fetch 失败。"))
             }
             let counts = try await run(git, ["rev-list", "--left-right", "--count", "HEAD...origin/\(branch)"],
                                        cwd: root, processBox: processBox)
+            try Task.checkCancellation()
             guard counts.status == 0 else {
                 throw MacCourseSyncError.command(commandError(counts, fallback: "无法比较本地与远端。"))
             }
@@ -179,6 +194,7 @@ enum MacCourseGit {
                 log("远端有新提交，正在快进…")
                 let merge = try await run(git, ["merge", "--ff-only", "origin/\(branch)"],
                                           cwd: root, processBox: processBox)
+                try Task.checkCancellation()
                 guard merge.status == 0 else {
                     throw MacCourseSyncError.command(commandError(merge, fallback: "无法快进到远端提交。"))
                 }
@@ -187,18 +203,23 @@ enum MacCourseGit {
             }
         }
 
+        try Task.checkCancellation()
         let head = try await run(git, ["rev-parse", "HEAD"], cwd: root, processBox: processBox)
+        try Task.checkCancellation()
         guard head.status == 0 else {
             throw MacCourseSyncError.command(commandError(head, fallback: "无法读取当前提交。"))
         }
         let headSHA = head.output.trimmingCharacters(in: .whitespacesAndNewlines)
+        try Task.checkCancellation()
         log("正在推送到 origin/\(branch)…")
         let push = try await run(git, ["push", "--set-upstream", "origin", "HEAD:\(branch)"],
                                  cwd: root, processBox: processBox)
+        try Task.checkCancellation()
         guard push.status == 0 else {
             throw MacCourseSyncError.command(commandError(push, fallback: "git push 失败。"))
         }
         let verify = try await run(git, ["ls-remote", "origin", "refs/heads/\(branch)"], cwd: root, processBox: processBox)
+        try Task.checkCancellation()
         guard verify.status == 0 else {
             throw MacCourseSyncError.command(commandError(verify, fallback: "无法校验远端提交。"))
         }
@@ -273,6 +294,7 @@ enum MacCourseGit {
     static func run(_ executable: String, _ arguments: [String], cwd: URL,
                     onLine: (@Sendable (String) -> Void)? = nil,
                     processBox: MacProcessBox? = nil) async throws -> MacCommandResult {
+        try Task.checkCancellation()
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
@@ -293,13 +315,19 @@ enum MacCourseGit {
                 continuation.resume(returning: finished.terminationStatus)
             }
             do {
+                try Task.checkCancellation()
                 try process.run()
                 processBox?.set(process)
+                if Task.isCancelled {
+                    processBox?.clear(process)
+                    process.terminate()
+                }
             } catch {
                 pipe.fileHandleForReading.readabilityHandler = nil
                 continuation.resume(throwing: error)
             }
         }
+        try Task.checkCancellation()
         return MacCommandResult(status: status, output: collector.text)
     }
 }

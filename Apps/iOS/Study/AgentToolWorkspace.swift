@@ -183,8 +183,12 @@ struct AgentExerciseDraft:Codable,Identifiable {
                         throw ReaderError.course("试卷 ID 已存在。请修改暂存的 paper.id 后重试。")
                     }
                 }
-                let approved = await ApprovalCenter.shared.request(.init(kind: .create, title: "创建课程习题",
-                    detail: target.description + "\n\n" + output.body, count: 1))
+                let approved = await ApprovalCenter.shared.request(.init(kind: .create,
+                    title: request.kind == .paper ? "创建英语试卷" : "创建课程习题",
+                    detail: target.description + "\n\n" + output.body, count: 1,
+                    target: "\(target.source.title) · \(target.path)",
+                    action: request.kind == .paper ? "新建 1 份英语试卷文件" : "新建 1 个课程习题文件",
+                    impact: "仅在本地课程新增这个文件，不改动已有内容，也不上传 GitHub"))
                 try Task.checkCancellation()
                 guard approved else { throw PublicationDeclined() }
                 let result = try await model.saveAgentCourseFile(target, markdown: output.body)
@@ -196,7 +200,7 @@ struct AgentExerciseDraft:Codable,Identifiable {
                 metadata["duplicate"] = result.duplicate
                 metadata["revision"] = result.revision
                 metadata["refreshIssue"] = result.refreshIssue
-                metadata["summary"] = result.refreshIssue == nil ? "已保存本地课程练习" : "已保存本地练习 · 目录待刷新"
+                metadata["summary"] = result.refreshIssue == nil ? "已保存本地课程练习" : "已保存本地练习，目录待刷新"
             } else if request.kind == .note {
                 if let old = notes.notes.first(where: { $0.id == output.id || ($0.title == output.title && $0.body == output.body) }) {
                     metadata["id"] = old.id.uuidString
@@ -204,7 +208,10 @@ struct AgentExerciseDraft:Codable,Identifiable {
                 } else {
                     if let state, state.created >= 5, !state.bulkApproved {
                         let approved = await ApprovalCenter.shared.request(.init(kind: .bulkCreate, title: "批量创建笔记",
-                            detail: "当前已创建 \(state.created) 条笔记，是否继续？", count: state.created + 1))
+                            detail: "当前已创建 \(state.created) 条笔记，是否继续？", count: state.created + 1,
+                            target: "本地 AI 笔记库",
+                            action: "继续创建第 \(state.created + 1) 条笔记",
+                            impact: "仅继续保存本地 AI 笔记；本次任务内不再逐条询问，不改动课程文件"))
                         try Task.checkCancellation()
                         guard approved else { throw PublicationDeclined() }
                         state.bulkApproved = true
@@ -240,8 +247,12 @@ struct AgentExerciseDraft:Codable,Identifiable {
                         $0.answer == parts.answer && $0.source?.courseID == source?.courseID))
                 }
                 if try !drafts().contains(where: isDuplicate) {
+                    let draftName = kind == "knowledge" ? "闪卡" : "习题"
                     let approved = await ApprovalCenter.shared.request(.init(kind: .create, title: "创建待核验草稿",
-                        detail: output.title + "\n" + parts.question + "\n答案：" + parts.answer, count: 1))
+                        detail: output.title + "\n" + parts.question + "\n答案：" + parts.answer, count: 1,
+                        target: "个人\(draftName)草稿「\(output.title)」",
+                        action: kind == "knowledge" ? "创建 1 张待核验闪卡" : "创建 1 道待核验练习",
+                        impact: "仅保存为本地待核验草稿，不进入课程，也不上传 GitHub"))
                     try Task.checkCancellation()
                     guard approved else { throw PublicationDeclined() }
                 }

@@ -17,10 +17,27 @@ public final class MathKeyboardPanel: UIView {
             reloadCurrentBody()
         }
     }
+    public var matrixEditingState: MatrixEditingState? {
+        didSet {
+            guard oldValue != matrixEditingState else { return }
+            guard selectedCategory == .matrix else { return }
+            if let editor = matrixEditView, let state = matrixEditingState {
+                editor.update(state: state, canTransform: canTransformMatrix)
+            } else {
+                reloadCurrentBody()
+            }
+        }
+    }
     public var canTransformMatrix = false {
         didSet {
             guard oldValue != canTransformMatrix else { return }
-            if selectedCategory == .matrix { reloadCurrentBody() }
+            if selectedCategory == .matrix {
+                if let editor = matrixEditView, let state = matrixEditingState {
+                    editor.update(state: state, canTransform: canTransformMatrix)
+                } else if matrixEditingState == nil {
+                    reloadCurrentBody()
+                }
+            }
         }
     }
     public var needsGlobe = false { didSet { globe.isHidden = !needsGlobe } }
@@ -51,6 +68,7 @@ public final class MathKeyboardPanel: UIView {
     private var layout = KeyboardLayout.default
     private var selectedCategory: KeyboardCategory = .letters
     private var bodyCache: [KeyboardCategory: [UIStackView]] = [:]
+    private weak var matrixEditView: MatrixEditBodyView?
     private var compact = false
     private var caseController = KeyboardCaseController()
     private var shiftButton: MathKeyButton?
@@ -254,10 +272,23 @@ public final class MathKeyboardPanel: UIView {
             view.removeFromSuperview()
         }
         shiftButton = nil
-        let rows: [UIStackView]
+        matrixEditView = nil
         if selectedCategory == .matrix {
-            rows = buildMatrixRows()
-        } else if let cached = bodyCache[selectedCategory] {
+            if let state = matrixEditingState {
+                let editor = MatrixEditBodyView()
+                editor.onSelectCell = { [weak self] row, column in self?.emit(.matrixCell(row: row, column: column)) }
+                editor.onResize = { [weak self] rows, columns in self?.emit(.resizeMatrix(rows: rows, columns: columns)) }
+                editor.onTranspose = { [weak self] in self?.emit(.transposeMatrix) }
+                editor.update(state: state, canTransform: canTransformMatrix)
+                matrixEditView = editor
+                body.addArrangedSubview(editor)
+            } else {
+                for row in buildMatrixRows() { body.addArrangedSubview(row) }
+            }
+            return
+        }
+        let rows: [UIStackView]
+        if let cached = bodyCache[selectedCategory] {
             rows = cached
         } else {
             rows = buildRows(for: selectedCategory)
@@ -272,9 +303,13 @@ public final class MathKeyboardPanel: UIView {
             return buildLetterRows()
         case .math:
             let symbols = MathSymbol.allCases
-            return stride(from: 0, to: symbols.count, by: 9).map { start in
+            let rowSizes = [10, 9, 9, 9]
+            var offset = 0
+            return rowSizes.compactMap { count in
+                guard offset < symbols.count else { return nil }
                 let row = line()
-                for symbol in symbols[start..<min(start + 9, symbols.count)] {
+                let end = min(offset + count, symbols.count)
+                for symbol in symbols[offset..<end] {
                     row.addArrangedSubview(key(symbol.label, accessibility: symbol.label,
                                                alternates: KeyboardAlternate.options(for: symbol.label),
                                                style: .template) { [weak self] in
@@ -282,13 +317,14 @@ public final class MathKeyboardPanel: UIView {
                         self.insertText(symbol.output(self.symbolOutput))
                     })
                 }
+                offset = end
                 return row
             }
         case .numbers:
             return [textRow(["1", "2", "3", "+", "-"]),
                     textRow(["4", "5", "6", "×", "/"]),
                     textRow(["7", "8", "9", "0", "."]),
-                    textRow(["=", "(", ")", ",", "%"])]
+                    textRow(["=", "<", ">", "(", ")"])]
         case .templates:
             let templates = FormulaTemplate.allCases.filter { $0 != .cubeRoot && $0 != .fourthRoot }
             return stride(from: 0, to: templates.count, by: 4).map { start in
@@ -333,28 +369,6 @@ public final class MathKeyboardPanel: UIView {
     }
 
     private func buildMatrixRows() -> [UIStackView] {
-        let dimensions = line()
-        for isRow in [true, false] {
-            dimensions.addArrangedSubview(key("−") { [weak self] in
-                guard let self else { return }
-                if isRow { self.rows = max(1, self.rows - 1) } else { self.columns = max(1, self.columns - 1) }
-                KeyboardFeedback.shared.selectionChanged()
-                self.reloadCurrentBody()
-            })
-            let label = UILabel()
-            label.text = isRow ? "\(rows) 行" : "\(columns) 列"
-            label.textAlignment = .center
-            label.font = .systemFont(ofSize: 14, weight: .medium)
-            label.textColor = .secondaryLabel
-            label.adjustsFontSizeToFitWidth = true
-            dimensions.addArrangedSubview(label)
-            dimensions.addArrangedSubview(key("+") { [weak self] in
-                guard let self else { return }
-                if isRow { self.rows = min(6, self.rows + 1) } else { self.columns = min(6, self.columns + 1) }
-                KeyboardFeedback.shared.selectionChanged()
-                self.reloadCurrentBody()
-            })
-        }
         let environments = UISegmentedControl(items: MatrixEnvironment.allCases.map(\.label))
         environments.selectedSegmentIndex = MatrixEnvironment.allCases.firstIndex(of: environment) ?? 0
         environments.addAction(UIAction { [weak self, weak environments] _ in
@@ -366,20 +380,75 @@ public final class MathKeyboardPanel: UIView {
         environments.heightAnchor.constraint(equalToConstant: 32).isActive = true
         environmentRow.addArrangedSubview(environments)
         let actions = line()
-        actions.addArrangedSubview(key("插入") { [weak self] in
+        actions.addArrangedSubview(key("插入 \(rows)×\(columns) 矩阵",
+                                       accessibility: "插入 \(rows) 行 \(columns) 列矩阵") { [weak self] in
             guard let self, let configuration = try? MatrixConfiguration(rows: self.rows, columns: self.columns, environment: self.environment) else { return }
             self.emit(.matrix(configuration))
         })
-        let resize = key("应用尺寸") { [weak self] in
-            guard let self else { return }
-            self.emit(.resizeMatrix(rows: self.rows, columns: self.columns))
-        }
-        resize.isEnabled = canTransformMatrix
-        actions.addArrangedSubview(resize)
-        let transpose = key("转置") { [weak self] in self?.emit(.transposeMatrix) }
-        transpose.isEnabled = canTransformMatrix
-        actions.addArrangedSubview(transpose)
-        return [dimensions, environmentRow, actions]
+        return [buildMatrixDimensionRow(), environmentRow, actions]
+    }
+
+    private func buildMatrixDimensionRow() -> UIStackView {
+        let row = UIStackView()
+        row.axis = .horizontal
+        row.spacing = 6
+        row.distribution = .fill
+        let preview = MatrixShapePreviewView(rows: rows, columns: columns)
+        preview.translatesAutoresizingMaskIntoConstraints = false
+        preview.widthAnchor.constraint(equalToConstant: 64).isActive = true
+        row.addArrangedSubview(preview)
+        let steppers = UIStackView()
+        steppers.axis = .horizontal
+        steppers.spacing = 4
+        steppers.distribution = .fillEqually
+        steppers.addArrangedSubview(matrixStepper(label: "\(rows) 行",
+                                                  decreaseAccessibility: "减少行数",
+                                                  increaseAccessibility: "增加行数",
+                                                  canDecrease: rows > 1,
+                                                  canIncrease: rows < 6,
+                                                  decrease: { [weak self] in self?.adjustMatrix(rows: -1, columns: 0) },
+                                                  increase: { [weak self] in self?.adjustMatrix(rows: 1, columns: 0) }))
+        steppers.addArrangedSubview(matrixStepper(label: "\(columns) 列",
+                                                  decreaseAccessibility: "减少列数",
+                                                  increaseAccessibility: "增加列数",
+                                                  canDecrease: columns > 1,
+                                                  canIncrease: columns < 6,
+                                                  decrease: { [weak self] in self?.adjustMatrix(rows: 0, columns: -1) },
+                                                  increase: { [weak self] in self?.adjustMatrix(rows: 0, columns: 1) }))
+        row.addArrangedSubview(steppers)
+        return row
+    }
+
+    private func matrixStepper(label text: String, decreaseAccessibility: String, increaseAccessibility: String,
+                               canDecrease: Bool, canIncrease: Bool,
+                               decrease: @escaping () -> Void, increase: @escaping () -> Void) -> UIStackView {
+        let stack = UIStackView()
+        stack.axis = .horizontal
+        stack.spacing = 3
+        stack.distribution = .fillEqually
+        let minus = key("−", accessibility: decreaseAccessibility, action: decrease)
+        minus.isEnabled = canDecrease
+        let label = UILabel()
+        label.text = text
+        label.font = .systemFont(ofSize: 14, weight: .medium)
+        label.textColor = .secondaryLabel
+        label.textAlignment = .center
+        label.adjustsFontSizeToFitWidth = true
+        label.minimumScaleFactor = 0.8
+        label.numberOfLines = 1
+        let plus = key("+", accessibility: increaseAccessibility, action: increase)
+        plus.isEnabled = canIncrease
+        stack.addArrangedSubview(minus)
+        stack.addArrangedSubview(label)
+        stack.addArrangedSubview(plus)
+        return stack
+    }
+
+    private func adjustMatrix(rows rowDelta: Int, columns columnDelta: Int) {
+        rows = min(6, max(1, rows + rowDelta))
+        columns = min(6, max(1, columns + columnDelta))
+        KeyboardFeedback.shared.selectionChanged()
+        reloadCurrentBody()
     }
 
     private func addLine(_ view: UIView, height: CGFloat) {

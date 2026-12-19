@@ -75,6 +75,8 @@ final class ChapterLearningMapTests: XCTestCase {
         XCTAssertEqual(map.documents.first(where: { $0.kind == DocumentKind.exercise })?.doubtCount, 2)
         XCTAssertEqual(map.doubtCount, 2)
         XCTAssertEqual(map.weakCount, 1)
+        XCTAssertEqual(map.weakDetails.count, map.weakCount)
+        XCTAssertEqual(map.doubtDetails.count, map.doubtCount)
         XCTAssertEqual(map.attemptedCount, 2)
         XCTAssertEqual(map.questionTotal, 4)
         XCTAssertEqual(map.documents.first(where: { $0.kind == DocumentKind.exercise })?.attemptedCount, 2)
@@ -91,6 +93,7 @@ final class ChapterLearningMapTests: XCTestCase {
         XCTAssertTrue(kinds.contains(.doubt))
         XCTAssertEqual(map.details(of: .annotation).count, 2)
         XCTAssertEqual(map.details(of: .assessment).map(\.title), ["练习 q1"])
+        XCTAssertEqual(map.weakDetails.count, 1)
         XCTAssertTrue(map.details(of: .assessment).first?.subtitle?.contains("选方法") == true)
         XCTAssertNotNil(map.details.first { $0.kind == .study }?.route)
         XCTAssertEqual(map.details.first { $0.kind == .study }?.route, .study(study.id))
@@ -118,5 +121,51 @@ final class ChapterLearningMapTests: XCTestCase {
         try store.select(index)
         let reloaded = try store.loadIndex()
         XCTAssertEqual(reloaded.entries.first { $0.id == record.id }?.source, noteSource)
+    }
+}
+
+final class GlobalSearchFormattingTests: XCTestCase {
+    func testCleanRemovesMarkdownButKeepsMath() {
+        let raw = "### 3(6)\n\n计算 $\\lim_{x\\to 0} \\frac{\\sin x}{x}$ 的值\n- 要点：**先化简**，`再代入`"
+        let cleaned = SearchResultText.clean(raw)
+        XCTAssertFalse(cleaned.contains("###"))
+        XCTAssertFalse(cleaned.contains("**"))
+        XCTAssertFalse(cleaned.contains("`"))
+        XCTAssertTrue(cleaned.contains("$\\lim_{x\\to 0} \\frac{\\sin x}{x}$"))
+        XCTAssertTrue(cleaned.contains("要点：先化简，再代入"))
+    }
+
+    func testSnippetKeepsFormulaBoundary() {
+        let raw = "已知函数 $f(x)=\\frac{1}{1+x^2}$ 在区间上的单调性与极限，请说明理由。"
+        let snippet = SearchResultText.snippet(raw, matching: "极限", maxLength: 18)
+        XCTAssertNotNil(snippet)
+        XCTAssertTrue(snippet?.contains("极限") == true)
+        XCTAssertEqual(snippet?.filter { $0 == "$" }.count, 2)
+    }
+
+    func testStudyHeadlineUsesFullQuestionWhenTitleTruncatesFormula() {
+        let question = "设 $A_n=\\frac{1}{n+1}+\\cdots+\\frac{1}{2n}$，证明 $A_n$ 收敛并求极限。"
+        let title = "设 $A_n=\\frac{1}{n+1}+\\cdots+\\frac{1}{2n}$，证明 $"
+        let record = StudySummary(id: UUID(), title: title, updatedAt: Date(), source: nil,
+                                  questionDigest: "digest", searchText: question, question: question)
+        XCTAssertEqual(SearchResultText.studyHeadline(record), question)
+        XCTAssertTrue(SearchResultText.hasBalancedDollars(SearchResultText.studyHeadline(record)))
+    }
+
+    func testReviewSnippetSkipsTitleAndPrefersQueryMatch() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = try PracticeStore(url: url)
+        let id = try store.capture(title: "第 2 题", question: "### 2. 求极限\n\n计算极限",
+                                   answer: "原式 $=1$", source: nil)
+        try store.update(id) { $0.notes = "易错：忘记讨论符号" }
+        let item = try XCTUnwrap(store.items.first)
+        let title = SearchResultText.reviewTitle(item)
+        XCTAssertEqual(title, "第 2 题")
+        let snippet = SearchResultText.reviewSnippet(item, query: "易错", title: title)
+        XCTAssertTrue(snippet?.contains("易错") == true)
+        let fallback = SearchResultText.reviewSnippet(item, query: "不存在", title: title)
+        XCTAssertFalse(fallback?.contains("###") == true)
+        XCTAssertFalse(fallback == "第 2 题")
     }
 }

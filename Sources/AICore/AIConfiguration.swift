@@ -8,10 +8,10 @@ public enum AIProtocol: String, Codable, CaseIterable, Sendable {
     case chatCompletions, responses, anthropic, gemini
     public var title: String {
         switch self {
-        case .chatCompletions: return "OpenAI 兼容 · Chat Completions"
-        case .responses: return "OpenAI · Responses"
-        case .anthropic: return "Claude · Messages"
-        case .gemini: return "Gemini · Generate Content"
+        case .chatCompletions: return "OpenAI 兼容 Chat Completions"
+        case .responses: return "OpenAI Responses"
+        case .anthropic: return "Claude Messages"
+        case .gemini: return "Gemini Generate Content"
         }
     }
     public var defaultURL: String {
@@ -93,6 +93,8 @@ public struct AISettings: Codable, Equatable, Sendable {
     public var explanationMode: ExplanationPromptMode?
     public var textProfileID: UUID?
     public var imageProfileID: UUID?
+    /// 用于“下一步可以问什么”等低推理预测任务；为空时跟随文字服务。
+    public var suggestionProfileID: UUID?
     public var actions: [AISelectionAction] = [.explain]
     public var autoSaveExplanations = true
     public var socraticExplanations = false
@@ -104,13 +106,14 @@ public struct AISettings: Codable, Equatable, Sendable {
     public var updatedAt: Date?
     public init() { }
     private enum CodingKeys: String, CodingKey {
-        case autoSaveExplanations, socraticExplanations, profiles, textProfileID, imageProfileID, textPrompt, actions, askForContext, includeDocumentByDefault, imagePrompt, teachingRules, formulaRules, explanationMode, updatedAt
+        case autoSaveExplanations, socraticExplanations, profiles, textProfileID, imageProfileID, suggestionProfileID, textPrompt, actions, askForContext, includeDocumentByDefault, imagePrompt, teachingRules, formulaRules, explanationMode, updatedAt
     }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         profiles = try values.decode([AIProfile].self, forKey: .profiles)
         textProfileID = try values.decodeIfPresent(UUID.self, forKey: .textProfileID)
         imageProfileID = try values.decodeIfPresent(UUID.self, forKey: .imageProfileID)
+        suggestionProfileID = try values.decodeIfPresent(UUID.self, forKey: .suggestionProfileID)
         if let saved = try values.decodeIfPresent([AISelectionAction].self,forKey:.actions) { actions=saved }
         else { var initial=AISelectionAction.explain; initial.prompt=try values.decodeIfPresent(String.self,forKey:.textPrompt) ?? AIPrompts.text; actions=[initial] }
         autoSaveExplanations=try values.decodeIfPresent(Bool.self,forKey:.autoSaveExplanations) ?? true
@@ -129,6 +132,7 @@ public struct AISettings: Codable, Equatable, Sendable {
         try values.encode(profiles,forKey:.profiles)
         try values.encodeIfPresent(textProfileID,forKey:.textProfileID)
         try values.encodeIfPresent(imageProfileID,forKey:.imageProfileID)
+        try values.encodeIfPresent(suggestionProfileID,forKey:.suggestionProfileID)
         try values.encode(actions,forKey:.actions)
         try values.encode(askForContext,forKey:.askForContext)
         try values.encode(includeDocumentByDefault,forKey:.includeDocumentByDefault)
@@ -141,6 +145,11 @@ public struct AISettings: Codable, Equatable, Sendable {
     public func profile(forImage image: Bool) -> AIProfile? {
         let id = image ? imageProfileID ?? textProfileID : textProfileID
         return profiles.first { $0.id == id && (!image || $0.supportsImages) }
+    }
+    /// 低推理预测任务使用的服务：显式选择优先，未选择则跟随文字服务。
+    public func suggestionProfile() -> AIProfile? {
+        if let id = suggestionProfileID, let profile = profiles.first(where: { $0.id == id }) { return profile }
+        return profile(forImage: false)
     }
 }
 

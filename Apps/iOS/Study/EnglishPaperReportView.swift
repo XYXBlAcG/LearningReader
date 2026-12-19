@@ -36,7 +36,7 @@ struct EnglishPaperReportView: View {
                     LabeledContent(skill.papersWithErrors > 1 ? "多份试卷出现错误" : "客观题错误", value: "\(skill.incorrect) 题")
                     ForEach(Array(skill.evidence.filter { $0.status == .incorrect }.prefix(3))) { item in
                         NavigationLink(value: EnglishPaperRoute.attempt(item.attemptID, questionID: item.questionID)) {
-                            Text("\(item.paperTitle) · 第 \(item.number) 题")
+                            Text("\(item.paperTitle)：第 \(item.number) 题")
                         }
                     }
                 }
@@ -60,11 +60,11 @@ struct EnglishPaperReportView: View {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     if !report.attempts.isEmpty {
-                        Button("导出 Markdown") {
+                        Button("导出 Markdown", systemImage: "doc.text") {
                             do { markdown = .init(url: try EnglishPaperPrint.file(Data(report.markdown.utf8), title: "英语练习报告", ext: "md")) }
                             catch { issue = error.localizedDescription }
                         }
-                        Button("导出 PDF") { export(report) }
+                        Button("导出 PDF", systemImage: "doc.richtext") { export(report) }
                     }
                     Section("GitHub") {
                         if let configuration = sync.configuration {
@@ -155,7 +155,7 @@ struct EnglishPaperReportView: View {
                 if let grade = attempt.grades[question.id]?.last {
                     NavigationLink(value: EnglishPaperRoute.attempt(attempt.id, questionID: question.id)) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("第 \(question.number) 题 · AI 批改 \(grade.points) / \(question.item.points)")
+                            Text("第 \(question.number) 题：AI 批改 \(grade.points) / \(question.item.points)")
                             Text(grade.nextStep).font(.caption).foregroundStyle(.secondary)
                         }
                     }

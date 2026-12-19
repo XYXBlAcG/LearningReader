@@ -21,6 +21,7 @@ struct AIActionSettingsView:View {
                 Button("恢复默认菜单",role:.destructive) { restore=true }
             }
         }
+        .appSettingsChrome()
         .navigationTitle("长按菜单操作")
         .toolbar { EditButton() }
         .confirmationDialog("恢复默认菜单将替换当前操作",isPresented:$restore,titleVisibility:.visible) {
@@ -41,6 +42,7 @@ struct AIActionEditor:View {
             }
             Section("任务提示词") { TextEditor(text:$action.prompt).frame(minHeight:240) }
         }
+        .appSettingsChrome()
         .navigationTitle(action.title.isEmpty ? "新操作" : action.title)
         .toolbar { ToolbarItem(placement:.confirmationAction) { Button("保存") {
             var settings=workspace.settings

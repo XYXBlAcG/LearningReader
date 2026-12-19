@@ -25,6 +25,13 @@ public final class HostEditor {
     private var session: HostTemplateSession?
     public var activeSlot: String? { session.map { $0.stops[$0.active].label } }
     public var canGoBack: Bool { (session?.active ?? 0) > 0 }
+    public var matrixEditingState: MatrixEditingState? {
+        hostDidChange()
+        guard let current = session, let matrix = current.matrix,
+              current.active >= 0, current.active < matrix.rows * matrix.columns else { return nil }
+        return MatrixEditingState(configuration: matrix, activeIndex: current.active,
+                                  cells: matrixCellContents(text: current.text, stops: current.stops, matrix: matrix))
+    }
 
     public init(port: HostTextPort) { self.port = port }
 
@@ -32,7 +39,15 @@ public final class HostEditor {
         insert(template.generated)
     }
 
+    public func insert(_ matrix: MatrixConfiguration) {
+        insert(matrix.pattern.generated, matrix: matrix)
+    }
+
     public func insert(_ generated: GeneratedTemplate) {
+        insert(generated, matrix: nil)
+    }
+
+    private func insert(_ generated: GeneratedTemplate, matrix: MatrixConfiguration?) {
         session = nil
         let before = port.snapshot
         port.insert(generated.text)
@@ -44,7 +59,8 @@ public final class HostEditor {
               let first = generated.stops.first else { return }
         port.moveCaret(by: first.offset - generated.text.count)
         let candidate = HostTemplateSession(documentID: before.documentID, text: generated.text,
-                                            stops: generated.stops, active: 0, cursor: first.offset)
+                                            stops: generated.stops, active: 0, cursor: first.offset,
+                                            matrix: matrix)
         if candidate.matches(port.snapshot) { session = candidate }
     }
 
@@ -92,6 +108,52 @@ public final class HostEditor {
     public func previousSlot() { jump(by: -1) }
     public func endSession() { session = nil }
 
+    @discardableResult
+    public func selectMatrixCell(row: Int, column: Int) -> Bool {
+        hostDidChange()
+        guard let current = session, let matrix = current.matrix,
+              (0..<matrix.rows).contains(row), (0..<matrix.columns).contains(column) else { return false }
+        let count = matrix.rows * matrix.columns
+        let index = row * matrix.columns + column
+        guard current.stops.count > count else { return false }
+        let target = matrixCellEnd(index: index, text: current.text, stops: current.stops, matrix: matrix)
+        var next = current
+        next.active = index
+        next.cursor = target
+        session = nil
+        port.moveCaret(by: target - current.cursor)
+        guard next.matches(port.snapshot) else { return false }
+        session = next
+        return true
+    }
+
+    private func matrixCellEnd(index: Int, text: String, stops: [TemplateStop], matrix: MatrixConfiguration) -> Int {
+        let count = matrix.rows * matrix.columns
+        guard stops.indices.contains(index), stops.count > count else { return 0 }
+        let start = stops[index].offset
+        let limit: Int
+        if index < count - 1 {
+            let separator = (index + 1) % matrix.columns == 0 ? " \\\\\n" : " & "
+            limit = stops[index + 1].offset - separator.count
+        } else {
+            let footer = "\n\\end{\(matrix.environment.rawValue)}"
+            limit = stops[count].offset - footer.count
+        }
+        return max(start, min(limit, text.count))
+    }
+
+    private func matrixCellContents(text: String, stops: [TemplateStop], matrix: MatrixConfiguration) -> [String] {
+        let count = matrix.rows * matrix.columns
+        guard stops.count > count else { return Array(repeating: "", count: count) }
+        let characters = Array(text)
+        return (0..<count).map { index in
+            let start = stops[index].offset
+            let end = matrixCellEnd(index: index, text: text, stops: stops, matrix: matrix)
+            guard start >= 0, end >= start, end <= characters.count else { return "" }
+            return String(characters[start..<end])
+        }
+    }
+
     public func hostDidChange() {
         if session?.matches(port.snapshot) == false { session = nil }
     }
@@ -116,6 +178,7 @@ private struct HostTemplateSession {
     var stops: [TemplateStop]
     var active: Int
     var cursor: Int
+    let matrix: MatrixConfiguration?
 
     func matches(_ host: HostSnapshot) -> Bool {
         guard host.documentID == documentID, host.selected?.isEmpty != false,

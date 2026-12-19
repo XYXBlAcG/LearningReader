@@ -49,6 +49,7 @@ public struct StudyVersion:Codable,Equatable,Identifiable,Sendable {
     public var status:StudyStatus = .generating
     public var stage:StudyStage?
     public var hintLevel:AIHintTier?
+    public var relayTaskID:UUID? = nil
     public var citations:[AICitationSource]?
     public var issue:String?
     public var model:String
@@ -105,7 +106,8 @@ public struct StudySummary:Identifiable,Sendable {
     public let source:StudySource?
     public let questionDigest:String
     public let searchText:String
-    public init(id:UUID,title:String,updatedAt:Date,source:StudySource?,questionDigest:String,searchText:String) {
-        self.id=id;self.title=title;self.updatedAt=updatedAt;self.source=source;self.questionDigest=questionDigest;self.searchText=searchText
+    public let question:String
+    public init(id:UUID,title:String,updatedAt:Date,source:StudySource?,questionDigest:String,searchText:String,question:String="") {
+        self.id=id;self.title=title;self.updatedAt=updatedAt;self.source=source;self.questionDigest=questionDigest;self.searchText=searchText;self.question=question
     }
 }

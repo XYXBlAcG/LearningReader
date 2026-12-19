@@ -44,21 +44,26 @@ struct HomeActionPanel: View {
                                       count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), spacing: 8) {
                 ForEach(shortcuts) { destination in
                     Button { onOpen(destination) } label: {
-                        HStack(spacing: 8) {
-                            CatalogIcon(symbol: destination.symbol, tint: destination.tint, size: 36)
+                        HStack(spacing: 10) {
+                            Image(systemName: destination.symbol)
+                                .font(.body)
+                                .foregroundStyle(destination.tint)
+                                .frame(width: 32, height: 32)
                             Text(destination.title)
-                                .font(.subheadline.weight(.semibold))
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
                                 .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
                         }
                         .foregroundStyle(.primary)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-                        .background(destination.tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                        .background(AppTheme.homeSurface, in: RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous))
                         .overlay {
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .strokeBorder(destination.tint.opacity(0.12), lineWidth: 1)
+                            RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous)
+                                .strokeBorder(AppTheme.homeBorder, lineWidth: 1)
                         }
-                        .contentShape(RoundedRectangle(cornerRadius: 18))
+                        .contentShape(RoundedRectangle(cornerRadius: StudyAppearance.radiusNested))
                     }
                     .buttonStyle(CatalogPressStyle())
                     .accessibilityLabel(destination.title)
@@ -75,7 +80,7 @@ struct HomeActionPanel: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(activity.state == .approval ? Color.orange : AppTheme.accent)
+                .foregroundStyle(activity.state == .approval ? AppTheme.warningText : AppTheme.accentText)
                 .homeHideAction { hide("assistant-activity", "助手任务") }
             }
         }

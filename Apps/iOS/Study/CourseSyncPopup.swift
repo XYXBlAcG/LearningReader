@@ -25,17 +25,17 @@ struct CourseSyncPopup:View {
                 ForEach(Array(["检查课程更新","下载 GitHub 仓库","建立目录与知识关联"].enumerated()),id:\.offset){index,title in
                     HStack(spacing:12){
                         if progress.running && stage.rawValue==index{ProgressView().frame(width:24)}
-                        else{Image(systemName:progress.upToDate && index>0 ? "minus.circle":progress.phase == .failed && stage.rawValue==index ? "exclamationmark.circle.fill":progress.phase == .completed || stage.rawValue>index ? "checkmark.circle.fill":"circle").frame(width:24).foregroundStyle(progress.phase == .completed ? .green:.secondary)}
+                        else{Image(systemName:progress.upToDate && index>0 ? "minus.circle":progress.phase == .failed && stage.rawValue==index ? "exclamationmark.circle.fill":progress.phase == .completed || stage.rawValue>index ? "checkmark.circle.fill":"circle").frame(width:24).foregroundStyle(progress.phase == .completed ? AppTheme.accentText : .secondary)}
                         Text(progress.upToDate && index==1 ? "无需下载":progress.upToDate && index==2 ? "沿用离线目录":title).foregroundStyle(progress.running && stage.rawValue==index ? .primary:.secondary)
                     }
                 }
-                if let detail=progress.detail{Text(detail).font(.callout).foregroundStyle(progress.phase == .failed ? .red:.secondary)}
+                if let detail=progress.detail{Text(detail).font(.callout).foregroundStyle(progress.phase == .failed ? AppTheme.dangerText : .secondary)}
                 if progress.phase == .failed {
                     Button("重试") {
                         model.syncPresentation=nil
                         dismiss()
                         DispatchQueue.main.async(execute:onRetry)
-                    }.buttonStyle(.borderedProminent)
+                    }.buttonStyle(CompactPrimaryButtonStyle())
                 }
                 Button(progress.running ? "后台继续，返回阅读":"完成") {
                     if model.syncPresentation?.id==progress.id { model.syncPresentation=nil }

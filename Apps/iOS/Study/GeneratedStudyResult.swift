@@ -9,7 +9,7 @@ struct GeneratedStudyResult {
     let questionCount: Int
     let completedAt: Date
 
-    var body: String { String(NotificationPreview.text(theme).prefix(90)) + " · \(questionCount) 题" }
+    var body: String { String(NotificationPreview.text(theme).prefix(90)) + "（\(questionCount) 题）" }
 
     @MainActor
     static func resolve(_ destination: AssistantTaskDestination, runs: [WeeklyPracticeRun], startedAt: Date? = nil,

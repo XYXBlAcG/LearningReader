@@ -4,11 +4,11 @@ struct CatalogCard<Content: View>: View {
     let title: String
     let icon: String
     var subtitle: String?
-    var tint: Color = AppTheme.accent
+    var tint: Color = AppTheme.accentText
     var accessory: AnyView?
     let content: Content
 
-    init(title: String, icon: String, subtitle: String? = nil, tint: Color = AppTheme.accent, accessory: AnyView? = nil, @ViewBuilder content: () -> Content) {
+    init(title: String, icon: String, subtitle: String? = nil, tint: Color = AppTheme.accentText, accessory: AnyView? = nil, @ViewBuilder content: () -> Content) {
         self.title = title
         self.icon = icon
         self.subtitle = subtitle
@@ -58,7 +58,7 @@ struct CatalogActionTile: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .catalogCard(radius: 22)
+            .catalogCard(radius: StudyAppearance.radiusSecondaryCard)
         }
         .buttonStyle(CatalogPressStyle())
     }
@@ -67,15 +67,14 @@ struct CatalogActionTile: View {
 
 struct CatalogIcon: View {
     let symbol: String
-    var tint: Color = AppTheme.accent
+    var tint: Color = AppTheme.accentText
     var size: CGFloat = 36
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: size * 0.42, weight: .semibold))
+            .font(.system(size: size * 0.46, weight: .semibold))
             .foregroundStyle(tint)
             .frame(width: size, height: size)
-            .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: size * 0.32, style: .continuous))
     }
 }
 
@@ -84,35 +83,35 @@ struct CatalogRow: View {
     let title: String
     var subtitle: String?
     let symbol: String
-    var tint: Color = AppTheme.accent
+    var tint: Color = AppTheme.accentText
     var selected = false
     var subtitleLineLimit = 1
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
-                CatalogIcon(symbol: symbol, tint: tint, size: 34)
+            HStack(spacing: 10) {
+                CatalogIcon(symbol: symbol, tint: tint, size: 32)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.subheadline.weight(selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? AppTheme.accent : Color.primary)
+                        .foregroundStyle(selected ? AppTheme.accentText : Color.primary)
                         .lineLimit(2)
                     if let subtitle { Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(subtitleLineLimit) }
                 }
                 Spacer(minLength: 8)
                 if selected {
                     Circle()
-                        .fill(AppTheme.accent)
+                        .fill(AppTheme.accentText)
                         .frame(width: 7, height: 7)
                         .transition(.scale.combined(with: .opacity))
                 } else {
                     Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.quaternary)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(selected ? AppTheme.accent.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background(selected ? AppTheme.accentSurface : Color.clear, in: RoundedRectangle(cornerRadius: StudyAppearance.radiusSmallCard, style: .continuous))
             .contentShape(Rectangle())
             .animation(.snappy(duration: 0.24), value: selected)
         }
@@ -141,9 +140,8 @@ private struct CatalogCardModifier: ViewModifier {
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.05), lineWidth: 1)
+                        .strokeBorder(StudyAppearance.separator, lineWidth: 1)
                 }
-                .shadow(color: .black.opacity(0.05), radius: 16, y: 8)
         }
     }
 }
@@ -160,7 +158,7 @@ private struct CatalogRevealModifier: ViewModifier {
 
 
 extension View {
-    func catalogCard(radius: CGFloat = 26) -> some View {
+    func catalogCard(radius: CGFloat = StudyAppearance.radiusCard) -> some View {
         modifier(CatalogCardModifier(radius: radius))
     }
 

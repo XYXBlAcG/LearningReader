@@ -9,7 +9,7 @@ extension ToolboxCard {
         let fields=ToolboxRecall.fields(body)
         return ToolboxRecallKind.allCases.compactMap{kind in
             guard let answer=fields[kind],!answer.isEmpty else{return nil}
-            return .init(title:name+" · "+kind.title,question:kind.question(name:name),answer:answer,source:StudySource(courseID:courseID,kind:"toolbox",path:id,anchor:kind.rawValue,fingerprint:StudySource.hash(body)))
+            return .init(title:name+"："+kind.title,question:kind.question(name:name),answer:answer,source:StudySource(courseID:courseID,kind:"toolbox",path:id,anchor:kind.rawValue,fingerprint:StudySource.hash(body)))
         }
     }
 }
@@ -30,10 +30,10 @@ struct ToolboxTrainingView:View {
                 Section{
                     ForEach(recalls,id:\.source.anchor){recall in
                         VStack(alignment:.leading,spacing:8){
-                            Toggle(recall.title.components(separatedBy:" · ").last ?? recall.title,isOn:Binding(get:{selected.contains(recall.source.anchor)},set:{if $0{selected.insert(recall.source.anchor)}else{selected.remove(recall.source.anchor)}}))
+                            Toggle(recall.title.components(separatedBy:"：").last ?? recall.title,isOn:Binding(get:{selected.contains(recall.source.anchor)},set:{if $0{selected.insert(recall.source.anchor)}else{selected.remove(recall.source.anchor)}}))
                             Text(recall.question).font(.caption).foregroundStyle(.secondary)
                             if let item=records.first(where:{$0.source?.anchor==recall.source.anchor}){
-                                HStack{Text(item.scheduled ? "已安排 · "+item.card.due.formatted(date:.abbreviated,time:.omitted):"已暂停").font(.caption);Spacer();Button(item.scheduled ? "暂停":"恢复"){practice.update(item){$0.scheduled.toggle()}}.buttonStyle(.bordered).controlSize(.small)}
+                                HStack{Text(item.scheduled ? "已安排 "+item.card.due.formatted(date:.abbreviated,time:.omitted):"已暂停").font(.caption);Spacer();Button(item.scheduled ? "暂停":"恢复"){practice.update(item){$0.scheduled.toggle()}}.buttonStyle(.bordered).controlSize(.small)}
                             }
                         }
                     }
@@ -42,7 +42,7 @@ struct ToolboxTrainingView:View {
                     Button("将所选训练加入复习") {save(start:false)}.disabled(selected.isEmpty)
                     Button("开始所选回忆训练") {save(start:true)}.disabled(selected.isEmpty)
                 }
-                if let issue=practice.issue{Text(issue).foregroundStyle(.red)}
+                if let issue=practice.issue{Text(issue).foregroundStyle(AppTheme.dangerText)}
             }
             .navigationTitle("回忆训练").navigationBarTitleDisplayMode(.inline)
             .toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}

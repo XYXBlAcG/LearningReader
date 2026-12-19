@@ -7,6 +7,8 @@ final class EnglishListeningUITests: XCTestCase {
         app.launch()
         let consent = app.buttons["同意并继续"].firstMatch
         if consent.waitForExistence(timeout: 5) { consent.tap() }
+        let skipProfile = app.buttons["跳过"].firstMatch
+        if skipProfile.waitForExistence(timeout: 2) { skipProfile.tap() }
 
         let end = app.buttons["结束听力"].firstMatch
         XCTAssertTrue(end.waitForExistence(timeout: 10))

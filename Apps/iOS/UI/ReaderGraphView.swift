@@ -16,7 +16,7 @@ struct ReaderGraphView:View {
             Picker("关联范围",selection:$global){Text("本页关联").tag(false);Text("全部知识").tag(true)}.pickerStyle(.segmented).padding(.horizontal).padding(.top,8)
             if let issue {VStack{Text(issue).foregroundStyle(.secondary);Button("重试"){self.issue=nil;loading=true;reload+=1}}.padding()}
             GraphSurface(snapshot:snapshot,kind:kind,path:path,global:global,onOpen:onOpen,onIssue:{issue=$0},onLoading:{loading=$0;if $0 {issue=nil}}).id(reload)
-                .overlay{if loading {ProgressView("加载中…").padding(20).background(.regularMaterial,in:RoundedRectangle(cornerRadius:14))}}
+                .overlay{if loading {ProgressView("加载中…").padding(20).background(.regularMaterial,in:RoundedRectangle(cornerRadius:StudyAppearance.radiusSmallCard))}}
         }
     }
 }

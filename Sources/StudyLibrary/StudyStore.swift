@@ -34,7 +34,7 @@ public final class StudyStore {
     public func record(_ id:UUID) throws -> StudyRecord? { try entity(id)?.record }
     public func summaries() throws -> [StudySummary] {
         try context.fetch(FetchDescriptor<StoredStudy>(sortBy:[SortDescriptor(\.updatedAt,order:.reverse)])).map { item in
-            StudySummary(id:item.id,title:item.title,updatedAt:item.updatedAt,source:try item.source.map{try JSONDecoder().decode(StudySource.self,from:$0)},questionDigest:item.questionDigest,searchText:item.searchText)
+            StudySummary(id:item.id,title:item.title,updatedAt:item.updatedAt,source:try item.source.map{try JSONDecoder().decode(StudySource.self,from:$0)},questionDigest:item.questionDigest,searchText:item.searchText,question:item.question)
         }
     }
     public func upsert(_ incoming:StudyRecord,explicit:Bool=false) throws {
@@ -74,6 +74,13 @@ public final class StudyStore {
         let entities=try context.fetch(FetchDescriptor<StoredStudy>()).filter{ids.contains($0.id)}
         let snapshots=try entities.map{try $0.record}
         do { entities.forEach(context.delete);try context.save();removed.formUnion(ids);undoRecords=snapshots }
+        catch { context.rollback();throw error }
+    }
+    /// Deletes records propagated from another device without exposing them as
+    /// an undoable local deletion.
+    public func deleteRemote(_ ids:Set<UUID>) throws {
+        let entities=try context.fetch(FetchDescriptor<StoredStudy>()).filter{ids.contains($0.id)}
+        do { entities.forEach(context.delete);try context.save();removed.formUnion(ids) }
         catch { context.rollback();throw error }
     }
     public func undo() throws {

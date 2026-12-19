@@ -279,7 +279,7 @@ private struct ClassroomShareView: View {
                 if incoming.saving { ProgressView("正在收好资料") }
                 if let issue = incoming.issue { Text(issue).font(.footnote).foregroundStyle(.secondary) }
             }
-            .navigationTitle(incoming.quizFiles.isEmpty ? "知序 · 课堂收件箱" : "分享给知序")
+            .navigationTitle(incoming.quizFiles.isEmpty ? "知序课堂收件箱" : "分享给知序")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { finish(false) }.disabled(incoming.saving) }

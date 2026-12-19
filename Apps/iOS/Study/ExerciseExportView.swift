@@ -38,7 +38,7 @@ struct ExerciseExportView:View {
         NavigationStack {
             Form {
                 Section("版式") {
-                    LabeledContent("纸张",value:"A4 · 纵向")
+                    LabeledContent("纸张",value:"A4 纵向")
                     Picker("排版主题",selection:$theme) {
                         Text("LaTeX").tag("latex")
                         Text("知序").tag("classic")
@@ -71,9 +71,9 @@ struct ExerciseExportView:View {
                     Text(hidden.isEmpty ? "默认导出全部题目。" : "已取消 \(hidden.count) 题；题干、答案和答题卡同步省略，题号保持原样。")
                         .font(.caption).foregroundStyle(.secondary)
                     if missingAnswerCount>0 {
-                        Text("其中 \(missingAnswerCount) 题未匹配到参考答案。").font(.caption).foregroundStyle(.orange)
+                        Text("其中 \(missingAnswerCount) 题未匹配到参考答案。").font(.caption).foregroundStyle(AppTheme.warningText)
                     }
-                    if let catalogIssue {Text(catalogIssue).font(.caption).foregroundStyle(.orange)}
+                    if let catalogIssue {Text(catalogIssue).font(.caption).foregroundStyle(AppTheme.warningText)}
                     Text("导出只影响 PDF，不修改课程源文件。")
                         .font(.caption).foregroundStyle(.secondary)
                 }.disabled(generating)
@@ -93,7 +93,7 @@ struct ExerciseExportView:View {
                     Toggle("显示页脚／页码",isOn:$footer)
                     Text("题目页和答案页使用两套字号、边距与行距；答案默认双栏、每张纸 1 页。公式随对应栏的字号排版，打印时保持矢量。").font(.caption).foregroundStyle(.secondary)
                 }.disabled(generating)
-                if let issue {Text(issue).foregroundStyle(.red)}
+                if let issue {Text(issue).foregroundStyle(AppTheme.dangerText)}
                 if let paper {
                     Section {
                         LabeledContent("已识别题目",value:"\(paper.questionCount) 题")
@@ -206,7 +206,7 @@ private struct ExerciseQuestionSelectionView:View {
                             HStack {Text("正在读取题目…");Spacer();ProgressView()}
                         } else {
                             Button("读取题目列表"){load()}
-                            if let issue {Text(issue).font(.caption).foregroundStyle(.orange)}
+                            if let issue {Text(issue).font(.caption).foregroundStyle(AppTheme.warningText)}
                         }
                     }
                 } else {
@@ -237,8 +237,8 @@ private struct ExerciseQuestionSelectionView:View {
                 ToolbarItem(placement:.cancellationAction) {Button("完成"){dismiss()}}
                 ToolbarItem(placement:.primaryAction) {
                     Menu("批量") {
-                        Button("全选"){hidden.removeAll()}
-                        Button("全部取消"){hidden=Set(catalog.map(\.id))}
+                        Button("全选", systemImage: "checkmark.circle"){hidden.removeAll()}
+                        Button("全部取消", systemImage: "circle"){hidden=Set(catalog.map(\.id))}
                     }.disabled(catalog.isEmpty)
                 }
             }
@@ -247,7 +247,7 @@ private struct ExerciseQuestionSelectionView:View {
                     .font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth:.infinity)
                     .padding(.vertical,10)
-                    .background(.bar)
+                    .background(AppTheme.pageBackground)
             }
         }
     }
@@ -259,13 +259,13 @@ private struct ExerciseQuestionSelectionView:View {
         } label: {
             HStack(alignment:.top,spacing:10) {
                 Image(systemName:included ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(included ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(included ? AppTheme.accentText : Color.secondary)
                     .padding(.top,2)
                 VStack(alignment:.leading,spacing:2) {
                     HStack(spacing:6) {
                         Text(item.label).font(.subheadline.weight(.semibold))
                         if item.hasAnswer==false {
-                            Text("未匹配答案").font(.caption2).foregroundStyle(.orange)
+                            Text("未匹配答案").font(.caption2).foregroundStyle(AppTheme.warningText)
                         }
                     }
                     if item.display != item.label {

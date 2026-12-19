@@ -25,6 +25,7 @@ struct LearningReaderApp: App {
     @AppStorage(FocusAmbienceSound.volumeKey) private var focusVolume = 0.35
     @AppStorage("appearance") private var appearance = AppearancePreference.system
     @AppStorage(BetaConsent.storageKey) private var acceptedBetaRevision = ""
+    @AppStorage(LearnerProfileSetup.completionKey) private var profileOnboarded = false
 
     init() {
         if BetaConsent.isAccepted() { _ = ZhixuStudyServices.ai }
@@ -38,7 +39,12 @@ struct LearningReaderApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if acceptedBetaRevision == BetaConsent.revision {
+                if acceptedBetaRevision != BetaConsent.revision {
+                    BetaConsentView { acceptedBetaRevision = BetaConsent.revision }
+                } else if !profileOnboarded && !ai.learningMemory.hasProfile {
+                    LearnerProfileOnboardingView(isFirstRun: true) { profileOnboarded = true }
+                        .environmentObject(ai)
+                } else {
                     LearningView(model: model, journal: journal, classroom: classroom)
                         .environmentObject(ai)
                         .environmentObject(ai.study)
@@ -49,8 +55,6 @@ struct LearningReaderApp: App {
                         .environmentObject(journal)
                         .environmentObject(focus)
                         .environmentObject(todos)
-                } else {
-                    BetaConsentView { acceptedBetaRevision = BetaConsent.revision }
                 }
             }
             .frame(minWidth: 320, minHeight: 420)
@@ -155,7 +159,9 @@ struct LearningView: View {
     @State private var toolbox=false
     @StateObject private var toolboxPresenter=ToolboxPresenter()
     @State private var glossaryPresentation:GlossaryPresentation?
+    @State private var readerVocabularyPresentation:TermVocabularyPresentation?
     @State private var glossaryCatalog:CourseGlossaryCatalog?
+    @State private var vocabularyCatalog:CourseVocabularyCatalog?
     @State private var practiceLibrary=false
     @State private var annotationRecord:StudyRecord?
     @State private var exportPaper=false
@@ -224,9 +230,6 @@ struct LearningView: View {
                 }
                 handlePendingBridgeRoute()
             }
-            .safeAreaInset(edge: .bottom, spacing: 6) {
-                FocusTimerBar { showsFocus = true }
-            }
             .fullScreenCover(isPresented: $showsFocus) { FocusSessionView() }
             .confirmationDialog("AI 复盘这套选择题？",
                                 isPresented: Binding(get: { choiceReviewRequest != nil },
@@ -240,6 +243,11 @@ struct LearningView: View {
                 }
             }
         )
+    }
+    private var floatingAssistantShowsTasks: Bool {
+        let preference = UserDefaults.standard.object(forKey: AssistantFloatingEntry.preference) as? Bool ?? true
+        return preference && studyPresented && !assistantPanel && !assistantHub
+            && reader.state?.immersive != true && !embedFullscreen
     }
     private var mainContent: AnyView {
         AnyView(
@@ -282,7 +290,7 @@ struct LearningView: View {
                 }
             }
         }
-        .tint(AppTheme.accent)
+        .tint(AppTheme.primaryFill)
         .modifier(AIHost(interaction: interaction, onOpenSource: { source in openAISource(source) }))
         .onChange(of:showQuestionTools){_,_ in reader.applyAppearance()}
         .onChange(of:handwrittenNotes.issue){_,value in if let value{toast.show(value)}}
@@ -376,6 +384,13 @@ struct LearningView: View {
             await personalSync.sync(model: model, ai: ai, journal: journal, classroom: classroom, automatic: true)
             await ai.consolidateLearningMemory()
         }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                await AssistantRelayClient.shared.poll()
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .background else { return }
             Task { await personalSync.syncICloudOnLeave(model: model, ai: ai, journal: journal, classroom: classroom) }
@@ -447,6 +462,12 @@ struct LearningView: View {
             openScheduledResult(run)
         }
     }
+    private var hasInAppFocusDock: Bool {
+        focus.active?.mode == .inApp || focus.latestResult?.mode == .inApp
+    }
+    private var showsHomeFocusDock: Bool {
+        hasInAppFocusDock && tab == .home && !studyPresented && !assistantHub && !showsFocus
+    }
     private var rootTabView: AnyView {
         AnyView(
             TabView(selection:$tab) {
@@ -457,6 +478,7 @@ struct LearningView: View {
                     .tag(LearningTab.catalog)
                     .tabItem { Label(LearningTab.catalog.title, systemImage: LearningTab.catalog.symbol) }
             }
+            .modifier(FocusTabAccessory(isEnabled: showsHomeFocusDock, onOpen: { showsFocus = true }))
         )
     }
     private var rootView: AnyView {
@@ -482,6 +504,18 @@ struct LearningView: View {
                     }
                 } else {
                     homeTab
+                        .safeAreaInset(edge: .bottom, spacing: 8) {
+                            if hasInAppFocusDock && !studyPresented && !assistantHub && !showsFocus {
+                                FocusDock { showsFocus = true }
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 2)
+                                    .zhixuGlassBar()
+                                    .frame(maxWidth: 380)
+                                    .padding(.horizontal, 16)
+                                    .padding(.bottom, 4)
+                                    .background(AppTheme.homeBackground.ignoresSafeArea())
+                            }
+                        }
                 }
             }
         )
@@ -529,7 +563,7 @@ struct LearningView: View {
             readerContent.opacity(reviewID==nil ? 1:0).allowsHitTesting(reviewID==nil).accessibilityHidden(reviewID != nil)
             if let reviewID {
                 PracticeDetailView(id:reviewID)
-                    .toolbar { ToolbarItem(placement:.topBarLeading){Button("回到正文"){self.reviewID=nil}} }
+                    .toolbar { ToolbarItem(placement:.topBarLeading){Button("回到正文"){self.reviewID=nil}.foregroundStyle(.primary)} }
             }
         }
         .toolbar(.hidden, for:.tabBar)
@@ -580,9 +614,8 @@ struct LearningView: View {
             Button("加入章节回顾",systemImage:"calendar.badge.plus"){chapterSource=currentLocation}.disabled(currentLocation==nil)
             if let location = currentLocation, location.kind == "exercise" {
                 Button("重做本节选择题", systemImage: "arrow.counterclockwise") {
-                    reader.send("resetChoices", payload: ["path": location.path])
-                    let count = ai.practice.resetChoices(courseID: location.courseID, path: location.path, kind: location.kind)
-                    toast.show(count > 0 ? "已清除本节 \(count) 道选择题记录" : "本节选择题已重置")
+                    reader.send("redoChoices", payload: ["path": location.path])
+                    toast.show("已重新开始本节选择题，历史记录已保留")
                 }
             }
             Button("课程术语库",systemImage:"text.book.closed"){openGlossary()}.disabled(glossaryCatalog == nil)
@@ -629,14 +662,14 @@ struct LearningView: View {
                                 Label(paper.title, systemImage: "doc.text")
                             } actions: {
                                 Button("打开英语作答") { englishPresentation = .init(paper: paper, courseID: model.selected?.id) }
-                                    .buttonStyle(.borderedProminent)
+                                    .buttonStyle(CompactPrimaryButtonStyle())
                             }
                         } else if let review = activeEnglishReview, let path = reader.state?.path {
                             ContentUnavailableView {
                                 Label(review.title, systemImage: "text.book.closed")
                             } actions: {
                                 Button("打开课文复习") { englishPresentation = .init(courseID: source.id, quizReviewPath: path) }
-                                    .buttonStyle(.borderedProminent)
+                                    .buttonStyle(CompactPrimaryButtonStyle())
                             }
                         } else if !reader.ready {
                             ReaderLoadingOverlay(title: source.title, onRetry: reader.reload)
@@ -647,7 +680,7 @@ struct LearningView: View {
                     Image(systemName: "book.pages").font(.system(size: 48)).foregroundStyle(.tint)
                     Text(model.selected?.title ?? "知序").font(.title)
                     Text(model.status).font(.callout).foregroundStyle(.secondary)
-                    Button("添加或切换课程") { courses = true }.buttonStyle(.borderedProminent)
+                    Button("添加或切换课程") { courses = true }.buttonStyle(CompactPrimaryButtonStyle())
                     Button("设置") { settings = true }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -656,9 +689,12 @@ struct LearningView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if reviewID==nil {
-                ToolbarItem(placement:.topBarLeading) {
-                    Button { reader.send("back") } label: { Image(systemName:"arrow.uturn.backward") }
-                        .disabled(reader.state?.canBack != true).accessibilityLabel("返回原文")
+                if reader.state?.canBack == true {
+                    ToolbarItem(placement:.topBarLeading) {
+                        Button { reader.send("back") } label: { Image(systemName:"arrow.uturn.backward") }
+                            .foregroundStyle(.primary)
+                            .accessibilityLabel("返回原文")
+                    }
                 }
                 if citationReturn != nil {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -675,7 +711,7 @@ struct LearningView: View {
                 if model.lastSyncFailure != nil {
                     ToolbarItem(placement:.topBarTrailing) {
                         Button { showsSyncFailure = true } label: {
-                            Image(systemName:"exclamationmark.icloud").foregroundStyle(.orange)
+                            Image(systemName:"exclamationmark.icloud").foregroundStyle(AppTheme.warningText)
                         }
                         .accessibilityLabel("课程同步失败")
                     }
@@ -683,16 +719,23 @@ struct LearningView: View {
                 ToolbarItem(placement:.topBarTrailing) {
                     Button { openAssistant(.tools) } label: {
                         Image(systemName:"sidebar.right")
+                            .foregroundStyle(.primary)
                             .overlay(alignment: .topTrailing) {
-                                if assistantTasks.activities.contains(where: { $0.state.isActive || !$0.seen && $0.state != .cancelled }) {
-                                    Circle().fill(AppTheme.accent).frame(width: 6, height: 6).offset(x: 3, y: -2)
+                                if assistantTasks.activities.contains(where: { !$0.seen && !$0.state.isActive && $0.state != .cancelled })
+                                    || (!floatingAssistantShowsTasks && assistantTasks.activities.contains(where: { $0.state.isActive })) {
+                                    Circle().fill(AppTheme.accentText).frame(width: 6, height: 6).offset(x: 3, y: -2)
                                 }
                             }
                     }
                         .accessibilityLabel("右侧助手面板")
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Menu { readerMenu } label: { Image(systemName: "ellipsis.circle").appMenuIcon() }.help("阅读与同步设置")
+                    Menu { readerMenu } label: {
+                        Image(systemName: "ellipsis")
+                            .appMenuIcon()
+                            .foregroundStyle(.primary)
+                    }.help("阅读与同步设置")
+                        .accessibilityLabel("更多")
                 }
             }
         }
@@ -765,7 +808,18 @@ struct LearningView: View {
                     }
                 })
             }
-            .sheet(item:$glossaryPresentation){presentation in NativeGlossaryView(presentation:presentation,onOpen:open)}
+            .sheet(item:$glossaryPresentation){presentation in
+                NativeGlossaryView(presentation:presentation,onOpen:open)
+                    .presentationDetents([.medium,.large])
+                    .presentationDragIndicator(.visible)
+                    .presentationBackgroundInteraction(.enabled(upThrough:.medium))
+            }
+            .sheet(item:$readerVocabularyPresentation){presentation in
+                NativeVocabularyView(presentation:presentation)
+                    .presentationDetents([.medium,.large])
+                    .presentationDragIndicator(.visible)
+                    .presentationBackgroundInteraction(.enabled(upThrough:.medium))
+            }
             .sheet(isPresented:$exportPaper){ExerciseExportView(reader:reader)}
             .sheet(item:$annotationRecord){record in NavigationStack{SavedStudyView(initial:record,onSource:{source in annotationRecord=nil;ai.study.onOpenSource?(source)})}}
             .sheet(isPresented: $practiceLibrary, onDismiss: {
@@ -842,7 +896,7 @@ struct LearningView: View {
     }
     private var assistantContents: some View {
         ReaderToolsPanel(presented:$assistantPanel, snapshot:model.snapshot, reader:reader,
-                         courseID:model.selected?.id, onOpen:open)
+                         onOpen:open, onOpenHeading:openHeading)
     }
     private var assistantHubContents: some View {
         AssistantHubView(tab:$assistantTab, agentNotes:agentNotes,
@@ -964,6 +1018,7 @@ struct LearningView: View {
                 ai.practice.onOpen={practiceLibrary=true}
                 reader.onCheckpointMistake={ai.practice.captureCheckpoint($0,courseID:$1)}
                 reader.onGlossary={ids in openGlossary(ids)}
+                reader.onVocabulary={ids in openVocabulary(ids)}
                 reader.onAnnotationStatus={ids in let next=Set(ids);if ai.annotations.unresolved != next {ai.annotations.unresolved=next}}
                 reader.onAnnotation={ids in if ids.count>1 {markChoices=ids;chooseMark=true}else if let id=ids.first {openMark(id)}}
                 reader.onMark={load,note in
@@ -994,7 +1049,8 @@ struct LearningView: View {
                         ChoiceReviewItem(request: item["request"] as? String ?? "",
                                          selected: item["selected"] as? [String] ?? [],
                                          correct: item["correct"] as? [String] ?? [],
-                                         attempts: item["attempts"] as? Int ?? 1)
+                                         attempts: item["attempts"] as? Int ?? 1,
+                                         comparison: item["comparison"] as? String)
                     }
                     choiceReviewRequest = ChoiceReviewRequest(title: body["title"] as? String ?? "",
                                                               path: body["path"] as? String ?? "",
@@ -1008,6 +1064,7 @@ struct LearningView: View {
                 AssistantBackgroundTasks.shared.configureRecovery { activity, input in try recovery.resume(activity, input: input) }
                 if scenePhase == .active { checkScheduledPaper() }
                 loadGlossaryCatalog()
+                loadVocabularyCatalog()
                 reader.refreshAnnotations()
             }
             .onReceive(ai.annotations.$items){_ in Task{@MainActor in reader.refreshAnnotations()}}
@@ -1015,8 +1072,8 @@ struct LearningView: View {
             .onReceive(ai.study.$hiddenAnnotations){_ in Task{@MainActor in reader.refreshAnnotations()}}
             .onReceive(NotificationCenter.default.publisher(for:UIApplication.significantTimeChangeNotification)){_ in ai.practice.refresh()}
             .onReceive(ai.$settings) { reader.selectionActions=$0.actions }
-            .onChange(of: model.library.selectedID) { _ in reader.state = nil;loadGlossaryCatalog() }
-            .onChange(of: model.snapshot?.id) { _, _ in loadGlossaryCatalog() }
+            .onChange(of: model.library.selectedID) { _ in reader.state = nil;loadGlossaryCatalog();loadVocabularyCatalog() }
+            .onChange(of: model.snapshot?.id) { _, _ in loadGlossaryCatalog();loadVocabularyCatalog() }
             .onChange(of: readerFontScale) { _, _ in reader.applyAppearance() }
             .onChange(of: readerLineHeight) { _, _ in reader.applyAppearance() }
             .onChange(of: readerWidth) { _, _ in reader.applyAppearance() }
@@ -1042,19 +1099,23 @@ struct LearningView: View {
         do { try pins.toggle(key, courseID: courseID) }
         catch { toast.show("置顶保存失败：" + error.localizedDescription) }
     }
-    private func openTarget(_ target:ReaderDocumentTarget,courseID:String) {
+    private func openTarget(_ target:ReaderDocumentTarget,courseID:String,completion:((Bool)->Void)?=nil) {
         if model.selected?.id == courseID, englishReviews[target.path] != nil {
             englishPresentation = .init(courseID: courseID, quizReviewPath: target.path)
+            completion?(true)
             return
         }
         if model.selected?.id == courseID, let paper = englishPapers[target.path] {
             englishPresentation = .init(paper: paper, courseID: model.selected?.id)
+            completion?(true)
             return
         }
         reader.pendingOpen=(courseID,target)
         if reader.webView != nil,reader.loadedSourceID==courseID,reader.state?.hasDocument==true {
-            reader.open(target)
+            if let completion { reader.open(target, completion: completion) } else { reader.open(target) }
             reader.pendingOpen=nil
+        } else {
+            completion?(true)
         }
     }
     private func openStudy(reviewID:UUID?=nil){
@@ -1302,7 +1363,7 @@ struct LearningView: View {
             let course = courses.first { $0.id == item.source?.courseID }?.title ?? "问 AI"
             let file = item.source?.kind == "exercise" ? item.source?.path ?? "" : ""
             lines.append("""
-            ### 第 \(index + 1) 道 · \(course) \(file) \(item.title)
+            ### 第 \(index + 1) 道 \(course) \(file) \(item.title)
 
             \(item.question)
 
@@ -1332,7 +1393,7 @@ struct LearningView: View {
         let document = model.snapshot?.course.documents.first { $0.kind == .exercise && $0.path == request.path }?.source ?? ""
         let source = StudySource(courseID: model.selected?.id ?? "", kind: "exercise", path: request.path,
                                  anchor: "", fingerprint: "", courseKey: "")
-        let material = AIMaterial(title: "选择题复盘 · \(title)",
+        let material = AIMaterial(title: "选择题复盘：\(title)",
                                   text: AIPracticePrompts.choiceReview(title: title, total: request.total, items: request.wrong),
                                   document: document, source: source)
         do {
@@ -1427,9 +1488,20 @@ struct LearningView: View {
         let catalog = try? CourseGlossary.decodeCatalog(data)
         glossaryCatalog = catalog?.terms.isEmpty == false ? catalog : nil
     }
+    private func loadVocabularyCatalog() {
+        guard let data=model.snapshot?.course.indices["vocabulary.json"],
+              let catalog = try? JSONDecoder().decode(CourseVocabularyCatalog.self, from: data),
+              !catalog.entries.isEmpty else { vocabularyCatalog=nil;return }
+        vocabularyCatalog=catalog
+    }
     private func openGlossary(_ selected:[String]=[]) {
         guard let catalog=glossaryCatalog else { model.issue="当前课程没有术语库。";return }
         glossaryPresentation=GlossaryPresentation(catalog:catalog,courseID:model.selected?.id ?? "",selected:selected)
+    }
+    private func openVocabulary(_ selected:[String]=[]) {
+        guard let catalog=vocabularyCatalog,
+              let first=selected.first(where:{id in catalog.entries.contains(where:{$0.id==id})}) else { return }
+        readerVocabularyPresentation=TermVocabularyPresentation(catalog:catalog,courseID:model.selected?.id ?? "",selected:[first]+selected.filter{$0 != first})
     }
     private var courseGlossary: CourseGlossaryContext? {
         guard let data=model.snapshot?.course.indices["glossary.json"] else { return nil }
@@ -1439,17 +1511,32 @@ struct LearningView: View {
         }
     }
     private func open(_ target:ReaderDocumentTarget) {
+        open(target, completion: nil)
+    }
+    private func open(_ target:ReaderDocumentTarget, completion:((Bool)->Void)?) {
         if englishReviews[target.path] != nil {
             englishPresentation = .init(courseID: model.selected?.id, quizReviewPath: target.path)
+            completion?(true)
             return
         }
         if let paper = englishPapers[target.path] {
             englishPresentation = .init(paper: paper, courseID: model.selected?.id)
+            completion?(true)
             return
         }
         if sizeClass == .regular { tab = .home }
         openStudy()
-        if let course=model.selected {openTarget(target,courseID:course.id)}
+        if let course=model.selected {
+            openTarget(target,courseID:course.id,completion:completion)
+        } else {
+            completion?(false)
+        }
+    }
+    private func openHeading(_ target:ReaderDocumentTarget, completion:@escaping (Bool)->Void) {
+        open(target) { success in
+            if success, sizeClass != .regular { assistantPanel = false }
+            completion(success)
+        }
     }
 
 }
@@ -1477,7 +1564,7 @@ private struct ReaderLoadingOverlay: View {
                 .font(.system(size: 34, weight: .light))
                 .foregroundStyle(.tint)
                 .frame(width: 76, height: 76)
-                .background(.tint.opacity(0.1), in: .rect(cornerRadius: 22))
+                .background(.tint.opacity(0.1), in: .rect(cornerRadius: StudyAppearance.radiusSecondaryCard))
             VStack(spacing: 7) {
                 Text(title)
                     .font(.headline)

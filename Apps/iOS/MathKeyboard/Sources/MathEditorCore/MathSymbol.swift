@@ -4,7 +4,7 @@ public enum SymbolOutput: String, CaseIterable, Codable, Sendable { case latex, 
 
 public enum MathSymbol: String, CaseIterable, Sendable {
     case alpha, beta, gamma, delta, epsilon, theta, pi, lambda, mu, sigma, phi, omega, infinity
-    case lessEqual, greaterEqual, notEqual, approximate, arrow, plusMinus, multiplication
+    case less, greater, lessEqual, greaterEqual, notEqual, approximate, arrow, plusMinus, multiplication
     case element, union, intersection, forall, exists, negation, implies, equivalent, real, integer
     case partial, nabla, angle, perpendicular, parallel
     public var label: String {
@@ -22,6 +22,8 @@ public enum MathSymbol: String, CaseIterable, Sendable {
         case .phi: return "φ"
         case .omega: return "ω"
         case .infinity: return "∞"
+        case .less: return "<"
+        case .greater: return ">"
         case .lessEqual: return "≤"
         case .greaterEqual: return "≥"
         case .notEqual: return "≠"
@@ -51,6 +53,7 @@ public enum MathSymbol: String, CaseIterable, Sendable {
         switch self {
         case .epsilon: return "\\varepsilon"
         case .infinity: return "\\infty"
+        case .less, .greater: return label
         case .lessEqual: return "\\leq"
         case .greaterEqual: return "\\geq"
         case .notEqual: return "\\neq"

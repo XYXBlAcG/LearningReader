@@ -24,7 +24,7 @@ struct WebAddressScreen: View {
                     .submitLabel(.go)
                     .focused($focused)
                     .onSubmit(openAddress)
-                if let issue { Text(issue).font(.caption).foregroundStyle(.red) }
+                if let issue { Text(issue).font(.caption).foregroundStyle(AppTheme.dangerText) }
             }
             .navigationTitle("输入网址")
             .navigationBarTitleDisplayMode(.inline)

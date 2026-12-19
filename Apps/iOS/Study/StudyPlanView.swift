@@ -35,6 +35,7 @@ struct StudyPlanView: View {
                 }
             }
         }
+        .appSettingsChrome()
         .navigationTitle("学习计划")
         .navigationBarTitleDisplayMode(.inline)
     }

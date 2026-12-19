@@ -70,8 +70,7 @@ struct PDFInkPageView: View {
                 .padding(12)
         }
         .frame(width: displaySize.width, height: displaySize.height)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .shadow(color: .black.opacity(0.12), radius: 18, y: 8)
+        .clipShape(RoundedRectangle(cornerRadius: StudyAppearance.radiusSmallCard, style: .continuous))
         .task {
             guard !loaded else { return }
             image = page.thumbnail(of: displaySize, for: .mediaBox)

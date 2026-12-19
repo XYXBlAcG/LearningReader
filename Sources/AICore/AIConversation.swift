@@ -66,7 +66,7 @@ public final class AIConversation:ObservableObject,Identifiable {
         if !self.citationSources.isEmpty {value.citationSources=self.citationSources}
         record=value;id=value.id
         var baseSystem = AIContextBuilder.strippingHintInstruction(from: incomingSystem)
-        if initialLevel != nil {
+        if initialLevel != nil, value.action.hintTier != nil {
             baseSystem = AIContextBuilder.strippingPrompt(value.action.prompt, from: baseSystem)
         }
         record.system=baseSystem
@@ -108,32 +108,15 @@ public final class AIConversation:ObservableObject,Identifiable {
         }
     }
 
-    public func requestHint(_ tier: AIHintTier, attempt: String? = nil) {
-        guard canRequestHint, let current else { return }
-        var parts = [tier.prompt]
-        let trimmed = attempt?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !trimmed.isEmpty {
-            parts.append("我的思路或作答：\n" + String(trimmed.prefix(4_000)))
-        }
-        let input = current.input + [.init(role: .assistant, text: current.answer),
-                                     .init(role: .user, text: parts.joined(separator: "\n\n"))]
-        do {
-            try AIInputBudget.validate([record.initial] + input)
-            generate(input: input, stage: tier == .full ? .full : .hint, hintLevel: tier)
-        } catch {
-            if let index = currentIndex {
-                record.versions[index].issue = error.localizedDescription
-                publish()
-            }
-        }
-    }
-    private func generate(input:[AIMessage],stage:StudyStage?=nil,hintLevel:AIHintTier?=nil,resuming:Int?=nil) {
+    private func generate(input:[AIMessage],stage:StudyStage?=nil,hintLevel:AIHintTier?=nil,overrideHintLevel:Bool=false,resuming:Int?=nil) {
         stop()
         thinking=false;thoughtCompleted=false
         interruption = nil
         let index = resuming ?? record.versions.count
         let effectiveHintLevel: AIHintTier?
-        if let hintLevel {
+        if overrideHintLevel {
+            effectiveHintLevel = hintLevel
+        } else if let hintLevel {
             effectiveHintLevel = hintLevel
         } else if let resuming {
             effectiveHintLevel = record.versions[resuming].hintLevel ?? initialHintLevel
@@ -214,6 +197,35 @@ public final class AIConversation:ObservableObject,Identifiable {
             }
         }
     }
+    /// Appends a Mac relay answer as a normal assistant turn of this
+    /// conversation. Idempotent by relay task ID; the turn is rendered and
+    /// persisted through the regular `onUpdate` path.
+    @discardableResult
+    public func appendRelayTurn(prompt: String, answer: String, taskID: UUID,
+                                completedAt: Date = Date(), model: String = "Mac",
+                                hintTier: AIHintTier? = nil) -> Bool {
+        let markdown = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        let userText = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !markdown.isEmpty, !userText.isEmpty, !running else { return false }
+        if record.versions.contains(where: { $0.relayTaskID == taskID }) { return true }
+        let previous = current
+        var input = previous?.input ?? []
+        if let previous, !previous.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            input.append(.init(role: .assistant, text: previous.answer))
+        }
+        input.append(.init(role: .user, text: userText))
+        var version = StudyVersion(input: input, model: model, service: "Mac 接力", stage: nil)
+        version.date = completedAt
+        version.answer = markdown
+        version.status = .complete
+        version.hintLevel = hintTier
+        version.relayTaskID = taskID
+        selectedVersionID = nil
+        record.versions.append(version)
+        publish()
+        return true
+    }
+
     public func studyItemsRequest() throws -> AIRequest {
         guard !running else { throw AIError.generation("请等待当前回答完成。") }
         let currentAnswer=current?.answer ?? ""
@@ -231,12 +243,32 @@ public final class AIConversation:ObservableObject,Identifiable {
         catch { if let index = currentIndex { record.versions[index].issue = error.localizedDescription; publish() } }
     }
 
+    /// Sends a real user message with an explicitly selected hint tier. Passing
+    /// `nil` for `hintLevel` clears the tier for this turn; the tier instruction
+    /// lives only in the system prompt, never inside the user message.
+    public func followUp(_ text: String, hintLevel: AIHintTier?) {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        do { try followUp(.init(role: .user, text: value), hintLevel: hintLevel) }
+        catch { if let index = currentIndex { record.versions[index].issue = error.localizedDescription; publish() } }
+    }
+
     public func followUp(_ message: AIMessage) throws {
+        try performFollowUp(message, hintLevel: nil, overrideHintLevel: false)
+    }
+
+    public func followUp(_ message: AIMessage, hintLevel: AIHintTier?) throws {
+        try performFollowUp(message, hintLevel: hintLevel, overrideHintLevel: true)
+    }
+
+    private func performFollowUp(_ message: AIMessage, hintLevel: AIHintTier?, overrideHintLevel: Bool) throws {
         guard !running, !message.text.isEmpty, !answer.isEmpty, message.role == .user else { return }
         guard message.image == nil || profile.supportsImages else { throw AIError.imageUnsupported }
         let input = (current?.input ?? []) + [.init(role: .assistant, text: answer), message]
         try AIInputBudget.validate([record.initial] + input)
-        generate(input: input, stage: current?.stage)
+        let stage: StudyStage? = overrideHintLevel
+            ? hintLevel.map { $0 == .full ? .full : .hint }
+            : current?.stage
+        generate(input: input, stage: stage, hintLevel: hintLevel, overrideHintLevel: overrideHintLevel)
     }
     private func publish() { record.updatedAt=Date();onUpdate?(record) }
     deinit { task?.cancel() }

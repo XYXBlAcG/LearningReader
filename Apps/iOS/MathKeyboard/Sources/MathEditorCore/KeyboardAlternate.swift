@@ -8,6 +8,13 @@ public enum KeyboardAlternate: Equatable, Sendable {
         ("a", .alpha), ("b", .beta), ("g", .gamma), ("d", .delta), ("e", .epsilon), ("t", .theta),
         ("p", .pi), ("l", .lambda), ("m", .mu), ("s", .sigma), ("f", .phi), ("w", .omega)
     ]
+    private static let textAlternates: [String: [String]] = [
+        "<": ["≤", ">"], ">": ["≥", "<"],
+        "≤": ["<", "≥"], "≥": [">", "≤"],
+        "=": ["≠", "≈"], "≠": ["=", "≈"], "≈": ["=", "≠"],
+        "+": ["±"], "-": ["−"], "±": ["+"],
+        ".": [","], ",": ["."], "0": ["%"], "%": ["0"]
+    ]
 
     public var label: String {
         switch self {
@@ -25,6 +32,7 @@ public enum KeyboardAlternate: Equatable, Sendable {
     public static func options(for label: String) -> [Self] {
         if let pair = pairs.first(where: { $0.0 == label.lowercased() }) { return [.symbol(pair.1)] }
         if let pair = pairs.first(where: { $0.1.label == label }) { return [.text(pair.0), .text(pair.0.uppercased())] }
+        if let alternates = textAlternates[label] { return alternates.map { .text($0) } }
         return []
     }
 

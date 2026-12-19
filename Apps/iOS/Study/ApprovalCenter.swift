@@ -27,12 +27,51 @@ enum ApprovalKind {
     case create, modify, delete, bulkCreate
 }
 
+struct ApprovalScope: Equatable {
+    let target: String
+    let action: String
+    let impact: String
+}
+
 struct ApprovalOperation: Identifiable {
     let id = UUID()
     let kind: ApprovalKind
     let title: String
     let detail: String
     let count: Int
+    let target: String?
+    let action: String?
+    let impact: String?
+
+    init(kind: ApprovalKind, title: String, detail: String, count: Int,
+         target: String? = nil, action: String? = nil, impact: String? = nil) {
+        self.kind = kind
+        self.title = title
+        self.detail = detail
+        self.count = count
+        self.target = target
+        self.action = action
+        self.impact = impact
+    }
+
+    var scope: ApprovalScope {
+        ApprovalScope(target: target ?? fallbackTarget,
+                      action: action ?? title,
+                      impact: impact ?? fallbackImpact)
+    }
+
+    private var fallbackTarget: String {
+        count > 1 ? "\(count) 项内容" : "所选内容"
+    }
+
+    private var fallbackImpact: String {
+        switch kind {
+        case .create: return "保存到本地，不影响已有内容"
+        case .modify: return "覆盖所选内容的原有版本"
+        case .delete: return "删除所选内容；请确认不再需要"
+        case .bulkCreate: return "继续创建 \(count) 项，仅保存到本地"
+        }
+    }
 }
 
 @MainActor final class ApprovalDecision {
@@ -56,18 +95,39 @@ struct ApprovalOperation: Identifiable {
 }
 
 @MainActor
-final class ApprovalCenter {
+final class ApprovalCenter: ObservableObject {
     static let shared = ApprovalCenter()
     struct AgentRequest {
         let conversationID: UUID
         let onPrompt: @MainActor (String) -> Void
+        let onResolved: (@MainActor (Bool) -> Void)?
+
+        init(conversationID: UUID, onPrompt: @escaping @MainActor (String) -> Void,
+             onResolved: (@MainActor (Bool) -> Void)? = nil) {
+            self.conversationID = conversationID
+            self.onPrompt = onPrompt
+            self.onResolved = onResolved
+        }
+    }
+    struct InlineRequest: Identifiable {
+        let operation: ApprovalOperation
+        let conversationID: UUID
+        var id: UUID { operation.id }
+    }
+    private struct PendingAgent {
+        let conversationID: UUID
+        let operation: ApprovalOperation
+        let onResolved: (@MainActor (Bool) -> Void)?
+        var presentedInline = false
     }
     @TaskLocal static var agentRequest: AgentRequest?
+    @Published private(set) var inlineRequest: InlineRequest?
     private var window: UIWindow?
     private weak var previousKeyWindow: UIWindow?
     private var decision:ApprovalDecision?
     private var operationID:UUID?
-    private var pendingAgent: (conversationID: UUID, operation: ApprovalOperation)?
+    private var pendingAgent: PendingAgent?
+    private var inlineHosts: [UUID: Set<UUID>] = [:]
 
     func request(_ operation: ApprovalOperation) async -> Bool {
         guard !Task.isCancelled else{return false}
@@ -95,19 +155,72 @@ final class ApprovalCenter {
         self.decision = decision
         operationID = operation.id
         if let agentRequest = Self.agentRequest {
-            pendingAgent = (agentRequest.conversationID, operation)
+            pendingAgent = PendingAgent(conversationID: agentRequest.conversationID,
+                                        operation: operation,
+                                        onResolved: agentRequest.onResolved)
             agentRequest.onPrompt(operation.title)
-            showPendingAgentApproval()
+            syncPendingAgentApproval()
         } else if !show(operation) {
             resolve(false, id: operation.id)
         }
         return await decision.wait { [weak self] in self?.resolve(false, id: operation.id) }
     }
 
+    @discardableResult
+    func registerInlineHost(for conversationID: UUID) -> UUID {
+        let token = UUID()
+        inlineHosts[conversationID, default: []].insert(token)
+        if pendingAgent?.conversationID == conversationID { syncPendingAgentApproval() }
+        return token
+    }
+
+    func unregisterInlineHost(for conversationID: UUID, token: UUID) {
+        inlineHosts[conversationID]?.remove(token)
+        if inlineHosts[conversationID]?.isEmpty != false { inlineHosts[conversationID] = nil }
+        if pendingAgent?.conversationID == conversationID { syncPendingAgentApproval() }
+    }
+
+    @discardableResult
+    func respond(to operationID: UUID, approved: Bool) -> Bool {
+        guard inlineRequest?.operation.id == operationID else { return false }
+        guard self.operationID == operationID else { return false }
+        resolve(approved, id: operationID)
+        return inlineRequest?.operation.id != operationID
+    }
+
     func showPendingAgentApproval() {
-        guard window == nil, let pendingAgent,
-              AssistantBackgroundTasks.shared.visibleAgentID == pendingAgent.conversationID else { return }
-        _ = show(pendingAgent.operation, activeOnly: true)
+        syncPendingAgentApproval()
+    }
+
+    private func syncPendingAgentApproval() {
+        guard let pending = pendingAgent else { return }
+        let id = pending.conversationID
+        if window != nil {
+            if inlineRequest != nil { inlineRequest = nil }
+            return
+        }
+        let inlineEligible = AssistantBackgroundTasks.shared.visibleAgentID == id
+            && inlineHosts[id]?.isEmpty == false
+        if inlineEligible {
+            if inlineRequest == nil {
+                inlineRequest = InlineRequest(operation: pending.operation, conversationID: id)
+                pendingAgent?.presentedInline = true
+            }
+            return
+        }
+        if inlineRequest != nil {
+            inlineRequest = nil
+            if pending.presentedInline {
+                if !show(pending.operation, activeOnly: true) { return }
+                return
+            }
+        }
+        if pending.presentedInline {
+            _ = show(pending.operation, activeOnly: true)
+            return
+        }
+        guard AssistantBackgroundTasks.shared.visibleAgentID == id else { return }
+        _ = show(pending.operation, activeOnly: true)
     }
 
     private func show(_ operation: ApprovalOperation, activeOnly: Bool = false) -> Bool {
@@ -132,9 +245,12 @@ final class ApprovalCenter {
 
     private func resolve(_ approved:Bool,id:UUID) {
         guard operationID==id else{return}
+        let pending = pendingAgent
         decision?.resolve(approved);decision=nil;operationID=nil;pendingAgent=nil
+        if inlineRequest?.operation.id == id { inlineRequest = nil }
         window?.isHidden=true;window=nil
         previousKeyWindow?.makeKey();previousKeyWindow=nil
+        pending?.onResolved?(approved)
     }
 
     private func record(_ operation: ApprovalOperation, mode: ApprovalMode, approved: Bool) {
@@ -196,12 +312,12 @@ private struct ApprovalPromptView: View {
                 HStack(spacing:12){
                     Button("拒绝",role:.destructive){onDecision(false)}.buttonStyle(.bordered)
                     Spacer()
-                    Button("允许"){onDecision(true)}.buttonStyle(.borderedProminent)
+                    Button("允许"){onDecision(true)}.buttonStyle(CompactPrimaryButtonStyle())
                 }.fixedSize(horizontal:false,vertical:true)
             }
             .padding(20)
             .frame(width:max(0,min(520,geometry.size.width-24)),height:max(0,min(640,geometry.size.height-24)))
-            .background(.regularMaterial,in:RoundedRectangle(cornerRadius:24,style:.continuous))
+            .background(.regularMaterial,in:RoundedRectangle(cornerRadius:StudyAppearance.radiusCard,style:.continuous))
             .frame(maxWidth:.infinity,maxHeight:.infinity)
         }
     }

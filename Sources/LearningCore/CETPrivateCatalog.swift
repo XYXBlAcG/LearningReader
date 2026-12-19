@@ -94,7 +94,7 @@ public struct CETConvertedCatalog: Codable, Sendable, Equatable {
 
         public var title: String {
             let name = band == .cet6 ? "CET-6" : "CET-4"
-            return "\(year) 年 \(month) 月 · \(name)"
+            return "\(year) 年 \(month) 月 \(name)"
         }
     }
 

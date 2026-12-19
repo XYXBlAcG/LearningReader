@@ -303,8 +303,16 @@ final class WeeklyPracticeWorkspace: ObservableObject {
         guard let store, generation == nil else { return false }
         let entry: (StudySchedule, String)?
         if let retry {
-            entry = (retry.schedule ?? schedules.first { $0.id == retry.taskID }
-                     ?? StudySchedule(courseID: retry.courseID, kind: .mathPaper, timeZoneID: TimeZone.current.identifier, id: retry.taskID), retry.day)
+            var schedule = retry.schedule ?? schedules.first { $0.id == retry.taskID }
+                ?? StudySchedule(courseID: retry.courseID, kind: .mathPaper, timeZoneID: TimeZone.current.identifier, id: retry.taskID)
+            if let current = schedules.first(where: { $0.id == retry.taskID }) {
+                schedule.difficulty = current.difficulty
+                if let counts = current.mathCounts, !counts.isEmpty {
+                    schedule.mathCounts = counts
+                    schedule.count = current.resolvedMathCount
+                }
+            }
+            entry = (schedule, retry.day)
         } else if automatic {
             entry = schedules.compactMap { schedule -> (StudySchedule, StudySchedule.Occurrence)? in
                 guard let due = schedule.occurrence(at: now), !runs.contains(where: { $0.taskID == schedule.id && $0.day >= due.key }),
@@ -329,7 +337,7 @@ final class WeeklyPracticeWorkspace: ObservableObject {
             issue = nil
             let activities = AssistantBackgroundTasks.shared
             guard let attempt = activities.begin(run.id, destination: .init(kind: .weeklyPaper, id: run.id),
-                detail: schedule.kind.title + " · " + course.title, recoverable: true,
+                detail: schedule.kind.title + "：" + course.title, recoverable: true,
                 cancel: { [weak self] in self?.cancel() }, expire: { [weak self] in self?.cancel() }) else {
                 try store.interrupt(run.id, issue: "已有一次生成正在执行。")
                 refresh()
@@ -367,6 +375,7 @@ final class WeeklyPracticeWorkspace: ObservableObject {
                     if let persisted = run.plan {
                         plan = persisted
                     } else {
+                        let requestedCount = schedule.resolvedMathCount
                         let existing = run.questions.filter { !$0.generated }
                         let bases: [WeeklyPracticeQuestion]
                         if !existing.isEmpty {
@@ -376,9 +385,11 @@ final class WeeklyPracticeWorkspace: ObservableObject {
                             let evidence = ai.assessments.archive.matching(courseKey: course.learningKey,
                                 since: now.addingTimeInterval(-28 * 86400))
                             bases = try await Self.select(snapshot: snapshot, course: course, evidence: evidence,
-                                                          journal: journal.archive, count: schedule.count, scope: schedule.scope)
+                                                          journal: journal.archive, count: requestedCount, scope: schedule.scope)
                         }
-                        plan = try WeeklyPracticePlan(count: schedule.count, bases: bases)
+                        let mathKinds = schedule.mathQuestionKinds
+                        plan = try WeeklyPracticePlan(count: requestedCount, bases: bases,
+                                                      mathKinds: mathKinds.isEmpty ? nil : mathKinds)
                         try Task.checkCancellation()
                         try store.savePlan(run.id, plan: plan)
                         refresh()
@@ -402,7 +413,7 @@ final class WeeklyPracticeWorkspace: ObservableObject {
                                                              onUpdate: { [weak self] text in
                             guard let self else { return }
                             self.streamingText[run.id] = text
-                            AssistantBackgroundTasks.shared.note(run.id, "正在生成第 \(completed.count + 1)/\(total) 题 · 已收到 \(text.count) 字")
+                            AssistantBackgroundTasks.shared.note(run.id, "正在生成第 \(completed.count + 1)/\(total) 题，已收到 \(text.count) 字")
                         })
                         let checked = plan.checkBatch(result, requested: batch, excluding: previous)
                         try Task.checkCancellation()
@@ -425,7 +436,9 @@ final class WeeklyPracticeWorkspace: ObservableObject {
                     let interrupted = Task.isCancelled || error is CancellationError
                     cause = error
                     let unavailable = AIConnectivity.permitsResume(error)
-                    let message = interrupted ? "出卷已暂停，可在首页继续生成，已出的题会保留。" : error.localizedDescription + "（已出的题会保留，可在首页继续生成；不会再自动重试，避免重复消耗）"
+                    let reason = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let base = reason.hasSuffix("。") || reason.hasSuffix(".") ? String(reason.dropLast()) : reason
+                    let message = interrupted ? "出卷已暂停，已出的题会保留。" : base + "（已出的题会保留，不会自动重试）"
                     failure = message
                     do { try store.interrupt(run.id, issue: message, waitingForNetwork: unavailable && !interrupted) }
                     catch { issue = error.localizedDescription }
@@ -579,6 +592,7 @@ final class WeeklyPracticeWorkspace: ObservableObject {
         struct Target: Encodable {
             let slotID: UUID
             let focus: String
+            let mathKind: String?
             let basis: Basis
             let related: Basis?
         }
@@ -590,22 +604,18 @@ final class WeeklyPracticeWorkspace: ObservableObject {
             let format: String
         }
         struct Reply: Decodable { let variants: [WeeklyPracticeVariant] }
+        let mathDifficulty = schedule.mathDifficulty
+        let mathKind = batch.first?.mathKind
         let request = Request(targets: batch.map {
-            .init(slotID: $0.id, focus: $0.focus.rawValue, basis: .init($0.basis), related: $0.related.map(Basis.init))
+            .init(slotID: $0.id, focus: $0.focus.rawValue, mathKind: $0.mathKind?.rawValue,
+                  basis: .init($0.basis), related: $0.related.map(Basis.init))
         }, alreadyAsked: previous.suffix(8).map { String($0.prefix(160)) },
-           scope: schedule.scope, difficulty: schedule.difficulty, format: schedule.kind.title)
+           scope: schedule.scope, difficulty: mathDifficulty.rawValue, format: schedule.kind.title)
         let payload = try JSONEncoder().encode(request)
         let sessionID = runID
-        let system = """
-        你在为知序生成一道数学新题。本轮 targets 只有一题，逐字保留 slotID，只输出一个 variants 元素。
-        只使用输入中的课程题、解答、章节摘录与卡点作为命题依据；strengthen 用新的对象或问题结构检验同一方法，transfer 改变条件、表示或求解方向并说明原方法在哪些条件下仍适用，synthesis 结合 basis 与 related 的两个知识点，难度以课程为限。
-        若 basis.target 给出学习者的具体卡点（obstacle、firstStep、hintLevel、error、reflection），要把 change 设计成直接针对这个卡点的台阶或变式：concept 先澄清条件或概念辨析，method 换一个能识别该方法的问题结构，reasoning 补一段关键推导，calculation 设计容易出错的运算，verification 要求独立检验或严谨表达。不要照抄 reflection 原文作为题面。
-        禁止复用原题、只换常数、只换记号或与 alreadyAsked 重复；给齐已知条件和作答要求。
-        answer 写关键步骤与结论，能核对即可，不写长篇讲解；check 只写一步可独立复核的检验。
-        回复必须是一个 JSON 对象，不要代码围栏、不要任何解释性文字，整体结构为：
-        {"variants":[{"slotID":"输入中的原ID","skill":"能力点","change":"相比原题改变了什么","question":"题目","answer":"参考答案","check":"检验步骤"}]}
-        下面这些排版规则只约束 question、answer、check 三个字段内部的文本，不改变外层必须是 JSON 这一要求：
-        """ + ai.settings.formulaRules
+        let system = StudySchedule.mathGenerationSystemPrompt(difficulty: mathDifficulty,
+                                                              formulaRules: ai.settings.formulaRules,
+                                                              mathKind: mathKind)
         let message = AIMessage(role: .user, text: String(decoding: payload, as: UTF8.self))
         let response = try await ai.streamedResponse(system: system, message: message, sessionID: sessionID,
                                                      onThinking: onThinking, onUpdate: onUpdate)

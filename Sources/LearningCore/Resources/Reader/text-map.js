@@ -6,6 +6,7 @@ const mathToken='￼';
 const blocks=new Set(['P','DIV','LI','TD','TH','BLOCKQUOTE','SECTION']);
 function collect(article,options){
  const tokens=options?.math==='token';
+ const extraExcluded=options?.extraExcluded;
  const runs=[];let nodes=[],text='',total=0,start=0;
  const flush=()=>{if(text)runs.push({text,start,nodes});text='';nodes=[];start=total};
  function visit(node){
@@ -16,7 +17,7 @@ function collect(article,options){
    else flush();
    return;
   }
-  if(node.matches(excluded)){flush();return}
+  if(node.matches(excluded)||(extraExcluded&&node.matches(extraExcluded))){flush();return}
   const block=blocks.has(node.tagName);if(block)flush();for(const child of node.childNodes)visit(child);if(block)flush();
  }
  visit(article);flush();return runs;

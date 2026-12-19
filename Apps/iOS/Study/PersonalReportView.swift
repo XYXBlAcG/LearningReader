@@ -57,7 +57,7 @@ struct PersonalReportView: View {
                     if let aiIssue = aiIssue ?? activity?.issue {
                         HStack(alignment:.top,spacing:10) {
                             Text(aiIssue)
-                                .foregroundStyle(.red)
+                                .foregroundStyle(AppTheme.dangerText)
                                 .frame(maxWidth:.infinity,alignment:.leading)
                             Button("重试"){generateAI()}
                                 .disabled(generating)

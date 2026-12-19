@@ -94,6 +94,33 @@ final class EnglishPaperIntegrationTests: XCTestCase {
         XCTAssertEqual(texts.filter { $0.contains("Westfield College") }.count, 1)
     }
 
+    func testReadingMaterialUsesIowanOldStyle() async throws {
+        XCTAssertNotNil(UIFont(name: "Iowan Old Style", size: 12) ?? UIFont(name: "IowanOldStyle-Roman", size: 12))
+        let paper = try fixture("03-cet-diagnostic")
+        let blocks = EnglishPaperPrint.blocks(paper, answerSpace: false)
+        XCTAssertTrue(blocks.contains(where: \.isMaterial))
+        let renderer = ExercisePDFRenderer()
+        let compiled = try await renderer.compose(title: paper.title, sections: blocks, answers: [])
+        XCTAssertTrue(compiled.html.contains("paper-material"))
+        _ = try await renderer.export(compiled, header: false, footer: false, style: ExercisePrintStyle())
+        let result = try await renderer.web.readerJavaScript("""
+            const material=document.querySelector('.paper-material');
+            const heading=document.querySelector('.paper-material h3');
+            const paragraph=document.querySelector('.paper-material p');
+            return {
+              material: material ? getComputedStyle(material).fontFamily : '',
+              heading: heading ? getComputedStyle(heading).fontFamily : '',
+              lineHeight: paragraph ? getComputedStyle(paragraph).lineHeight : '',
+              materialCount: document.querySelectorAll('.paper-material').length
+            };
+            """, world: .page) as? [String: Any]
+        let font = try XCTUnwrap(result?["material"] as? String)
+        XCTAssertTrue(font.contains("Iowan Old Style"), font)
+        XCTAssertTrue(try XCTUnwrap(result?["heading"] as? String).contains("Iowan Old Style"))
+        XCTAssertNotEqual(result?["lineHeight"] as? String, "normal")
+        XCTAssertEqual(result?["materialCount"] as? Int, blocks.filter(\.isMaterial).count)
+    }
+
     func testGraderResumesABoundedCorrectionInsteadOfRepeatedlyGrading() async throws {
         let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "03-cet-diagnostic", withExtension: "md", subdirectory: "EnglishPractice/exercises"))
         let paper = try XCTUnwrap(EnglishPaper.read(markdown: String(contentsOf: file, encoding: .utf8)))
@@ -183,11 +210,14 @@ final class EnglishPaperIntegrationTests: XCTestCase {
         XCTAssertFalse(text.contains("Translate the paragraph"))
         XCTAssertFalse(text.contains("Some universities encourage students"))
         XCTAssertEqual(blocks.filter { $0.markdown.contains("When Fast Feedback Falls Short") }.count, 1)
+        XCTAssertTrue(blocks.contains { $0.isMaterial && $0.markdown.contains("When Fast Feedback Falls Short") })
+        XCTAssertEqual(blocks.filter(\.isMaterial).count, 1)
         XCTAssertFalse(blocks.contains { $0.markdown.contains("When a student council") })
         let noMaterials = EnglishPaperPrint.blocks(paper, answerSpace: false, selected: selected, includeMaterials: false)
         XCTAssertFalse(noMaterials.contains { $0.markdown.contains("When Fast Feedback Falls Short") })
+        XCTAssertFalse(noMaterials.contains(where: \.isMaterial))
         let withMeta = EnglishPaperPrint.blocks(paper, answerSpace: false, selected: selected, showMeta: true)
-        XCTAssertTrue(withMeta.contains { $0.note == "单选 · 1 分" })
+        XCTAssertTrue(withMeta.contains { $0.note == "单选（1 分）" })
         let solutions = EnglishPaperPrint.solutions(paper, selected: selected)
             .map(\.markdown).joined(separator: "\n")
         XCTAssertTrue(solutions.contains("Final submissions contained fewer"))
@@ -206,7 +236,7 @@ final class EnglishPaperIntegrationTests: XCTestCase {
         XCTAssertEqual(entries[1].section, "Careful Reading")
         XCTAssertEqual(entries[2].kind, "written")
         XCTAssertEqual(entries[2].lines, 7)
-        XCTAssertEqual(entries[2].hint, "翻译 · 10 分")
+        XCTAssertEqual(entries[2].hint, "翻译（10 分）")
         XCTAssertEqual(entries[3].lines, 14)
         XCTAssertEqual(entries[3].section, "Writing")
         let all = EnglishPaperPrint.answerCard(paper)
@@ -238,7 +268,7 @@ final class EnglishPaperIntegrationTests: XCTestCase {
         let entries = [
             AnswerCardEntry(label: "1", options: ["A", "B", "C", "D"], kind: "choice", section: "Section One"),
             AnswerCardEntry(label: "2", options: ["A", "B"], kind: "choice", section: "Section Two"),
-            AnswerCardEntry(label: "3", options: [], kind: "written", lines: 3, section: "Section Three", hint: "写作 · 10 分")
+            AnswerCardEntry(label: "3", options: [], kind: "written", lines: 3, section: "Section Three", hint: "写作（10 分）")
         ]
         let paper = try await renderer.compose(title: "答题卡分节", sections: [.init(markdown: "ONLYBODY")], answers: [])
             .withAnswerCard(entries)

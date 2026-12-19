@@ -39,7 +39,14 @@ struct WeeklyPracticeResultView: View {
         .background(AppTheme.pageBackground)
         .navigationTitle("试卷结果")
         .navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .bottom) { bottomBar }
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("完成") { onDone() }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if !weakEntries.isEmpty, added == 0 { bottomBar }
+        }
         .alert("加入复习失败", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
             Button("好", role: .cancel) {}
         } message: { Text(issue ?? "") }
@@ -54,7 +61,6 @@ struct WeeklyPracticeResultView: View {
                     HStack(spacing: 6) {
                         Text(run.day)
                         if let finishedAt = run.finishedAt {
-                            Text("·")
                             Text(finishedAt.formatted(date: .omitted, time: .shortened) + " 完成")
                         }
                     }
@@ -62,12 +68,12 @@ struct WeeklyPracticeResultView: View {
                     .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
-                Label("已完成", systemImage: "checkmark.seal.fill")
+                Label("已完成", systemImage: "checkmark.seal")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.accent)
+                    .foregroundStyle(AppTheme.accentText)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(AppTheme.accent.opacity(0.1), in: Capsule())
+                    .background(AppTheme.accentSurface, in: Capsule())
             }
             Text(summary)
                 .font(.callout)
@@ -89,29 +95,21 @@ struct WeeklyPracticeResultView: View {
     }
 
     private var stats: some View {
-        HStack(spacing: 10) {
-            stat("\(report.assessedCount)/\(report.questionCount)", "自评覆盖", tint: AppTheme.accent)
-            stat("\(weakEntries.count)", "待巩固", tint: weakEntries.isEmpty ? AppTheme.neutral : AppTheme.review)
-            stat("\(report.attemptCount)", "作答记录", tint: AppTheme.classroom)
-        }
-    }
-
-    private func stat(_ value: String, _ label: String, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(value)
-                .font(.title3.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(tint)
-            Text(label)
-                .font(.caption)
+        HStack(spacing: 8) {
+            Text("作答记录")
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Text("\(report.attemptCount) 次")
+                .font(.subheadline.weight(.medium).monospacedDigit())
+                .foregroundStyle(.primary)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(AppTheme.homeSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(AppTheme.homeBorder)
+            RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous)
+                .strokeBorder(StudyAppearance.separator)
         }
     }
 
@@ -133,9 +131,6 @@ struct WeeklyPracticeResultView: View {
     private func distributionRow(_ label: String, count: Int, color: Color) -> some View {
         VStack(spacing: 6) {
             HStack(spacing: 8) {
-                Circle()
-                    .fill(color)
-                    .frame(width: 7, height: 7)
                 Text(label)
                     .font(.subheadline)
                 Spacer()
@@ -164,7 +159,7 @@ struct WeeklyPracticeResultView: View {
                     .font(.caption)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
-                    .background(AppTheme.review.opacity(0.1), in: Capsule())
+                    .background(AppTheme.warningSurface, in: Capsule())
                 }
             }
         }
@@ -211,7 +206,7 @@ struct WeeklyPracticeResultView: View {
 
     private func progressTint(_ outcome: PracticeProgress.Outcome) -> Color {
         switch outcome {
-        case .improved: AppTheme.accent
+        case .improved: AppTheme.accentText
         case .maintained: AppTheme.classroom
         case .needsWork: AppTheme.review
         }
@@ -263,17 +258,20 @@ struct WeeklyPracticeResultView: View {
                         .multilineTextAlignment(.leading)
                         .lineLimit(2)
                     HStack(spacing: 6) {
+                        if let kind = entry.item.mathKind {
+                            Text(kind.title + "题")
+                        }
                         if showsMastery, let mastery = entry.mastery {
                             Text(mastery.title)
                                 .foregroundStyle(tint)
                             if let obstacle = entry.latest?.obstacle {
-                                Text("· " + obstacle.title)
+                                Text(obstacle.title)
                             }
                             if entry.attempts.count > 1 {
-                                Text("· \(entry.attempts.count) 次自评")
+                                Text("\(entry.attempts.count) 次自评")
                             }
                         } else {
-                            Text("尚未自评 · 回到试卷记录掌握情况")
+                            Text("尚未自评，回到试卷记录掌握情况")
                         }
                     }
                     .font(.caption)
@@ -298,7 +296,7 @@ struct WeeklyPracticeResultView: View {
     private var cleanCard: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(AppTheme.accent)
+                .foregroundStyle(AppTheme.accentText)
             VStack(alignment: .leading, spacing: 4) {
                 Text("每道题都已有自评")
                     .font(.subheadline.weight(.semibold))
@@ -318,46 +316,17 @@ struct WeeklyPracticeResultView: View {
     }
 
     private var bottomBar: some View {
-        VStack(spacing: 10) {
-            if added > 0 {
-                Label("已加入 \(added) 道题，可在今日复习中找到", systemImage: "checkmark.circle.fill")
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(AppTheme.accent)
-                    .frame(maxWidth: .infinity)
-            }
-            if !weakEntries.isEmpty, added == 0 {
-                Button {
-                    addToReview()
-                } label: {
-                    Label("把 \(weakEntries.count) 道待巩固题加入复习", systemImage: "plus.circle.fill")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .tint(AppTheme.accent)
-            }
-            doneButton
-                .controlSize(.large)
-                .tint(AppTheme.accent)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
-        .background(.bar)
-    }
-
-    @ViewBuilder private var doneButton: some View {
-        let button = Button {
-            onDone()
+        Button {
+            addToReview()
         } label: {
-            Text("完成")
-                .frame(maxWidth: .infinity)
+            Label("把 \(weakEntries.count) 道待巩固题加入复习", systemImage: "plus.circle.fill")
         }
-        if weakEntries.isEmpty || added > 0 {
-            button.buttonStyle(.borderedProminent)
-        } else {
-            button.buttonStyle(.bordered)
-        }
+        .buttonStyle(PrimaryFillButtonStyle())
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .background(AppTheme.pageBackground)
     }
 
     private func addToReview() {
@@ -370,9 +339,9 @@ struct WeeklyPracticeResultView: View {
                 courseKey: entry.item.source?.source.courseKey ?? run.courseID
             )
             return PracticeReviewDraft(
-                title: title + " 第 \(entry.index) 题 · " + entry.item.title,
-                question: entry.item.question,
-                answer: entry.item.answer.isEmpty ? "原课程未提供参考答案。" : entry.item.answer,
+                title: title + " 第 \(entry.index) 题（" + entry.item.title + "）",
+                question: entry.item.questionWithOptions,
+                answer: entry.item.answerWithCorrect.isEmpty ? "原课程未提供参考答案。" : entry.item.answerWithCorrect,
                 source: source
             )
         }
@@ -399,9 +368,9 @@ struct WeeklyPracticeResultView: View {
 
     private func masteryColor(_ mastery: QuestionAssessment.Mastery?) -> Color {
         switch mastery {
-        case .independent: .green
+        case .independent: AppTheme.accentText
         case .developing: AppTheme.review
-        case .unable: .red
+        case .unable: AppTheme.dangerText
         case nil: AppTheme.neutral
         }
     }
@@ -410,9 +379,9 @@ struct WeeklyPracticeResultView: View {
 private extension View {
     func weeklyResultCard() -> some View {
         padding(16)
-            .background(AppTheme.homeSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(AppTheme.homeSurface, in: RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous)
                     .strokeBorder(AppTheme.homeBorder)
                     .allowsHitTesting(false)
             }

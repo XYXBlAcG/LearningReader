@@ -100,7 +100,7 @@
         button.className = "graph-link-item";
         button.innerHTML = '<span class="graph-link-type">' + relationLabel(type) +
           '</span><span class="graph-link-label">' + escapeHtml(node.label) + "</span>";
-        button.title = node.documentLabel + (node.anchor ? " · " + node.label : "");
+        button.title = node.documentLabel + (node.anchor ? "：" + node.label : "");
         button.onclick = () => options.onNavigate(node);
         root.appendChild(button);
       });

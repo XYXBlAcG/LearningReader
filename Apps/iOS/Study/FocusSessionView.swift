@@ -2,48 +2,209 @@ import SwiftUI
 import UIKit
 import Combine
 
-struct FocusTimerBar: View {
+struct FocusDock: View {
     @EnvironmentObject private var focus: FocusStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let onOpen: () -> Void
+    @AppStorage("focusDockCollapsed") private var collapsed = false
+    @State private var confirmEnd = false
 
     var body: some View {
-        if let session = focus.active, session.mode == .inApp {
-            TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                HStack(spacing: 12) {
-                    Button(action: onOpen) {
-                        Label {
-                            Text(session.runningSince == nil ? "专注已暂停" : "专注进行中")
-                                .fontWeight(.semibold)
-                            Text(focusTime(session.plannedSeconds - focus.elapsed(now: timeline.date)))
-                                .monospacedDigit()
-                        } icon: { Image(systemName: "timer") }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("打开计时页")
-                    Spacer(minLength: 0)
-                    Button(session.runningSince == nil ? "继续" : "暂停",
-                           systemImage: session.runningSince == nil ? "play.fill" : "pause.fill") {
-                        if session.runningSince == nil { focus.resume() } else { focus.pause() }
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .frame(minWidth: 44, minHeight: 44)
+        Group {
+            if let session = focus.active, session.mode == .inApp {
+                TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                    activeDock(session, now: timeline.date)
                 }
-                .padding(.horizontal, 16)
-                .font(.footnote)
-                .background(.regularMaterial, in: Capsule())
-                .frame(maxWidth: 380)
-                .padding(.horizontal, 16)
+            } else if let result = focus.latestResult, result.mode == .inApp {
+                resultDock(result)
             }
-        } else if let result = focus.latestResult, result.mode == .inApp {
-            Button(action: onOpen) {
-                Label(result.completed ? "查看专注小结" : "查看专注记录", systemImage: "checkmark.circle")
-                    .font(.footnote.weight(.medium))
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 44)
-                    .background(.regularMaterial, in: Capsule())
+        }
+        .confirmationDialog("结束本次专注？", isPresented: $confirmEnd, titleVisibility: .visible) {
+            Button("结束并记录", role: .destructive) { focus.finish(now: Date()) }
+            Button("继续专注", role: .cancel) {}
+        }
+    }
+
+    private func activeDock(_ session: FocusSession, now: Date) -> some View {
+        let elapsed = focus.elapsed(now: now)
+        let remaining = max(0, session.plannedSeconds - elapsed)
+        let progress = session.plannedSeconds > 0
+            ? min(1, max(0, Double(elapsed) / Double(session.plannedSeconds)))
+            : 0
+        let running = session.runningSince != nil
+        let time = focusTime(remaining)
+        return HStack(spacing: 8) {
+            Button {
+                if running { focus.pause() } else { focus.resume() }
+            } label: {
+                ZStack {
+                    Circle()
+                        .stroke(Color.primary.opacity(0.09), lineWidth: 3)
+                    Circle()
+                        .trim(from: 0, to: max(0.001, progress))
+                        .stroke(running ? AppTheme.accent : Color.secondary.opacity(0.55),
+                                style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    Circle()
+                        .fill(AppTheme.surface)
+                        .padding(5)
+                    Image(systemName: running ? "pause.fill" : "play.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(running ? AppTheme.accentText : Color.secondary)
+                }
+                .frame(width: 42, height: 42)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(running ? "暂停专注" : "继续专注")
+
+            if collapsed {
+                Button {
+                    setCollapsed(false)
+                } label: {
+                    HStack(spacing: 7) {
+                        Circle()
+                            .fill(running ? AppTheme.accent : Color.secondary)
+                            .frame(width: 6, height: 6)
+                        Text(time)
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.primary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("展开专注条")
+            } else {
+                Button(action: onOpen) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(running ? AppTheme.accent : Color.secondary)
+                                .frame(width: 6, height: 6)
+                            Text(running ? "专注中 · 剩余 \(time)" : "已暂停 · 剩余 \(time)")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(running ? AppTheme.accentText : Color.secondary)
+                                .monospacedDigit()
+                                .lineLimit(1)
+                        }
+                        Text(session.title.isEmpty ? "专注学习" : session.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("打开专注页")
+                .accessibilityHint("查看专注计时与音乐控制")
+                Button {
+                    setCollapsed(true)
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 32, height: 32)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("折叠专注条")
+                Button {
+                    confirmEnd = true
+                } label: {
+                    Image(systemName: "stop.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 32, height: 32)
+                        .background(Color.primary.opacity(0.06), in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("结束专注")
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: collapsed ? 158 : 361)
+        .frame(height: 64)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: collapsed)
+    }
+
+    private func resultDock(_ result: FocusSession) -> some View {
+        HStack(spacing: 8) {
+            Button(action: onOpen) {
+                HStack(spacing: 9) {
+                    ZStack {
+                        Circle()
+                            .fill(AppTheme.accentSurface)
+                            .frame(width: 36, height: 36)
+                        Image(systemName: "checkmark")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(AppTheme.accentText)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(result.completed ? "专注完成" : "专注已记录")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(AppTheme.accentText)
+                        Text(result.completed ? "查看专注小结" : "查看专注记录")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(result.completed ? "查看专注小结" : "查看专注记录")
+            Button {
+                focus.dismissResult()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, height: 32)
+                    .background(Color.primary.opacity(0.06), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("收起专注记录")
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: 361)
+        .frame(height: 64)
+    }
+
+    private func setCollapsed(_ value: Bool) {
+        if reduceMotion {
+            collapsed = value
+        } else {
+            withAnimation(.snappy(duration: 0.28)) { collapsed = value }
+        }
+    }
+}
+
+struct FocusTabAccessory: ViewModifier {
+    let isEnabled: Bool
+    let onOpen: () -> Void
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: isEnabled) {
+                FocusDock(onOpen: onOpen)
+            }
+        } else {
+            content.tabViewBottomAccessory {
+                if isEnabled {
+                    FocusDock(onOpen: onOpen)
+                }
+            }
         }
     }
 }
@@ -166,12 +327,12 @@ struct FocusSessionView: View {
             Button {
                 startSession()
             } label: {
-                Text("开始专注 · \(effectiveMinutes) 分钟")
+                Text("开始专注 \(effectiveMinutes) 分钟")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 15)
                     .foregroundStyle(.white)
-                    .background(AppTheme.assistant.gradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(AppTheme.assistant.gradient, in: RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous))
             }
             .buttonStyle(CatalogPressStyle())
             Button("取消") { dismiss() }
@@ -238,7 +399,7 @@ struct FocusSessionView: View {
                         focus.pause(now: Date())
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(CompactPrimaryButtonStyle())
                 .tint(AppTheme.assistant)
                 Button("结束专注") { endConfirmation = true }
                     .buttonStyle(.bordered)
@@ -268,10 +429,10 @@ struct FocusSessionView: View {
                 .frame(width: 96, height: 96)
                 .background(AppTheme.assistant.opacity(0.12), in: Circle())
             Text(session.completed ? "专注完成" : "专注已记录").font(.title.bold())
-            Text("本次 \(session.activeSeconds / 60) 分钟 · 中断 \(session.interruptions) 次")
+            Text("本次 \(session.activeSeconds / 60) 分钟，中断 \(session.interruptions) 次")
                 .font(.subheadline).foregroundStyle(.secondary)
             let summary = focus.summary(now: Date())
-            Text("本周累计 \(summary.weekMinutes) 分钟 · 连续 \(summary.streakDays) 天")
+            Text("本周累计 \(summary.weekMinutes) 分钟，连续 \(summary.streakDays) 天")
                 .font(.caption).foregroundStyle(.secondary)
             if session.completed, !skippedRest, let endedAt = session.endedAt {
                 let rest = max(0, 300 - Int(now.timeIntervalSince(endedAt)))
@@ -300,7 +461,7 @@ struct FocusSessionView: View {
                 focus.dismissResult()
                 dismiss()
             }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(CompactPrimaryButtonStyle())
                 .tint(AppTheme.assistant)
                 .controlSize(.large)
             Spacer(minLength: 0)

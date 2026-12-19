@@ -47,8 +47,7 @@ struct PDFReaderView: View {
                             .padding(.horizontal, 18)
                             .padding(.vertical, 10)
                             .background(.regularMaterial, in: Capsule())
-                            .overlay { Capsule().strokeBorder(Color.primary.opacity(0.06)) }
-                            .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+                            .overlay { Capsule().strokeBorder(StudyAppearance.separator) }
                             .padding(.bottom, 12)
                         }
                 } else if loading {

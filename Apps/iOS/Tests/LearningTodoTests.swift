@@ -164,7 +164,7 @@ final class LearningTodoTests: XCTestCase {
 
     func testPaperLinkPersistsWithStableIdentity() throws {
         let runID = UUID()
-        let link = LearningTodoLink(kind: .paper, title: "每周练习 · 2026-12-13", detail: nil,
+        let link = LearningTodoLink(kind: .paper, title: "每周练习 2026-12-13", detail: nil,
                                     location: nil, runID: runID)
         XCTAssertTrue(link.isValid)
         let store = LearningTodoStore(root: root)

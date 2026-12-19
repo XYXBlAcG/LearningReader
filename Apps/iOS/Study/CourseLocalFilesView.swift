@@ -24,7 +24,7 @@ struct CourseLocalFilesView:View {
                             VStack(alignment:.leading,spacing:4){
                                 Text(URL(fileURLWithPath:file.path).deletingPathExtension().lastPathComponent)
                                 Text(file.path).font(.caption).foregroundStyle(.secondary)
-                                if source.repository != nil {Label(file.submitted ? "已提交 GitHub":"仅保存在本机",systemImage:file.submitted ? "checkmark.icloud":"internaldrive").font(.caption).foregroundStyle(file.submitted ? .green:.secondary)}
+                                if source.repository != nil {Label(file.submitted ? "已提交 GitHub":"仅保存在本机",systemImage:file.submitted ? "checkmark.icloud":"internaldrive").font(.caption).foregroundStyle(file.submitted ? AppTheme.accentText : .secondary)}
                             }
                         }
                         .contextMenu {
@@ -33,7 +33,7 @@ struct CourseLocalFilesView:View {
                         }
                         .swipeActions {
                             Button("删除",role:.destructive){deleting=file}
-                            Button("移动"){moving=file}.tint(.blue)
+                            Button("移动"){moving=file}.tint(AppTheme.accentText)
                         }
                     }
                     if files.isEmpty && !loading {ContentUnavailableView("暂无本地文件",systemImage:"doc",description:Text("Agent 创建的课程习题会保存在这里。"))}
@@ -100,7 +100,7 @@ private struct CourseFilePathEditor:View {
                         .autocorrectionDisabled().textInputAutocapitalization(.never)
                     Text("例如：数学练习/微积分/一致连续.md").font(.caption).foregroundStyle(.secondary)
                 }
-                if let issue{Section{Text(issue).foregroundStyle(.red)}}
+                if let issue{Section{Text(issue).foregroundStyle(AppTheme.dangerText)}}
             }
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -141,7 +141,7 @@ private struct CourseLocalFilePreview:View {
                         }
                     } label:{
                         if busy{ProgressView()}else{Label(submitted ? "已提交 GitHub":"提交此文件到 GitHub",systemImage:submitted ? "checkmark.icloud":"icloud.and.arrow.up")}
-                    }.buttonStyle(.borderedProminent).disabled(busy || submitted)
+                    }.buttonStyle(CompactPrimaryButtonStyle()).disabled(busy || submitted)
                 }.padding().frame(maxWidth:.infinity,alignment:.leading)
             }
             MarkdownContentView(markdown:String(decoding:file.data,as:UTF8.self))

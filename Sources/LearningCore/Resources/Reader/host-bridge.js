@@ -18,8 +18,12 @@
       connect() { this.connected = true; this.publish(); },
       publish() { if (this.connected) send({ type: "state", state: controller.read() }); },
       dispatch(name, payload) {
-        if (name !== "refreshState") controller.dispatch(name, payload);
+        const result = name === "refreshState" ? undefined : controller.dispatch(name, payload);
+        if (result && typeof result.then === "function") {
+          return result.then(value => { this.publish(); return value; }, error => { this.publish(); throw error; });
+        }
         this.publish();
+        return result;
       },
     };
   }

@@ -117,6 +117,20 @@ final class AISelectionTests: XCTestCase {
         XCTAssertNil(cancelled.conversation)
     }
 
+    @MainActor
+    func testHintInvocationWaitsForExplicitSendAndStartsWithSelectedTier() async throws {
+        let run = AIInvocation(action: AIHintTier.nudge.action, askForContext: false, includeDocument: false)
+        XCTAssertEqual(run.hintLevel, .nudge)
+        XCTAssertTrue(run.shouldReviewBeforeSending)
+        XCTAssertFalse(AIInvocation(action: .explain, askForContext: false, includeDocument: false).shouldReviewBeforeSending)
+        run.prepare { AIMaterial(title: "题目", text: "题干") }
+        for _ in 0..<100 { if !run.preparing { break }; try await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertNotNil(run.material)
+        XCTAssertNil(run.conversation)
+        run.hintLevel = .step
+        XCTAssertEqual(run.hintLevel, .step)
+    }
+
     private func payload(_ profile: AIProfile, reasoning: AIReasoning? = nil) throws -> [String:Any] {
         let request = try AIRequest(profile:profile,key:"fixture",system:"teach",messages:[.init(role:.user,text:"question")],reasoning:reasoning).urlRequest()
         return try JSONSerialization.jsonObject(with:request.httpBody!) as! [String:Any]

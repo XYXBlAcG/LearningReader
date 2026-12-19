@@ -117,28 +117,43 @@ final class AITransportTests: XCTestCase {
     }
 
     @MainActor
-    func testRequestHintRecordsTierContextAndFullUpgrade() async throws {
+    func testFollowUpCarriesSelectedHintTierOnlyInSystemPrompt() async throws {
+        let mode = "hint-tier-followup"
         let initial = try AIMaterial(title: "题目", text: "求导").message()
-        let session = AIConversation(title: "题目", profile: request("complete").profile, key: "fixture-key",
+        let session = AIConversation(title: "题目", profile: request(mode).profile, key: "fixture-key",
                                      system: "teach", initial: initial, client: client(), hintLevel: .nudge)
         session.retry()
-        for _ in 0..<500 { if !session.running { break }; try await Task.sleep(nanoseconds: 10_000_000) }
+        try await waitUntilIdle(session)
         XCTAssertEqual(session.record.versions.first?.stage, .hint)
         XCTAssertEqual(session.record.versions.first?.hintLevel, .nudge)
+        XCTAssertFalse(session.record.initial.text.contains(AIHintTier.nudge.prompt))
+        let firstSystem = try XCTUnwrap(AIHTTPFixture.lastSystem(for: mode))
+        XCTAssertTrue(firstSystem.contains(AIHintTier.nudge.prompt))
+        XCTAssertEqual(hintInstructionCount(in: firstSystem), 1)
 
-        session.requestHint(.check, attempt: "我猜先换元")
-        for _ in 0..<500 { if !session.running { break }; try await Task.sleep(nanoseconds: 10_000_000) }
+        session.followUp("我猜先换元", hintLevel: .check)
+        try await waitUntilIdle(session)
         XCTAssertEqual(session.record.versions.last?.stage, .hint)
         XCTAssertEqual(session.record.versions.last?.hintLevel, .check)
         let checkInput = try XCTUnwrap(session.record.versions.last?.input.last?.text)
-        XCTAssertTrue(checkInput.contains("我猜先换元"))
-        XCTAssertTrue(checkInput.contains(AIHintTier.check.prompt))
+        XCTAssertEqual(checkInput, "我猜先换元")
+        XCTAssertFalse(checkInput.contains(AIHintTier.check.prompt))
+        let checkSystem = try XCTUnwrap(AIHTTPFixture.lastSystem(for: mode))
+        XCTAssertTrue(checkSystem.contains(AIHintTier.check.prompt))
+        XCTAssertTrue(checkSystem.contains("当前提示层级：\(AIHintTier.check.title)。"))
+        XCTAssertFalse(checkSystem.contains(AIHintTier.nudge.prompt))
+        XCTAssertEqual(hintInstructionCount(in: checkSystem), 1)
 
-        session.requestHint(.full)
-        for _ in 0..<500 { if !session.running { break }; try await Task.sleep(nanoseconds: 10_000_000) }
+        session.followUp("请完整讲解", hintLevel: .full)
+        try await waitUntilIdle(session)
         XCTAssertEqual(session.record.versions.last?.stage, .full)
         XCTAssertEqual(session.record.versions.last?.hintLevel, .full)
-        XCTAssertEqual(session.record.versions.count, 3)
+        XCTAssertEqual(session.record.versions.last?.input.last?.text, "请完整讲解")
+        let fullSystem = try XCTUnwrap(AIHTTPFixture.lastSystem(for: mode))
+        XCTAssertTrue(fullSystem.contains(AIHintTier.full.prompt))
+        XCTAssertFalse(fullSystem.contains(AIHintTier.nudge.prompt))
+        XCTAssertFalse(fullSystem.contains(AIHintTier.check.prompt))
+        XCTAssertEqual(hintInstructionCount(in: fullSystem), 1)
     }
 
     @MainActor
@@ -181,9 +196,11 @@ final class AITransportTests: XCTestCase {
         XCTAssertFalse(retrySystem.contains(AIHintTier.full.prompt))
         XCTAssertEqual(hintInstructionCount(in: retrySystem), 1)
 
-        session.requestHint(.check, attempt: "先换元")
+        session.followUp("先换元", hintLevel: .check)
         try await waitUntilIdle(session)
         XCTAssertEqual(session.record.versions.last?.hintLevel, .check)
+        XCTAssertEqual(session.record.versions.last?.input.last?.text, "先换元")
+        XCTAssertFalse((session.record.versions.last?.input.last?.text ?? "").contains(AIHintTier.check.prompt))
         let checkSystem = try XCTUnwrap(AIHTTPFixture.lastSystem(for: mode))
         XCTAssertTrue(checkSystem.contains(AIHintTier.check.prompt))
         XCTAssertTrue(checkSystem.contains("当前提示层级：\(AIHintTier.check.title)。"))
@@ -191,9 +208,10 @@ final class AITransportTests: XCTestCase {
         XCTAssertFalse(checkSystem.contains(AIHintTier.full.prompt))
         XCTAssertEqual(hintInstructionCount(in: checkSystem), 1)
 
-        session.requestHint(.full)
+        session.followUp("请完整讲解", hintLevel: .full)
         try await waitUntilIdle(session)
         XCTAssertEqual(session.record.versions.last?.hintLevel, .full)
+        XCTAssertEqual(session.record.versions.last?.input.last?.text, "请完整讲解")
         let fullSystem = try XCTUnwrap(AIHTTPFixture.lastSystem(for: mode))
         XCTAssertTrue(fullSystem.contains(AIHintTier.full.prompt))
         XCTAssertTrue(fullSystem.contains("当前提示层级：\(AIHintTier.full.title)。"))
@@ -209,6 +227,14 @@ final class AITransportTests: XCTestCase {
         XCTAssertTrue(followUpSystem.contains(AIHintTier.full.prompt))
         XCTAssertFalse(followUpSystem.contains(AIHintTier.nudge.prompt))
         XCTAssertEqual(hintInstructionCount(in: followUpSystem), 1)
+
+        session.followUp("普通追问", hintLevel: nil)
+        try await waitUntilIdle(session)
+        XCTAssertNil(session.record.versions.last?.hintLevel)
+        XCTAssertEqual(session.record.versions.last?.input.last?.text, "普通追问")
+        let clearedSystem = try XCTUnwrap(AIHTTPFixture.lastSystem(for: mode))
+        XCTAssertFalse(clearedSystem.contains("当前提示层级"))
+        XCTAssertEqual(hintInstructionCount(in: clearedSystem), 0)
     }
 
     @MainActor
@@ -241,7 +267,7 @@ final class AITransportTests: XCTestCase {
         XCTAssertEqual(retrySystem.components(separatedBy: AIHintTier.nudge.prompt).count - 1, 1)
         XCTAssertEqual(hintInstructionCount(in: retrySystem), 1)
 
-        session.requestHint(.full)
+        session.followUp("请完整讲解", hintLevel: .full)
         try await waitUntilIdle(session)
         let fullSystem = try XCTUnwrap(AIHTTPFixture.lastSystem(for: mode))
         XCTAssertTrue(fullSystem.hasPrefix("教学\n\n默认说明\n\n来源引用：旧引用说明"))
@@ -293,6 +319,49 @@ final class AITransportTests: XCTestCase {
         XCTAssertTrue(fullSystem.contains(AIHintTier.full.prompt))
         XCTAssertFalse(fullSystem.contains(AIHintTier.nudge.prompt))
         XCTAssertEqual(hintInstructionCount(in: fullSystem), 1)
+    }
+
+    @MainActor
+    func testExplicitHintLevelOnHomeActionKeepsHomePromptAndUserMessageClean() async throws {
+        let mode = "hint-tier-home"
+        let material = AIMaterial(title: "问 AI", text: "我的问题")
+        let built = AIContextBuilder.build(settings: AISettings(), material: material, action: .home,
+                                           includeDocument: false, learningMemory: LearningMemory(),
+                                           socratic: false, hintLevel: .nudge)
+        XCTAssertTrue(built.system.contains(AISelectionAction.home.prompt))
+        XCTAssertEqual(built.system.components(separatedBy: AIHintTier.nudge.prompt).count - 1, 1)
+
+        let session = AIConversation(title: "问 AI", profile: request(mode).profile, key: "fixture-key",
+                                     system: built.system, initial: try material.message(), client: client(),
+                                     action: .home, hintLevel: .nudge)
+        XCTAssertTrue(session.record.system.contains(AISelectionAction.home.prompt))
+        XCTAssertFalse(session.record.system.contains("当前提示层级"))
+        session.retry()
+        try await waitUntilIdle(session)
+        let firstSystem = try XCTUnwrap(AIHTTPFixture.lastSystem(for: mode))
+        XCTAssertTrue(firstSystem.contains(AISelectionAction.home.prompt))
+        XCTAssertTrue(firstSystem.contains(AIHintTier.nudge.prompt))
+        XCTAssertFalse(session.record.initial.text.contains(AIHintTier.nudge.prompt))
+        XCTAssertEqual(hintInstructionCount(in: firstSystem), 1)
+
+        session.followUp("请继续提示", hintLevel: .step)
+        try await waitUntilIdle(session)
+        XCTAssertEqual(session.record.versions.last?.input.last?.text, "请继续提示")
+        XCTAssertFalse((session.record.versions.last?.input.last?.text ?? "").contains(AIHintTier.step.prompt))
+        let stepSystem = try XCTUnwrap(AIHTTPFixture.lastSystem(for: mode))
+        XCTAssertTrue(stepSystem.contains(AISelectionAction.home.prompt))
+        XCTAssertTrue(stepSystem.contains(AIHintTier.step.prompt))
+        XCTAssertFalse(stepSystem.contains(AIHintTier.nudge.prompt))
+        XCTAssertEqual(hintInstructionCount(in: stepSystem), 1)
+
+        session.followUp("不用提示了，直接回答", hintLevel: nil)
+        try await waitUntilIdle(session)
+        XCTAssertNil(session.record.versions.last?.hintLevel)
+        XCTAssertEqual(session.record.versions.last?.input.last?.text, "不用提示了，直接回答")
+        let clearedSystem = try XCTUnwrap(AIHTTPFixture.lastSystem(for: mode))
+        XCTAssertTrue(clearedSystem.contains(AISelectionAction.home.prompt))
+        XCTAssertFalse(clearedSystem.contains("当前提示层级"))
+        XCTAssertEqual(hintInstructionCount(in: clearedSystem), 0)
     }
 
     @MainActor

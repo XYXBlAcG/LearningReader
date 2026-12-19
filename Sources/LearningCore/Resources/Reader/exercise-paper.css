@@ -21,15 +21,6 @@ li::marker { font-weight:600; }
 img,svg { max-width:100%; }
 img { display:block; height:auto; max-height:220mm; object-fit:contain; margin:8pt auto; break-inside:avoid; }
 .math-source { position:relative; white-space:normal; }
-.math-select-layer {
-  position:absolute; top:0; bottom:0; left:-.45em; right:-.45em;
-  color:transparent; -webkit-text-fill-color:transparent;
-  overflow:hidden; white-space:nowrap;
-  user-select:text; -webkit-user-select:text; pointer-events:none;
-  font-size:1em; line-height:1.2;
-  text-align:justify; text-align-last:justify;
-}
-@media print { .math-select-layer { display:none; } }
 mjx-container[display="true"] { max-width:100%; margin:10pt 0; break-inside:avoid; page-break-inside:avoid; }
 mjx-container svg { max-width:100%; height:auto; min-width:0 !important; }
 table { width:100%; border-collapse:collapse; font-size:10pt; }
@@ -149,4 +140,33 @@ body[data-paper-theme="latex"] .paper-sheet-bubble { border-color:#333; color:#1
 body[data-paper-theme="latex"][data-paper-section-break="true"] #article > section:not(.paper-answers):not(.paper-sheet) > h2 ~ h2,
 body[data-paper-theme="latex"][data-paper-section-break="true"] .paper > section:not(.paper-answers):not(.paper-sheet) > h2 ~ h2 {
   break-before:page; page-break-before:always;
+}
+
+/* ---------- 英语阅读材料 ---------- */
+body .paper-material {
+  font-family:"Iowan Old Style","IowanOldStyle-Roman","Palatino","Songti SC",STSong,serif;
+  font-size:1.04em;
+  line-height:1.76;
+  color:#141414;
+}
+body .paper-material p { line-height:1.76; margin:0 0 7pt; }
+body .paper-material h1,
+body .paper-material h2,
+body .paper-material h3,
+body .paper-material h4,
+body .paper-material h5,
+body .paper-material h6 {
+  font-family:"Iowan Old Style","IowanOldStyle-Roman","Palatino","Songti SC",STSong,serif;
+  color:#141414; font-weight:700; letter-spacing:0; border:0;
+  margin:14pt 0 6pt; padding:0; text-align:left;
+}
+body .paper-material h1 { font-size:1.32em; }
+body .paper-material h2 { font-size:1.2em; }
+body .paper-material h3 { font-size:1.08em; }
+body .paper-material h4,
+body .paper-material h5,
+body .paper-material h6 { font-size:1em; }
+body .paper-material li { line-height:1.7; margin:4pt 0; }
+body .paper-material blockquote {
+  margin:8pt 0; padding-left:12pt; border-left:0.75pt solid #C8C8C8; color:#333;
 }

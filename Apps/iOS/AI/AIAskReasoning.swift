@@ -5,6 +5,7 @@ enum AIAskReasoning: String, CaseIterable, Identifiable {
     case service, none, minimal, low, medium, high, xhigh, max
 
     static let storageKey = "aiAskReasoning"
+    static let explicitKey = "aiAskReasoningExplicit"
     static var defaultSelection: Self { .max }
 
     var id: Self { self }

@@ -63,6 +63,7 @@ struct SyncSettingsView: View {
                     Section("GitHub 账号") {
                         LabeledContent("账号", value: account.isEmpty ? "未登录" : account)
                         Button(account.isEmpty ? "登录 GitHub" : "重新登录 GitHub") { login = true }
+                            .buttonStyle(SecondaryTextButtonStyle())
                     }
                     Section("同步目标") {
                         TextField("仓库 owner/repository", text: $repository)
@@ -105,14 +106,14 @@ struct SyncSettingsView: View {
                             LabeledContent("已保存的目标", value: configuration.folderName)
                         }
                     } else if let configuration = sync.configuration {
-                        LabeledContent("已保存的目标", value: configuration.repository.fullName + " · " + configuration.branch)
+                        LabeledContent("已保存的目标", value: "\(configuration.repository.fullName)（\(configuration.branch)）")
                         if let zone = sync.effectiveTimeZoneID {
                             LabeledContent("同步时区", value: zone)
                         }
                     }
                     if let report = sync.lastConflictReport {
-                        LabeledContent("上次冲突", value: "\(report.conflicts.count) 项 · " +
-                                       report.detectedAt.formatted(date: .abbreviated, time: .shortened))
+                        LabeledContent("上次冲突", value: "\(report.conflicts.count) 项（" +
+                                       report.detectedAt.formatted(date: .abbreviated, time: .shortened) + "）")
                         if let path = report.archivePath {
                             ShareLink(item: URL(fileURLWithPath: path)) {
                                 Label("导出冲突备份", systemImage: "square.and.arrow.up")
@@ -126,13 +127,14 @@ struct SyncSettingsView: View {
                             ? sync.iCloudConfiguration == nil
                             : (account.isEmpty || repository.isEmpty)))
                     if !sync.status.isEmpty { Text(sync.status).font(.caption).foregroundStyle(.secondary) }
-                    if let issue = issue ?? sync.issue { Text(issue).foregroundStyle(.red) }
+                    if let issue = issue ?? sync.issue { Text(issue).foregroundStyle(AppTheme.dangerText) }
                     if let path = sync.externalPath {
                         Button("确认覆盖此文件", role: .destructive) { confirmPath = path }
                             .disabled(sync.syncing)
                     }
                 }
             }
+            .appSettingsChrome()
             .navigationTitle("个人数据同步")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .task {
@@ -190,9 +192,9 @@ struct SyncSettingsView: View {
     private var activeTargetLabel: String {
         switch sync.transport {
         case .iCloud:
-            return sync.iCloudConfiguration.map { "iCloud · " + $0.folderName } ?? "iCloud · 未配置"
+            return sync.iCloudConfiguration.map { "iCloud：" + $0.folderName } ?? "iCloud 未配置"
         case .github:
-            return sync.configuration.map { "GitHub · " + $0.repository.fullName + " · " + $0.branch } ?? "GitHub · 未配置"
+            return sync.configuration.map { "GitHub：" + $0.repository.fullName + " " + $0.branch } ?? "GitHub 未配置"
         }
     }
 
@@ -200,7 +202,7 @@ struct SyncSettingsView: View {
         switch sync.transport {
         case .iCloud:
             if let configuration = sync.configuration {
-                return "GitHub（\(configuration.repository.fullName) · \(configuration.branch)）已保留，切换后继续使用。"
+                return "GitHub（\(configuration.repository.fullName) \(configuration.branch)）已保留，切换后继续使用。"
             }
             return "GitHub 尚未配置。"
         case .github:

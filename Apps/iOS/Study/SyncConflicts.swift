@@ -157,6 +157,7 @@ private struct CanonicalLesson: Encodable {
     let date: Date
     let updatedAt: Date?
     let keywords: String
+    let noteMarkdown: String?
     let attachments: [ClassroomAttachment]
     let drafts: [CanonicalDraft]
     let course: ClassroomInboxCourse?
@@ -170,6 +171,7 @@ private struct CanonicalLesson: Encodable {
         date = lesson.date
         updatedAt = lesson.updatedAt
         keywords = lesson.keywords
+        noteMarkdown = lesson.noteMarkdown
         attachments = lesson.attachments.sorted { $0.id.uuidString < $1.id.uuidString }
         drafts = lesson.drafts.sorted { $0.id.uuidString < $1.id.uuidString }.map(CanonicalDraft.init)
         course = lesson.course

@@ -24,7 +24,7 @@ struct AgentRunSummary {
             parts.append("\(totalTokens) tokens\(usage)")
         }
         if elapsed>0 {parts.append(String(format:"%.1f 秒",elapsed))}
-        return parts.joined(separator:" · ")
+        return parts.joined(separator: "，")
     }
 }
 
@@ -240,7 +240,7 @@ private struct AgentCheckpoint:Codable {
                         }
                         for issue in inspected.issues {
                             let id = checkpoint?.context.recordRepair(issue) ?? ""
-                            steps.append(.init(kind: .error, title: "修复工具调用", detail: "\(id) · \(issue.path)：\(issue.message)"))
+                            steps.append(.init(kind: .error, title: "修复工具调用", detail: "\(id) \(issue.path)：\(issue.message)"))
                         }
                         try persist()
                     }
@@ -272,13 +272,17 @@ private struct AgentCheckpoint:Codable {
                             try Task.checkCancellation();guard generation==token else{return}
                             continue
                         }
-                        phase = .tool(AgentContentRequest.canonicalToolCall(call).tool)
+                        let toolName = AgentContentRequest.canonicalToolCall(call).tool
+                        phase = .tool(toolName)
                         let callID="call_\((checkpoint?.context.exchanges.count ?? 0)+1)"
                         let approval = conversationID.map { id in
-                            ApprovalCenter.AgentRequest(conversationID: id) { [weak self] title in
+                            ApprovalCenter.AgentRequest(conversationID: id, onPrompt: { [weak self] title in
                                 guard let self, self.generation == token else { return }
                                 self.phase = .approval(title)
-                            }
+                            }, onResolved: { [weak self] approved in
+                                guard let self, self.generation == token else { return }
+                                self.phase = approved ? .tool(toolName) : .toolDenied(toolName, "用户拒绝了本次操作。")
+                            })
                         }
                         let outcome: AgentToolResult
                         do {

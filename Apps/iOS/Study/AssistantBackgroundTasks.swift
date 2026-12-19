@@ -61,7 +61,7 @@ final class AssistantBackgroundTasks: ObservableObject {
         var seen = false
         var issue: String?
         var recoverable: Bool?
-        var label: String { destination.kind.title + " · " + state.rawValue }
+        var label: String { destination.kind.title + "：" + state.rawValue }
     }
 
     private struct Lease {
@@ -129,7 +129,7 @@ final class AssistantBackgroundTasks: ObservableObject {
                 Task { @MainActor in self.attach(task, to: id, attempt: attempt) }
             }
             if registered {
-                let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: "知序 · " + destination.kind.title, subtitle: "正在处理")
+                let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: "知序 " + destination.kind.title, subtitle: "正在处理")
                 request.strategy = .fail
                 do { try BGTaskScheduler.shared.submit(request); return attempt }
                 catch { }

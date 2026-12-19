@@ -40,7 +40,7 @@ struct WebBrowserScreen: View {
                 }
                 .padding(24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(.background)
+                .background(AppTheme.surface)
             }
             Menu {
                 if showAssistant {

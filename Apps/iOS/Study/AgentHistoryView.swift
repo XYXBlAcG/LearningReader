@@ -23,12 +23,12 @@ struct AgentHistoryView:View {
                                     Spacer(minLength:8)
                                     Text(report.status.title).font(.caption2).foregroundStyle(statusColor(report.status))
                                 }
-                                Text(report.summary+" · "+report.endedAt.formatted(date:.abbreviated,time:.shortened)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                Text(report.summary+"（"+report.endedAt.formatted(date:.abbreviated,time:.shortened)+"）").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                             }
                         }
                         .swipeActions(edge:.trailing,allowsFullSwipe:false){
                             Button("删除",systemImage:"trash",role:.destructive){deleting=report.id}
-                            Button(archived ? "恢复":"归档",systemImage:archived ? "tray.and.arrow.up":"archivebox"){if store.setArchived(report.id,!archived),!archived{onRemoveFromRecent(report.id)}}.tint(.orange)
+                            Button(archived ? "恢复":"归档",systemImage:archived ? "tray.and.arrow.up":"archivebox"){if store.setArchived(report.id,!archived),!archived{onRemoveFromRecent(report.id)}}.tint(AppTheme.warningText)
                         }
                     }
                 }
@@ -39,11 +39,11 @@ struct AgentHistoryView:View {
             .confirmationDialog("删除此任务及断点？",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}}),titleVisibility:.visible){
                 Button("删除",role:.destructive){if let id=deleting,store.delete(id){onRemoveFromRecent(id)};deleting=nil}
             }message:{Text("已创建的课程文件、笔记和暂存产物会保留。")}
-            .safeAreaInset(edge:.bottom){if let issue=store.issue{Text(issue).font(.caption).foregroundStyle(.red).padding()}}
+            .safeAreaInset(edge:.bottom){if let issue=store.issue{Text(issue).font(.caption).foregroundStyle(AppTheme.dangerText).padding()}}
         }
     }
     private func statusColor(_ status:AgentTaskStatus)->Color {
-        switch status {case .completed:return .green;case .failed:return .orange;case .cancelled:return .secondary}
+        switch status {case .completed:return AppTheme.accentText;case .failed:return AppTheme.dangerText;case .cancelled:return .secondary}
     }
 }
 
@@ -62,7 +62,7 @@ struct AgentReportDetailView:View {
                 Section("结果") { AgentReplyMarkdown(value: result) }
             }
             if let issue=report.issue,!issue.isEmpty {
-                Section("问题") {Text(issue).font(.body).foregroundStyle(.red).textSelection(.enabled)}
+                Section("问题") {Text(issue).font(.body).foregroundStyle(AppTheme.dangerText).textSelection(.enabled)}
             }
             if !report.sources.isEmpty {
                 Section("来源") {

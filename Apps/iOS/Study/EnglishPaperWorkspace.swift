@@ -161,7 +161,7 @@ final class EnglishPaperWorkspace: ObservableObject {
         }
         photoFailures[source.id] = nil
         let started = AssistantBackgroundTasks.shared.start(.init(kind: .englishOCR, id: attemptID, selection: index, resultID: id),
-                    detail: attempt.paper.title + " · 照片转写", input: .englishOCR(pageID: source.id, original: original),
+                    detail: attempt.paper.title + "：照片转写", input: .englishOCR(pageID: source.id, original: original),
                     onEnd: { error in
                         self.photoJobs.remove(source.id)
                         if let error { self.photoFailures[source.id] = error.localizedDescription }
@@ -203,7 +203,7 @@ final class EnglishPaperWorkspace: ObservableObject {
         }) else { return false }
         let context = [question.section.instructions, attempt.paper.material(for: question.section)].compactMap { $0 }.joined(separator: "\n\n")
         return tasks.start(.init(kind: .englishReview, id: attemptID, selection: index, resultID: id),
-                           detail: attempt.paper.title + " · 第 \(question.number) 题", input: .englishGrade(questionID: question.id, answer: answer)) {
+                           detail: attempt.paper.title + "：第 \(question.number) 题", input: .englishGrade(questionID: question.id, answer: answer)) {
             let grade = try await EnglishPaperGrading.grade(item: question.item, context: context, answer: answer, workspace: ai, sessionID: id)
             try Task.checkCancellation()
             try self.update(attemptID) {
@@ -243,7 +243,7 @@ final class EnglishPaperWorkspace: ObservableObject {
             $0.destination.selection == index && $0.state.isActive
         }) else { return false }
         return tasks.start(.init(kind: .englishReview, id: attemptID, selection: index, resultID: id),
-                           detail: attempt.paper.title + " · 阅读开放题",
+                           detail: attempt.paper.title + "：阅读开放题",
                            input: .englishReadingGrade(materialID: materialID, answers: batch.answers)) {
             let grades = try await EnglishPaperGrading.grade(batch, workspace: ai, sessionID: id)
             try Task.checkCancellation()

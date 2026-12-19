@@ -190,7 +190,7 @@ public struct ExplanationContext: Codable, Identifiable, Equatable, Sendable {
         let course = courseName.trimmingCharacters(in: .whitespacesAndNewlines)
         let topic = topic.trimmingCharacters(in: .whitespacesAndNewlines)
         if topic.isEmpty { return course.isEmpty ? "所有课程" : course }
-        return (course.isEmpty || course == "所有课程" ? "" : course + " · ") + topic
+        return (course.isEmpty || course == "所有课程" ? "" : course + "：") + topic
     }
 
     public func matchScore(courseID: String?, topicText: String?) -> Int {
@@ -259,7 +259,7 @@ public struct ExplanationContext: Codable, Identifiable, Equatable, Sendable {
             if !goals.isEmpty { parts.append("当前学习目标：" + goals.map(\.title).joined(separator: "、") + "。") }
             parts += humanitiesFocus.map(\.instruction)
         } else {
-            var lines = goals.isEmpty ? [] : goals.map { "· " + $0.title + "：" + $0.instruction }
+            var lines = goals.isEmpty ? [] : goals.map { "- " + $0.title + "：" + $0.instruction }
             if !lines.isEmpty { lines.insert("当前学习目标：", at: 0) }
             parts = lines + [level.instruction, detail.instruction, approach?.instruction ?? hint.instruction]
         }
@@ -419,7 +419,7 @@ public struct LearnerNote: Codable, Identifiable, Equatable, Sendable {
     }
 
     public var scopeTitle: String {
-        [courseName, topic].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        [courseName, topic].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "：")
     }
 
     var promptLine: String {
@@ -432,11 +432,138 @@ public struct LearnerNote: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+public enum LearnerIdentity: String, Codable, CaseIterable, Sendable {
+    case middleSchool, highSchool, undergraduate, graduate, selfTaught, other
+
+    public var title: String {
+        switch self {
+        case .middleSchool: "初中生"
+        case .highSchool: "高中生"
+        case .undergraduate: "本科生"
+        case .graduate: "研究生"
+        case .selfTaught: "自学者"
+        case .other: "其他学习者"
+        }
+    }
+}
+
+public enum LearnerDetail: String, Codable, CaseIterable, Sendable {
+    case concise, balanced, thorough
+
+    public var title: String {
+        switch self {
+        case .concise: "先给要点"
+        case .balanced: "讲清关键步骤"
+        case .thorough: "完整展开"
+        }
+    }
+
+    public var summary: String {
+        switch self {
+        case .concise: "先给结论和最短思路，细节按需再展开"
+        case .balanced: "先讲思路和关键步骤，再补必要的推导或例子"
+        case .thorough: "完整展开定义、依据和过程，方便独立复习"
+        }
+    }
+
+    var instruction: String {
+        switch self {
+        case .concise: "默认先给核心结论和最短思路，不一次展开所有细节；需要更多时再补充。"
+        case .balanced: "默认先讲清思路与关键步骤，再补充必要的推导或具体例子。"
+        case .thorough: "默认完整展开定义、依据和推导过程，并给出必要的例子，方便独立复习。"
+        }
+    }
+}
+
+public struct LearnerProfile: Codable, Equatable, Sendable {
+    public static let fieldLimit = 80
+    public static let focusLimit = 160
+    public static let noteLimit = 400
+
+    public var identity: LearnerIdentity?
+    public var fieldOfStudy: String
+    public var purposes: [ExplanationGoal]
+    public var focus: String
+    public var detail: LearnerDetail
+    public var note: String
+    public var updatedAt: Date
+
+    public init(identity: LearnerIdentity? = nil, fieldOfStudy: String = "",
+                purposes: [ExplanationGoal] = [], focus: String = "",
+                detail: LearnerDetail = .balanced, note: String = "",
+                updatedAt: Date = Date()) {
+        self.identity = identity
+        self.fieldOfStudy = String(fieldOfStudy.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.fieldLimit))
+        self.purposes = ExplanationGoal.allCases.filter(purposes.contains)
+        self.focus = String(focus.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.focusLimit))
+        self.detail = detail
+        self.note = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.noteLimit))
+        self.updatedAt = updatedAt
+    }
+
+    public var hasContent: Bool {
+        identity != nil || !fieldOfStudy.isEmpty || !purposes.isEmpty || !focus.isEmpty || !note.isEmpty
+    }
+
+    public var instruction: String? {
+        guard hasContent else { return nil }
+        var lines: [String] = []
+        if let identity {
+            let detail = fieldOfStudy.isEmpty ? "" : "；方向或专业：" + fieldOfStudy
+            lines.append("- 学习身份：" + identity.title + detail)
+        } else if !fieldOfStudy.isEmpty {
+            lines.append("- 学习方向或专业：" + fieldOfStudy)
+        }
+        if !purposes.isEmpty {
+            lines.append("- 学习目的：" + purposes.map(\.title).joined(separator: "、"))
+        }
+        if !focus.isEmpty {
+            lines.append("- 当前关注：" + focus)
+        }
+        lines.append("- 讲解偏好：" + detail.instruction)
+        if !note.isEmpty {
+            lines.append("- 补充说明：" + note)
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case identity, fieldOfStudy, purposes, focus, detail, note, updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        identity = try values.decodeIfPresent(LearnerIdentity.self, forKey: .identity)
+        fieldOfStudy = try values.decodeIfPresent(String.self, forKey: .fieldOfStudy) ?? ""
+        purposes = try values.decodeIfPresent([ExplanationGoal].self, forKey: .purposes) ?? []
+        focus = try values.decodeIfPresent(String.self, forKey: .focus) ?? ""
+        detail = try values.decodeIfPresent(LearnerDetail.self, forKey: .detail) ?? .balanced
+        note = try values.decodeIfPresent(String.self, forKey: .note) ?? ""
+        updatedAt = try values.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encodeIfPresent(identity, forKey: .identity)
+        try values.encode(fieldOfStudy, forKey: .fieldOfStudy)
+        try values.encode(purposes, forKey: .purposes)
+        try values.encode(focus, forKey: .focus)
+        try values.encode(detail, forKey: .detail)
+        try values.encode(note, forKey: .note)
+        try values.encode(updatedAt, forKey: .updatedAt)
+    }
+}
+
+public enum LearnerProfileSetup {
+    public static let completionKey = "zhixu.learnerProfileOnboarding.v1"
+}
+
 public struct LearningMemory: Codable, Equatable, Sendable {
     public static let instructionLimit = 1_200
     public static let maximumNotes = 120
 
     public var schemaVersion: Int = 2
+    public var profile: LearnerProfile?
     public var notes: [LearnerNote] = []
     public var contexts: [ExplanationContext] = []
     public var instructions: String = ""
@@ -454,13 +581,14 @@ public struct LearningMemory: Codable, Equatable, Sendable {
     public init() {}
 
     public var activeNotes: [LearnerNote] { notes.filter { !$0.isArchived } }
-    public var isEmpty: Bool { activeNotes.isEmpty && contexts.isEmpty && validatedInstructions == nil }
+    public var hasProfile: Bool { profile?.hasContent == true }
+    public var isEmpty: Bool { activeNotes.isEmpty && contexts.isEmpty && validatedInstructions == nil && !hasProfile }
 
     public func collects(courseID: String?) -> Bool {
         guard let courseID, !courseID.isEmpty else { return true }
         return !excludedCourseIDs.contains(courseID)
     }
-    public var hasPreferences: Bool { !contexts.isEmpty || validatedInstructions != nil }
+    public var hasPreferences: Bool { !contexts.isEmpty || validatedInstructions != nil || hasProfile }
 
     public func notes(kind: LearnerNoteKind) -> [LearnerNote] {
         activeNotes.filter { $0.kind == kind }.sorted { $0.updatedAt > $1.updatedAt }
@@ -488,6 +616,7 @@ public struct LearningMemory: Codable, Equatable, Sendable {
     }
 
     public mutating func clear() {
+        profile = nil
         notes = []
         contexts = []
         instructions = ""
@@ -588,6 +717,9 @@ public struct LearningMemory: Codable, Equatable, Sendable {
     public func learningSection(courseID: String?, courseName: String?, topicText: String?, limit: Int = 6) -> String? {
         guard useInExplanations else { return nil }
         var parts: [String] = []
+        if let profileInstruction = profile?.instruction {
+            parts.append("学习者画像（由本人填写，用于调整讲解的起点、目的和详略）：\n" + profileInstruction)
+        }
         if let context = matchingContext(courseID: courseID, topicText: topicText) {
             parts.append("适用场景：" + context.scopeTitle + "。\n" + context.instruction)
         }
@@ -615,7 +747,7 @@ public struct LearningMemory: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, notes, contexts, instructions, autoConsolidate, useInExplanations,
+        case schemaVersion, profile, notes, contexts, instructions, autoConsolidate, useInExplanations,
              collectPractice, collectEnglish, collectAssessments, collectExplanations, excludedCourseIDs,
              lastConsolidatedAt, lastEvidenceSignature, consolidationCount, autoExtract, lastExtractedAt, extractionCount
     }
@@ -623,6 +755,7 @@ public struct LearningMemory: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try values.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        profile = try values.decodeIfPresent(LearnerProfile.self, forKey: .profile)
         notes = try values.decodeIfPresent([LearnerNote].self, forKey: .notes) ?? []
         contexts = try values.decodeIfPresent([ExplanationContext].self, forKey: .contexts) ?? []
         instructions = try values.decodeIfPresent(String.self, forKey: .instructions) ?? ""
@@ -644,6 +777,7 @@ public struct LearningMemory: Codable, Equatable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(schemaVersion, forKey: .schemaVersion)
+        try values.encodeIfPresent(profile, forKey: .profile)
         try values.encode(notes, forKey: .notes)
         try values.encode(contexts, forKey: .contexts)
         try values.encode(instructions, forKey: .instructions)

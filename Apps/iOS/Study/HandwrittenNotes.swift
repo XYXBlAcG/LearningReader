@@ -264,7 +264,7 @@ struct CatalogNotesSection: View {
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                             if note.id == selectedNoteID {
-                                Image(systemName: "checkmark").foregroundStyle(AppTheme.accent)
+                                Image(systemName: "checkmark").foregroundStyle(AppTheme.accentText)
                             }
                         }
                     }
@@ -462,8 +462,8 @@ struct PageStylePicker: View {
                                     Text(item.title).font(.caption)
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 64)
-                                .background(template == item ? AppTheme.accent.opacity(0.16) : Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-                                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(template == item ? AppTheme.accent : Color.clear, lineWidth: 1.5) }
+                                .background(template == item ? AppTheme.accent.opacity(0.16) : Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: StudyAppearance.radiusControl))
+                                .overlay { RoundedRectangle(cornerRadius: StudyAppearance.radiusControl).strokeBorder(template == item ? AppTheme.accentText : Color.clear, lineWidth: 1.5) }
                             }
                             .buttonStyle(.plain)
                         }
@@ -478,7 +478,7 @@ struct PageStylePicker: View {
                 Section {
                     PaperBackground(page: HandwrittenPage(id: page.id, template: template, color: color, width: page.width, height: page.height))
                         .frame(height: 220)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .clipShape(RoundedRectangle(cornerRadius: StudyAppearance.radiusControl))
                 }
             }
             .navigationTitle("页面样式")
@@ -540,8 +540,7 @@ struct HandwrittenPageView: View {
             .padding(12)
         }
         .frame(width: page.width, height: page.height)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .shadow(color: .black.opacity(0.12), radius: 18, y: 8)
+        .clipShape(RoundedRectangle(cornerRadius: StudyAppearance.radiusSmallCard, style: .continuous))
         .task {
             guard !loaded else { return }
             drawing = store.drawing(for: noteID, page: page.id)

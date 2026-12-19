@@ -71,10 +71,15 @@ struct AppSettingsView: View {
                     }
                 }
                 Section {
-                    NavigationLink("隐私政策") { BetaPrivacySettingsView() }
+                    NavigationLink("隐私与数据") {
+                        BetaPrivacySettingsView(onOpenAI: { ai = true },
+                                                onOpenGitHub: { github = true },
+                                                onOpenSync: { sync = true })
+                    }
                     Button("关于") { about = true }
                 }
             }
+            .appSettingsChrome()
             .navigationTitle("设置")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .sheet(isPresented: $github) { ConnectionView(model: model) }

@@ -5,13 +5,13 @@
   let glossaryView = null;
   let previous = null, pending = null, rendering = null, first = true, scrollTimer;
   let isChat = false;
+  let isTransparentPaper = false;
 
   window.addEventListener('scroll', () => {
     clearTimeout(scrollTimer);
     scrollTimer = setTimeout(() => window.webkit?.messageHandlers?.studyPosition?.postMessage(window.scrollY), 300);
   });
   ReaderSelectionCopy.bind(article);
-  window.ReaderSelectionHighlight?.bind(article);
   if (window.ResizeObserver && window.webkit?.messageHandlers?.studyHeight) {
     new ResizeObserver(() => window.webkit.messageHandlers.studyHeight.postMessage(article.getBoundingClientRect().height + 32)).observe(article);
   }
@@ -86,7 +86,7 @@
     });
     state.quizView = ReaderStudyChoices.mount(state.quiz, items, {
       render: ReaderMarkdown.render,
-      typeset: nodes => MathJax.typesetPromise(nodes).then(() => window.ReaderMathSelection?.decorateAll(nodes)),
+      typeset: nodes => MathJax.typesetPromise(nodes),
       store: {load: () => history, save: value => Object.assign(history, value)},
       onAnswered: (item, attempts) => window.webkit?.messageHandlers?.studyQuiz?.postMessage({...item, attempts})
     });
@@ -132,8 +132,6 @@
       if (mountQuiz(state, message)) changed.push(state.quiz);
     }
     if (changed.length) await MathJax.typesetPromise(changed);
-    window.ReaderMathSelection?.decorateAll(changed);
-    window.ReaderSelectionHighlight?.refresh();
   }
 
   async function run() {
@@ -141,6 +139,11 @@
     while (pending !== null) {
       const next = pending;
       pending = null;
+      const transparentPaper = Boolean(next.transparent);
+      if (transparentPaper !== isTransparentPaper) {
+        isTransparentPaper = transparentPaper;
+        document.documentElement.classList.toggle('paper-transparent', transparentPaper);
+      }
       const following = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 80;
       const position = window.scrollY;
       const chat = Array.isArray(next.messages);
@@ -166,14 +169,12 @@
         article.innerHTML = ReaderMarkdown.render(value);
         ReaderCodeBlocks.enhance(article);
         await MathJax.typesetPromise([article]);
-        window.ReaderMathSelection?.decorate(article);
-        window.ReaderSelectionHighlight?.refresh();
         if (next.glossary) {
           const library = JSON.parse(next.glossary);
           glossaryView = await ReaderGlossaryUI.mount(article, {
             library, mode: next.mode,
             onPresent: ids => window.webkit?.messageHandlers?.studyTerm?.postMessage(ids),
-            typeset: nodes => MathJax.typesetPromise(nodes).then(() => window.ReaderMathSelection?.decorateAll(nodes)),
+            typeset: nodes => MathJax.typesetPromise(nodes),
             onNavigate: note => window.webkit?.messageHandlers?.studyTerm?.postMessage({kind: note.kind, path: note.path, anchor: note.anchor})
           });
         }
@@ -186,8 +187,8 @@
     }
   }
 
-  function update(source, follow = true, position = 0, glossary = '', mode = 'off', streaming = false, messages = null) {
-    pending = {source, follow, position, glossary, mode, streaming, messages};
+  function update(source, follow = true, position = 0, glossary = '', mode = 'off', streaming = false, messages = null, transparent = false) {
+    pending = {source, follow, position, glossary, mode, streaming, messages, transparent};
     if (rendering === null) rendering = run().finally(() => { rendering = null; });
     return rendering;
   }

@@ -1,7 +1,7 @@
 (function(root) {
   'use strict';
   const converter=new TurndownService({headingStyle:'atx',codeBlockStyle:'fenced',bulletListMarker:'-',emDelimiter:'*'});
-  const ignored='button, iframe, canvas, .interactive-embed, .code-toolbar, .question-copy, .study-open, .preview-layout-controls, .preview-divider, .math-select-anchor, mjx-assistive-mml, [data-copy-ignore], [hidden]';
+  const ignored='button, iframe, canvas, .interactive-embed, .code-toolbar, .question-copy, .study-open, .preview-layout-controls, .preview-divider, .ref-bar, .math-select-anchor, mjx-assistive-mml, [data-copy-ignore], [hidden]';
   converter.use(turndownPluginGfm.gfm);
   let mathSources=[];
   converter.addRule('originalMath',{
@@ -28,10 +28,15 @@
     return node;
   }
 
-  function selectionMarkdown(article) {
-    const selection=article.ownerDocument.getSelection();
-    if(!selection?.rangeCount||selection.isCollapsed)return null;
-    const selected=selection.getRangeAt(0);
+  function selectionMarkdown(article, sourceRange = null) {
+    let selected=sourceRange;
+    if(selected){
+      if(selected.collapsed)return null;
+    }else{
+      const selection=article.ownerDocument.getSelection();
+      if(!selection?.rangeCount||selection.isCollapsed)return null;
+      selected=selection.getRangeAt(0);
+    }
     if(!article.contains(selected.startContainer)||!article.contains(selected.endContainer))return null;
     const editable=article.ownerDocument.activeElement;
     if(editable?.matches('input,textarea,[contenteditable="true"]'))return null;
@@ -92,5 +97,5 @@
       pointer=null;
     });
   }
-  root.ReaderSelectionCopy={bind,selectionMarkdown,nodesMarkdown,mathNode};
+  root.ReaderSelectionCopy={bind,selectionMarkdown,nodesMarkdown,mathNode,ignoredSelector:ignored};
 })(window);

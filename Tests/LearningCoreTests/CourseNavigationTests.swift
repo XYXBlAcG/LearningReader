@@ -36,4 +36,15 @@ final class CourseNavigationTests:XCTestCase {
         XCTAssertTrue(expansion.expandedIDs.contains(tree[0].id))
     }
 
+
+    func testContainsAndRevealIgnoreMissingDocument() throws {
+        let index=try CourseNavigationIndex(data:Data(#"{"notes":[{"path":"lessons/a/one.md","label":"A"}],"exercises":[{"path":"practice/two.md","label":"B"}]}"#.utf8))
+        XCTAssertTrue(index.contains(kind:.note,path:"lessons/a/one.md"))
+        XCTAssertFalse(index.contains(kind:.note,path:"lessons/missing.md"))
+        XCTAssertFalse(index.contains(kind:.exercise,path:"lessons/a/one.md"))
+        let tree=index.tree(kind:.note,sectionRoot:"lessons")
+        var expansion=CourseTreeExpansion()
+        expansion.reveal(.init(kind:.note,path:"lessons/missing.md"),in:tree)
+        XCTAssertTrue(expansion.expandedIDs.isEmpty)
+    }
 }

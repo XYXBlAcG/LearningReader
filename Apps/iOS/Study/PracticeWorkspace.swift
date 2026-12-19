@@ -79,10 +79,44 @@ final class PracticeWorkspace:NSObject,ObservableObject,UNUserNotificationCenter
         perform {
             guard let store else {throw CocoaError(.fileReadUnknown)}
             let question=location.question
-            let stem=question.stem+"\n\n"+question.options.map{$0.id+". "+$0.text}.joined(separator:"\n\n")
-            let answer="正确选项："+question.correct.joined(separator:", ")+"\n\n"+question.explanation
-            let id=try store.capture(title:question.concept,question:stem,answer:answer,source:StudySource(courseID:courseID,kind:location.kind.rawValue,path:location.path,anchor:question.id))
-            try store.update(id){$0.mistake=true;$0.scheduled=true}
+            let options=question.options.map {
+                ChoiceOption(id:$0.id,text:$0.text,feedback:$0.feedback.isEmpty ? nil : $0.feedback)
+            }
+            func optionLabel(at position:Int,id:String)->String {
+                let upper=id.uppercased()
+                if upper.count == 1, let scalar=upper.unicodeScalars.first, (65...70).contains(Int(scalar.value)) { return upper }
+                return String(UnicodeScalar(65+min(max(position,0),25))!)
+            }
+            let optionLines=options.enumerated().map { position, option in
+                optionLabel(at:position,id:option.id)+". "+option.text
+            }
+            let stem=question.stem+"\n\n"+optionLines.joined(separator:"\n\n")
+            let correctLabels=question.correct.map { id in
+                if let position=options.firstIndex(where:{$0.id==id}) { return optionLabel(at:position,id:id) }
+                return id
+            }
+            let answer="正确选项："+correctLabels.joined(separator:", ")+"\n\n"+question.explanation
+            let record=ChoicePracticeRecord(id:question.id,
+                                            label:question.concept.isEmpty ? "选择题" : question.concept,
+                                            question:stem,answer:answer,correct:question.correct,attempts:[],
+                                            options:options,
+                                            explanation:question.explanation.isEmpty ? nil : question.explanation,
+                                            concept:question.concept.isEmpty ? nil : question.concept,
+                                            kind:question.type == .multiple ? ChoicePracticeKind.multiple : ChoicePracticeKind.single)
+            let source=StudySource(courseID:courseID,kind:location.kind.rawValue,path:location.path,anchor:question.id)
+            try store.saveChoices([record],source:source,includeNewMistakes:true)
+        }
+    }
+    func recordChoiceAttempt(_ item: PracticeItem, selected: [String], correct: Bool, errorTag: String? = nil) {
+        perform {
+            guard let store else { throw CocoaError(.fileReadUnknown) }
+            try store.recordChoiceAttempt(item.id, selected: selected, correct: correct, errorTag: errorTag)
+        }
+    }
+    func updateLastChoiceErrorTag(_ item: PracticeItem, tag: String?) {
+        perform {
+            guard let store else { throw CocoaError(.fileReadUnknown) }
+            try store.updateLastChoiceErrorTag(item.id, tag: tag)
         }
     }
     func captureKnowledge(id:String,title:String,body:String,courseID:String) {

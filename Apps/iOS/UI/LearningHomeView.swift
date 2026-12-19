@@ -32,6 +32,7 @@ struct LearningHomeView: View {
     @State private var readingWork: Task<Void, Never>?
     @State private var chapter: ChapterReview?
     @State private var todoEditor = false
+    @State private var todoFocusOnAppear = false
     @State private var pendingTodoLink: LearningTodoLink?
     @State private var recommendationMinutes: Int?
     @State private var recommendationRotation = 0
@@ -54,7 +55,13 @@ struct LearningHomeView: View {
                               todoActive: todoActive, todoDone: todoDone, todoReadOnly: todos.isReadOnly,
                               onTodoToggle: toggleTodo, onTodoOpen: { task in
                                   if let link = task.link { openTodoLink(link) }
-                              }, onTodoEditor: { todoEditor = true },
+                              }, onTodoAdd: {
+                                  todoFocusOnAppear = true
+                                  todoEditor = true
+                              }, onTodoEditor: {
+                                  todoFocusOnAppear = false
+                                  todoEditor = true
+                              },
                               onHide: hide, canResumeVocabulary: practice.englishSession?.current != nil,
                               recommendations: recommendations,
                               recommendationMinutes: recommendationMinutes,
@@ -101,13 +108,14 @@ struct LearningHomeView: View {
         .onDisappear { reviewWork?.cancel(); readingWork?.cancel() }
         .sheet(item: $chapter) { item in ChapterReviewEditor(source: item.source, existing: item, journal: journal, onRead: { onOpen(item.source) }) }
         .sheet(isPresented: $todoEditor, onDismiss: {
+            todoFocusOnAppear = false
             if let link = pendingTodoLink {
                 pendingTodoLink = nil
                 openTodoLink(link)
             }
         }) {
             NavigationStack {
-                LearningTodoView(linkOptions: todoLinkOptions) { link in
+                LearningTodoView(linkOptions: todoLinkOptions, focusDraftOnAppear: todoFocusOnAppear) { link in
                     pendingTodoLink = link
                     todoEditor = false
                 }
@@ -173,7 +181,12 @@ struct LearningHomeView: View {
             }
             return nil
         }()
+        let courseTitles = Dictionary(uniqueKeysWithValues: model.library.sources.map { ($0.id, $0.title) })
+        let documentTitles = Dictionary((model.snapshot?.course.documents ?? []).map { document in
+            ([courseID, document.kind.rawValue, document.path].joined(separator: ":"), documentTitle(document.path))
+        }, uniquingKeysWith: { first, _ in first })
         return StudyRecommendationEngine.make(.init(items: practice.items, documents: documents,
+                                                   courseTitles: courseTitles, documentTitles: documentTitles,
                                                    recentDocumentKeys: recent, chaptersDue: chapters,
                                                    englishDue: dashboard.review.englishDue,
                                                    classroomDrafts: classroomDraftCount,
@@ -340,7 +353,7 @@ struct ChapterReviewEditor: View {
                         }
                     }
                 }
-                if let issue = journal.issue { Text(issue).foregroundStyle(.red) }
+                if let issue = journal.issue { Text(issue).foregroundStyle(AppTheme.dangerText) }
             }
             .navigationTitle("章节回顾")
             .toolbar {

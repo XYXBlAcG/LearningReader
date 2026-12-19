@@ -31,7 +31,19 @@ let outlineOpen = savedOutline === null
 let rightPanel = readerStorage.getItem("reader_right_panel") || "outline";
 let outlineWidth = parseFloat(readerStorage.getItem("reader_outline_width") || "420") || 420;
 let restoreScrollTop = 0;
+let activeHeadingID = null;
+let headingMetrics = [];
+const outlineButtons = new Map();
+let cachedMaxScrollTop = 0;
+let scrollMetricsValid = false;
+let articleMetricsObserver = null;
+let scrollFrame = 0;
 let scrollSaveTimer = 0;
+let headingPublishTimer = 0;
+let headingPublishPending = false;
+let lastScrollAt = 0;
+let progressScale = -1;
+let nativeProgressKey = "";
 let graphView = null;
 let studyQuestions=[];
 const navigation = new ReaderNavigation(history, readerStorage, readerSessionStorage);
@@ -68,7 +80,7 @@ function updateNavigation() {
     button.className = 'history-item';
     const title = document.createElement('span');title.textContent = label;
     const detail = document.createElement('small');
-    detail.textContent = `${record.kind === 'note' ? '笔记' : '练习'} · ${record.path.split('/')[0]} · ${new Date(record.time).toLocaleString('zh-CN')}${file ? '' : ' · 文件已不存在'}`;
+    detail.textContent = `${record.kind === 'note' ? '笔记' : '练习'}：${record.path.split('/')[0]}，${new Date(record.time).toLocaleString('zh-CN')}${file ? '' : '（文件已不存在）'}`;
     button.append(title, detail);
     button.onclick = () => {
       $('historyPanel').hidePopover();
@@ -84,13 +96,16 @@ let mathTypesetQueue = Promise.resolve();
 let checkpointView=null;
 let choiceView=null;
 let choiceReviewPosted=false;
-let glossaryView=null,glossaryGeneration=0;
+let glossaryView=null,glossaryGeneration=0,vocabularyView=null,vocabularyGeneration=0;
+const nativeTermPanels=Boolean(window.READER_NATIVE_PANELS||window.READER_NATIVE_TERM_PANELS);
 const glossaryReady=appearancePreview ? null : fetch(DATA_SOURCE.glossaryUrl()).then(response=>{if(!response.ok)throw new Error('HTTP '+response.status);return response.json();}).then(data=>({data}),error=>({error}));
+const vocabularyReady=appearancePreview ? null : fetch(DATA_SOURCE.vocabularyUrl()).then(response=>{if(!response.ok)throw new Error('HTTP '+response.status);return response.json();}).then(data=>({data}),error=>({error}));
 let glossaryMode=window.READER_GLOSSARY_MODE||readerStorage.getItem('reader_glossary_mode')||'once';
 $('glossaryMode').value=glossaryMode;
 function changeGlossaryMode(value){
   glossaryMode=value;readerStorage.setItem('reader_glossary_mode',value);$('glossaryMode').value=value;
-  if($('article').firstElementChild)attachGlossary($('article').firstElementChild);
+  const article=$('article').firstElementChild;
+  if(article) attachGlossary(article).then(()=>{if(article.isConnected && article.ownerDocument.contains(article))return attachVocabulary(article);});
   hostBridge?.publish();
 }
 $('glossaryMode').onchange=()=>changeGlossaryMode($('glossaryMode').value);
@@ -103,12 +118,28 @@ async function attachGlossary(article){
   try{
     const result=await glossaryReady;if(result.error)throw result.error;
     if(ticket!==glossaryGeneration||!article.isConnected)return;
-    const view=await ReaderGlossaryUI.mount(article,{library:result.data,mode:glossaryMode,typeset,onPresent:window.READER_NATIVE_PANELS?ids=>window.webkit.messageHandlers.mathReader.postMessage({type:'glossary',ids}):null,onPresentLibrary:window.READER_NATIVE_PANELS?()=>window.webkit.messageHandlers.mathReader.postMessage({type:'glossary',ids:[]}):null,onModeChange:changeGlossaryMode,onNavigate:note=>selectFile(note.kind,note.path,note.anchor)});
+    const view=await ReaderGlossaryUI.mount(article,{library:result.data,mode:glossaryMode,typeset,onPresent:nativeTermPanels?ids=>window.webkit?.messageHandlers?.mathReader?.postMessage({type:'glossary',ids}):null,onPresentLibrary:nativeTermPanels?()=>window.webkit?.messageHandlers?.mathReader?.postMessage({type:'glossary',ids:[]}):null,onModeChange:changeGlossaryMode,onNavigate:note=>selectFile(note.kind,note.path,note.anchor)});
     if(ticket!==glossaryGeneration||!article.isConnected){view.dispose();return;}
     glossaryView=view;
   }catch(error){
     if(ticket!==glossaryGeneration||!article.isConnected)return;
     const message=document.createElement('p');message.className='glossary-error err';message.textContent='术语库读取失败：'+error.message;article.prepend(message);
+  }
+}
+async function attachVocabulary(article){
+  if (appearancePreview) return;
+  const ticket=++vocabularyGeneration;
+  vocabularyView?.dispose();vocabularyView=null;
+  try{
+    const result=await vocabularyReady;if(result.error)throw result.error;
+    if(ticket!==vocabularyGeneration||!article.isConnected)return;
+    if(!window.ReaderVocabularyUI)throw new Error('词汇标注模块未加载');
+    const view=window.ReaderVocabularyUI.mount(article,{library:result.data,onPresent:nativeTermPanels?ids=>window.webkit?.messageHandlers?.mathReader?.postMessage({type:'vocabulary',ids}):null});
+    if(ticket!==vocabularyGeneration||!article.isConnected){view?.dispose?.();return;}
+    vocabularyView=view;
+  }catch(error){
+    if(ticket!==vocabularyGeneration||!article.isConnected)return;
+    console.warn('词汇表读取失败：',error);
   }
 }
 
@@ -118,14 +149,12 @@ function escHtml(s) {
 }
 
 ReaderSelectionCopy.bind($('article'));
-window.ReaderSelectionHighlight?.bind($('article'));
 
 function typeset(nodes = [$("article"), $("outline")]) {
   if (window.MathJax && MathJax.typesetPromise) {
     mathTypesetQueue = mathTypesetQueue
       .then(() => MathJax.typesetPromise(nodes))
-      .then(() => window.ReaderMathSelection?.decorateAll(nodes))
-      .then(() => window.ReaderSelectionHighlight?.refresh())
+      .then(() => { invalidateScrollMetrics(); })
       .then(() => scheduleAnnotationRefresh())
       .catch((e) => console.warn("MathJax:", e));
     return mathTypesetQueue;
@@ -203,7 +232,8 @@ function postChoiceReview(force){
       request: item.request,
       selected: item.selected,
       correct: item.correct,
-      attempts: item.attempts
+      attempts: item.attempts,
+      comparison: item.comparison
     }))
   });
 }
@@ -221,12 +251,15 @@ async function renderMarkdown(md, anchor = "", snapshot = null) {
   const isExercise = active && active.kind === "exercise";
   const html = ReaderMarkdown.render(linkedSource, source => isExercise ? ReaderExerciseCopy.formatSubquestions(source) : source);
   const proseClass = isExercise ? "prose exercise-prose" : "prose";
-  glossaryView?.dispose();glossaryView=null;
+  glossaryView?.dispose();glossaryView=null;vocabularyView?.dispose();vocabularyView=null;
   ReaderProblemPreviews.dispose();
   checkpointView?.dispose();
   choiceView?.dispose();choiceView=null;
   $("article").innerHTML = '<div class="' + proseClass + '">' + html + "</div>";
+  activeHeadingID = null;
   const owner=active,article=$("article").firstElementChild;
+  observeArticleMetrics(article);
+  invalidateScrollMetrics();
   try{
     const view=await ReaderCheckpointUI.mount(article,{courseID:window.READER_SOURCE_ID||location.origin,typeset});
     if(owner!==active||!article.isConnected){view.dispose();return;}
@@ -269,10 +302,10 @@ async function renderMarkdown(md, anchor = "", snapshot = null) {
     assessment.dataset.questionID=item.id;
     assessment.onclick=()=>openReferenceStudy(assessment,item.id,'assessment');
     actions.append(assessment);
-    if(/\\int(?![a-z])|不定积分/.test(item.request)){
+    if(ReaderStudyQuestions.isIndefiniteIntegral(item.request)){
       const menu=document.createElement('button');menu.type='button';menu.className='question-copy';
       copy?.remove();
-      ReaderIOSPresentation.actionIcon(menu,'copy');
+      ReaderIOSPresentation.actionIcon(menu,'more');
       menu.setAttribute('aria-label','题目操作');
       menu.onclick=()=>openReferenceStudy(menu,item.id,'questionActions');
       actions.append(menu);
@@ -287,16 +320,18 @@ async function renderMarkdown(md, anchor = "", snapshot = null) {
   ReaderCodeBlocks.enhance($("article"));
   enhanceLocalMedia($("article"));
   setupCollapsibleReferences($("article"));
-  if (snapshot) for (const button of $('article').querySelectorAll('.ref-toggle')) {
-    if (snapshot.references?.includes(button.textContent.trim())) {
-      button.classList.add('open');button.nextElementSibling.classList.add('open');
-      if(window.READER_NATIVE_PANELS){const body=button.nextElementSibling,inline=body.nextElementSibling;if(inline?.hasAttribute('aria-expanded'))ReaderIOSPresentation.reference(inline,body,true);}
+  if (snapshot) {
+    const savedReferences = new Set((snapshot.references || []).map(normalizedReferenceLabel));
+    for (const button of $('article').querySelectorAll('.ref-toggle')) {
+      const body = referenceBody(button);
+      if (body && savedReferences.has(normalizedReferenceLabel(button.textContent))) setReferenceOpen(button, body, true);
     }
   }
   ReaderProblemPreviews.enhance($("article"));
   setupHeadings($("article"));
   await typeset();
   await attachGlossary(article);
+  await attachVocabulary(article);
   refreshAnnotations();
   if(owner!==active||!article.isConnected)return;
   await new Promise((resolve) => requestAnimationFrame(() => {
@@ -464,39 +499,107 @@ function headingId(text, used) {
 function setupHeadings(root) {
   const list = $("outlineList");
   list.innerHTML = "";
+  outlineButtons.clear();
   const used = new Set();
   const headings = [...root.querySelectorAll(".prose h1, .prose h2, .prose h3, .prose h4")];
   headings.forEach((h) => {
     const content = h.cloneNode(true);
     content.querySelectorAll("button").forEach((button) => button.remove());
     h.id = headingId(content.textContent, used);
+    const title = window.ReaderIOSPresentation ? ReaderIOSPresentation.outlineTitle(h) : content.textContent.trim();
     const b = document.createElement("button");
     b.className = "outline-item level-" + h.tagName[1];
-    b.innerHTML = content.innerHTML;
+    b.textContent = title;
+    b.title = title;
+    b.setAttribute("aria-label", title);
     b.dataset.target = h.id;
     b.onclick = () => selectFile(active.kind, active.path, h.id);
+    outlineButtons.set(h.id, b);
     list.appendChild(b);
   });
   list.classList.toggle("empty", headings.length < 2);
+  invalidateScrollMetrics();
+}
+
+function invalidateScrollMetrics() {
+  scrollMetricsValid = false;
+}
+
+function observeArticleMetrics(article) {
+  if (!window.ResizeObserver || !article) return;
+  articleMetricsObserver?.disconnect();
+  const content = article.matches?.(".prose") ? article : article.querySelector(".prose");
+  if (!content) return;
+  articleMetricsObserver = new ResizeObserver(() => invalidateScrollMetrics());
+  articleMetricsObserver.observe(content);
+}
+
+function ensureScrollMetrics() {
+  if (scrollMetricsValid) return;
+  const article = $("article");
+  if (!article) return;
+  const scrollTop = article.scrollTop;
+  cachedMaxScrollTop = Math.max(0, article.scrollHeight - article.clientHeight);
+  headingMetrics = [...article.querySelectorAll(".prose h1[id], .prose h2[id], .prose h3[id], .prose h4[id]")].map((h) => ({
+    id: h.id,
+    trigger: h.getBoundingClientRect().top + scrollTop - 110,
+  }));
+  scrollMetricsValid = true;
+}
+
+function publishNativeReadingProgress(value) {
+  if (!window.READER_NATIVE_TERM_PANELS) return;
+  const path = active?.path || "";
+  const rounded = Math.round(Math.min(1, Math.max(0, value)) * 100);
+  const key = path + ":" + rounded;
+  if (key === nativeProgressKey) return;
+  nativeProgressKey = key;
+  try {
+    window.webkit?.messageHandlers?.mathReader?.postMessage({ type: "readingProgress", value: rounded / 100, path });
+  } catch {}
 }
 
 function updateReadingProgress() {
+  ensureScrollMetrics();
   const article = $("article");
-  const max = article.scrollHeight - article.clientHeight;
-  const value = max > 0 ? Math.min(1, article.scrollTop / max) : 1;
-  $("readingProgress").firstElementChild.style.width = (value * 100).toFixed(1) + "%";
+  const value = cachedMaxScrollTop > 0
+    ? Math.min(1, Math.max(0, article.scrollTop / cachedMaxScrollTop))
+    : 1;
+  publishNativeReadingProgress(value);
+  const rounded = Math.round(value * 10000) / 10000;
+  if (rounded === progressScale) return;
+  progressScale = rounded;
+  const bar = $("readingProgress").firstElementChild;
+  if (bar) bar.style.transform = "scaleX(" + rounded.toFixed(4) + ")";
+}
+
+function flushHeadingPublish() {
+  headingPublishTimer = 0;
+  if (!headingPublishPending) return;
+  const elapsed = Date.now() - lastScrollAt;
+  if (elapsed < 160) {
+    headingPublishTimer = setTimeout(flushHeadingPublish, 160 - elapsed);
+    return;
+  }
+  headingPublishPending = false;
+  hostBridge?.publish();
 }
 
 function updateActiveHeading() {
-  const headings = [...$("article").querySelectorAll(".prose h1[id], .prose h2[id], .prose h3[id], .prose h4[id]")];
-  let current = headings[0];
-  for (const h of headings) {
-    if (h.getBoundingClientRect().top <= 110) current = h;
+  ensureScrollMetrics();
+  const article = $("article");
+  let current = headingMetrics[0] || null;
+  for (const item of headingMetrics) {
+    if (article.scrollTop >= item.trigger) current = item;
     else break;
   }
-  document.querySelectorAll(".outline-item").forEach((b) => {
-    b.classList.toggle("active", !!current && b.dataset.target === current.id);
-  });
+  const nextID = current ? current.id : null;
+  if (nextID === activeHeadingID) return;
+  if (activeHeadingID) outlineButtons.get(activeHeadingID)?.classList.remove("active");
+  if (nextID) outlineButtons.get(nextID)?.classList.add("active");
+  activeHeadingID = nextID;
+  headingPublishPending = true;
+  if (!headingPublishTimer) headingPublishTimer = setTimeout(flushHeadingPublish, 180);
 }
 
 function scrollKey(item = active) {
@@ -563,11 +666,27 @@ function moveFile(delta) {
 }
 
 /* ---------- 参考答案自动收起（点击展开） ---------- */
+function normalizedReferenceLabel(value) {
+  return String(value || "").trim()
+    .replace(/^打开(.+)对照$/, "$1")
+    .replace(/^(展开|收起)参考答案$/, "参考答案");
+}
+function referenceBody(button) {
+  const bar = button.closest && button.closest(".ref-bar");
+  return bar ? bar.nextElementSibling : button.nextElementSibling;
+}
+function setReferenceOpen(button, body, open) {
+  if (!button || !body) return;
+  body.classList.toggle("open", open);
+  button.classList.toggle("open", open);
+  button.setAttribute("aria-expanded", String(open));
+}
 function setupCollapsibleReferences(root) {
   const headings = [...root.querySelectorAll("h1, h2, h3, h4")];
   headings.forEach((h, index) => {
     if (!/^参考/.test((h.textContent || "").trim())) return;
     const level = +h.tagName[1];
+    const label = (h.textContent || "").trim();
     const body = document.createElement("div");
     body.className = "ref-body";
     body.id = "reference-body-" + index;
@@ -578,27 +697,70 @@ function setupCollapsibleReferences(root) {
       el = next;
     }
     const btn = document.createElement("button");
+    btn.type = "button";
     btn.className = "ref-toggle";
     btn.setAttribute("aria-controls", body.id);
     btn.setAttribute("aria-expanded", "false");
-    btn.innerHTML = '<span class="caret" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none"><path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>' +
-      escHtml((h.textContent || "").trim()) + "</span>";
-    btn.onclick = async () => {
-      if(window.READER_NATIVE_PANELS && studyQuestions.length){await openReferenceStudy(btn);return;}
-      const open = body.classList.toggle("open");
-      btn.classList.toggle("open", open);
-      btn.setAttribute("aria-expanded", String(open));
+    btn.innerHTML = '<span class="caret" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none"><path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="ref-label">' +
+      escHtml(label) + "</span>";
+    btn.onclick = () => {
+      setReferenceOpen(btn, body, !body.classList.contains("open"));
       saveScroll();
     };
-    if(window.READER_NATIVE_PANELS){
-      if(studyQuestions.length)btn.querySelector('span:last-child').textContent='打开'+h.textContent.trim()+'对照';
-      const inline=document.createElement('button');inline.type='button';inline.className='text-btn';ReaderIOSPresentation.reference(inline,body,false);
-      inline.onclick=()=>{ReaderIOSPresentation.reference(inline,body,!body.classList.contains('open'));saveScroll();};
-      h.after(inline);
+    const bar = document.createElement("div");
+    bar.className = "ref-bar";
+    bar.append(btn);
+    if (window.READER_NATIVE_PANELS && studyQuestions.length) {
+      const compare = document.createElement("button");
+      compare.type = "button";
+      compare.className = "text-btn ref-compare";
+      compare.textContent = "逐题对照";
+      compare.setAttribute("aria-label", "逐题对照" + label);
+      compare.onclick = () => openReferenceStudy(compare);
+      bar.append(compare);
     }
-    h.replaceWith(btn);
-    btn.after(body);
+    h.replaceWith(bar);
+    bar.after(body);
   });
+}
+
+async function locateHeading(anchor) {
+  const target = anchor ? document.getElementById(anchor) : null;
+  if (!target) return false;
+  target.scrollIntoView({ behavior: "instant", block: "start" });
+  updateReadingProgress();
+  updateActiveHeading();
+  return true;
+}
+
+async function openHostDocument(payload) {
+  const kind = payload?.kind;
+  const path = documentPaths[kind]?.[payload?.path] || payload?.path;
+  if (!["note", "exercise"].includes(kind) || !(kind === "note" ? FILES.notes : FILES.exercises).some(file => file.path === path)) {
+    showNavigationError("原题文件已移除或不可用，已保存的讲解仍可阅读。");
+    return false;
+  }
+  const anchor = payload?.anchor || "";
+  if (active && active.kind === kind && active.path === path) {
+    if (!anchor) {
+      $("article").scrollTop = 0;
+      updateReadingProgress();
+      updateActiveHeading();
+      return true;
+    }
+    if (!await locateHeading(anchor)) {
+      showNavigationError("未找到该目录位置，仍停留在当前页。");
+      return false;
+    }
+    return true;
+  }
+  const ok = await selectFile(kind, path, anchor);
+  if (!ok) return false;
+  if (anchor && !document.getElementById(anchor)) {
+    showNavigationError("未找到该目录位置，已打开本篇开头。");
+    return false;
+  }
+  return true;
 }
 
 async function selectFile(kind, path, anchor = "", options = {}) {
@@ -652,8 +814,9 @@ async function selectFile(kind, path, anchor = "", options = {}) {
       } finally { documentRendering = false; }
     });
     await documentRenderQueue;
+    return true;
   } catch (e) {
-    if (request !== navigationRequest || e.name === 'AbortError') return;
+    if (request !== navigationRequest || e.name === 'AbortError') return false;
     if (options.traversal) {
       active = null;
       ReaderProblemPreviews.dispose();
@@ -666,6 +829,7 @@ async function selectFile(kind, path, anchor = "", options = {}) {
     }
     showNavigationError(String(e.message || e));
     updateNavigation();
+    return false;
   } finally {
     if (request === navigationRequest) $('article').removeAttribute('aria-busy');
   }
@@ -944,10 +1108,17 @@ function fontScale() {
 }
 
 function setZoom(v) {
-  zoom = Math.min(1.6, Math.max(0.7, v));
-  document.documentElement.style.setProperty("--fs", (17 * zoom * fontScale()).toFixed(1) + "px");
-  $("zoomVal").textContent = Math.round(zoom * 100) + "%";
-  readerStorage.setItem("reader_zoom", String(zoom));
+  const nextZoom = Math.min(1.6, Math.max(0.7, v));
+  const nextFontSize = (17 * nextZoom * fontScale()).toFixed(1) + "px";
+  const zoomChanged = nextZoom !== zoom;
+  const fontSizeChanged = document.documentElement.style.getPropertyValue("--fs") !== nextFontSize;
+  zoom = nextZoom;
+  const zoomLabel = Math.round(zoom * 100) + "%";
+  if ($("zoomVal").textContent !== zoomLabel) $("zoomVal").textContent = zoomLabel;
+  if (!zoomChanged && !fontSizeChanged) return;
+  if (fontSizeChanged) document.documentElement.style.setProperty("--fs", nextFontSize);
+  invalidateScrollMetrics();
+  if (zoomChanged) readerStorage.setItem("reader_zoom", String(zoom));
   hostBridge?.publish();
 }
 window.addEventListener("reader-typography", () => setZoom(zoom));
@@ -967,6 +1138,7 @@ function setImmersive(on) {
   document.body.classList.toggle("immersive", on);
   $("exitImmersive").classList.toggle("show", on);
   readerStorage.setItem("reader_immersive", on ? "1" : "0");
+  invalidateScrollMetrics();
   updateFocusParagraph(true);
   hostBridge?.publish();
 }
@@ -977,6 +1149,7 @@ function setFocusParagraph(on) {
   const toggle = $("focusParagraphToggle");
   if (toggle) { toggle.classList.toggle("active", on); toggle.setAttribute("aria-pressed", on ? "true" : "false"); }
   readerStorage.setItem("reader_focus_paragraph", on ? "1" : "0");
+  invalidateScrollMetrics();
   updateFocusParagraph(true);
   hostBridge?.publish();
 }
@@ -1244,15 +1417,22 @@ window.addEventListener("resize", () => {
     if (document.body.classList.contains("native-desktop")) return;
     applySidebar();
     if (!window.matchMedia("(max-width: 1160px)").matches) setOutlineWidth(outlineWidth);
+    invalidateScrollMetrics();
   });
 });
 $("article").addEventListener("scroll", () => {
-  updateReadingProgress();
-  updateActiveHeading();
-  if (focusParagraph) scheduleFocusParagraph();
+  if (!scrollFrame) {
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0;
+      lastScrollAt = Date.now();
+      updateReadingProgress();
+      updateActiveHeading();
+      if (focusParagraph) scheduleFocusParagraph();
+    });
+  }
   clearTimeout(scrollSaveTimer);
   scrollSaveTimer = setTimeout(saveScroll, 180);
-});
+}, { passive: true });
 window.addEventListener("beforeunload", saveScroll);
 
 /* ---------- 初始化 ---------- */
@@ -1294,7 +1474,7 @@ hostBridge = ReaderHostBridge.install({
   selectionDetail: () => {
     const value=ReaderExplanation.course(active, $('article'), $('crumb')?.textContent?.trim()||'');
     if(!value)return null;
-    return {text:value.text, prefix:value.prefix, suffix:value.suffix, anchor:value.anchor};
+    return {text:value.text, prefix:value.prefix, suffix:value.suffix, anchor:value.anchor, context:value.context||''};
   },
   search: query => ReaderSearch.searchSections(SEARCH_SECTIONS,query),
   read: () => ({
@@ -1304,7 +1484,8 @@ hostBridge = ReaderHostBridge.install({
     pinnedKeys:pinnedFiles,
     canUndoHistory:!!navigation.deleted,
     searchStatus:searchState,
-    outlineItems:[...$('article').querySelectorAll('h1[id],h2[id],h3[id],h4[id]')].map(item=>({id:item.id,title:window.READER_NATIVE_PANELS?ReaderIOSPresentation.outlineTitle(item):item.textContent,level:Number(item.tagName.slice(1))})),
+    activeOutlineID:activeHeadingID,
+    outlineItems:[...$('article').querySelectorAll('h1[id],h2[id],h3[id],h4[id]')].map(item=>({id:item.id,title:window.ReaderIOSPresentation?ReaderIOSPresentation.outlineTitle(item):item.textContent.trim(),level:Number(item.tagName.slice(1))})),
     canBack: navigation.canBack, canForward: navigation.canForward,
     pinned: !!active && pinnedFiles.includes(PINNED_FILES.documentKey(active.kind, active.path)),
     counterpart: active && findCounterpart(active.kind, active.path) ? (active.kind === 'note' ? '对应题目' : '对应笔记') : '',
@@ -1344,25 +1525,21 @@ hostBridge = ReaderHostBridge.install({
       case 'previous': moveFile(-1); break;
       case 'next': moveFile(1); break;
       case 'clearHistory': navigation.clear(); updateNavigation(); break;
+      case 'redoChoices':
       case 'resetChoices': {
         const path = payload?.path || active?.path;
         if (!path) break;
-        choiceStore(path).save({});
         if (active?.path === path && active.kind === 'exercise') {
           const top = $('article').scrollTop;
-          renderMarkdown(active.source || '', '').then(() => { $('article').scrollTop = top; });
+          choiceView?.resetAll?.();
+          requestAnimationFrame(() => { $('article').scrollTop = top; });
         }
         break;
       }
       case 'deleteHistory': navigation.remove(payload?.kind,payload?.path); updateNavigation(); break;
       case 'undoHistory': navigation.undo(); updateNavigation(); break;
       case 'discardHistoryUndo': navigation.deleted=null; break;
-      case 'openDocument': {
-        const kind=payload?.kind,path=documentPaths[kind]?.[payload?.path]||payload?.path;
-        if (['note','exercise'].includes(kind) && (kind === 'note' ? FILES.notes : FILES.exercises).some(file=>file.path===path)) selectFile(kind,path,payload.anchor || '');
-        else showNavigationError('原题文件已移除或不可用，已保存的讲解仍可阅读。');
-        break;
-      }
+      case 'openDocument': return openHostDocument(payload);
       case 'pinDocument':
         if (['note','exercise'].includes(payload?.kind) && (payload.kind === 'note' ? FILES.notes : FILES.exercises).some(file=>file.path===payload.path)) {
           toggleDocumentPin(payload.kind,payload.path);
@@ -1387,7 +1564,9 @@ if (hostBridge) {
 }
 
 if (appearancePreview) {
-  document.body.classList.add("native-reader", "native-host", "reader-appearance-preview");
+  const classes = ["native-reader", "native-host", "reader-appearance-preview"];
+  if (window.READER_APPEARANCE_MAC) classes.push("native-desktop");
+  document.body.classList.add(...classes);
   const renderSample = async () => {
     await window.MathJax?.startup?.promise;
     await renderMarkdown(window.READER_APPEARANCE_PREVIEW);

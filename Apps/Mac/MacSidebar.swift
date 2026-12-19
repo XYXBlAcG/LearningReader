@@ -26,12 +26,16 @@ struct MacSidebar: View {
     @Binding var selection: MacSidebarSelection?
     @State private var expansion = CourseTreeExpansion()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @EnvironmentObject private var relay: MacRelayService
+    var onOpenTasks: () -> Void = {}
     var onAddCourse: () -> Void
     var onSelectCourse: (CourseSource) -> Void
     var onRefreshCourse: (CourseSource) -> Void = { _ in }
     var onRemoveCourse: (CourseSource) -> Void = { _ in }
     var onRetrySync: () -> Void = {}
     var onOpen: (ReaderDocumentTarget) -> Void
+    var onOpenPDF: () -> Void = {}
+    var onOpenWeb: () -> Void = {}
 
     private var disclosureAnimation: Animation? {
         reduceMotion ? nil : .smooth(duration: 0.2)
@@ -51,11 +55,10 @@ struct MacSidebar: View {
             .padding(.vertical, 8)
             .background(.bar)
             row
-        } else {
-            let failure = lastSyncFailure ?? ""
-            let row = HStack(spacing: 6) {
+        } else if let failure = lastSyncFailure {
+            HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(StudyAppearance.warningText)
                 Text("同步失败")
                     .font(.caption)
                     .lineLimit(1)
@@ -67,13 +70,77 @@ struct MacSidebar: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(.bar)
-            row
+        } else {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(StudyAppearance.appAccent)
+                Text(status.isEmpty ? "已同步" : status)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .help(status)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.bar)
         }
     }
 
     var body: some View {
         ScrollViewReader { proxy in
             List(selection: $selection) {
+                Section {
+                    Button {
+                        onOpenPDF()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Label("单文件 PDF", systemImage: "doc.richtext")
+                            Spacer(minLength: 0)
+                            Text("不建仓库")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("打开本地单文件 PDF，框选截图问 AI 并记住阅读位置")
+                    Button {
+                        onOpenWeb()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Label("网页阅读", systemImage: "globe")
+                            Spacer(minLength: 0)
+                            Text("标注提问")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("阅读网址或本地 HTML，支持高亮、下划线、笔记和选中文字提问")
+                    Button {
+                        onOpenTasks()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Label("任务与接力", systemImage: "terminal")
+                            Spacer(minLength: 0)
+                            if relay.activeCount > 0 {
+                                Text("\(relay.activeCount)")
+                                    .font(.caption2.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(StudyAppearance.primaryForeground)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(StudyAppearance.primaryFill, in: Capsule())
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("任务中心（本机课程任务与来自 iPhone 的接力）")
+                }
+
                 Section("课程") {
                     ForEach(sources) { source in
                         courseRow(source)
@@ -109,8 +176,15 @@ struct MacSidebar: View {
                 }
             }
             .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .background {
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                    StudyAppearance.macSidebar
+                }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if syncing || lastSyncFailure != nil {
+                if syncing || lastSyncFailure != nil || (selectedCourseID != nil && !isLoadingTOC && !status.isEmpty) {
                     syncFooter
                 }
             }
@@ -125,6 +199,7 @@ struct MacSidebar: View {
                     guard let targetKind = DocumentKind(rawValue: kind) else { return }
                     let target = ReaderDocumentTarget(kind: targetKind, path: path, anchor: "")
                     reveal(target)
+                    scrollToSelectionSoon(proxy)
                     onOpen(target)
                 }
             }
@@ -134,11 +209,18 @@ struct MacSidebar: View {
             .onChange(of: sections.map(\.id)) { _, _ in
                 if case .document(let kind, let path) = selection, let targetKind = DocumentKind(rawValue: kind) {
                     reveal(ReaderDocumentTarget(kind: targetKind, path: path, anchor: ""))
+                    scrollToSelectionSoon(proxy)
                 }
             }
             .onChange(of: expansion.expandedIDs) { _, _ in
-                scrollToSelection(proxy)
+                scrollToSelectionSoon(proxy)
             }
+            .onAppear {
+                scrollToSelectionSoon(proxy)
+            }
+        }
+        .overlay(alignment: .trailing) {
+            Rectangle().fill(StudyAppearance.macHair).frame(width: 1)
         }
     }
 
@@ -178,7 +260,7 @@ struct MacSidebar: View {
             .padding(.leading, CGFloat(row.depth) * 12)
             .tag(MacSidebarSelection.document(kind: item.target.kind.rawValue,
                                               path: item.target.path))
-            .id("doc:\(item.target.kind.rawValue):\(item.target.path)")
+            .id(node.id)
             .help(node.path)
         }
     }
@@ -195,7 +277,20 @@ struct MacSidebar: View {
     private func scrollToSelection(_ proxy: ScrollViewProxy) {
         guard case .document(let kind, let path) = selection else { return }
         withAnimation(disclosureAnimation) {
-            proxy.scrollTo("doc:\(kind):\(path)", anchor: .center)
+            proxy.scrollTo("\(kind):\(path)", anchor: .center)
+        }
+    }
+
+    private func scrollToSelectionSoon(_ proxy: ScrollViewProxy, attempt: Int = 0) {
+        Task { @MainActor in
+            if attempt == 0 {
+                await Task.yield()
+            } else {
+                try? await Task.sleep(for: .milliseconds(attempt == 1 ? 80 : 240))
+            }
+            guard !Task.isCancelled else { return }
+            scrollToSelection(proxy)
+            if attempt < 2 { scrollToSelectionSoon(proxy, attempt: attempt + 1) }
         }
     }
 

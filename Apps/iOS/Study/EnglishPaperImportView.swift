@@ -58,7 +58,10 @@ struct EnglishPaperImportView: View {
                 Section("粘贴试卷") {
                     TextEditor(text: $text)
                         .font(.system(.body, design: .monospaced))
+                        .scrollContentBackground(.hidden)
+                        .padding(8)
                         .frame(minHeight: 220)
+                        .studyInputSurface()
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .accessibilityLabel("试卷 JSON 或 Markdown")
@@ -68,8 +71,8 @@ struct EnglishPaperImportView: View {
                         Button("从文件读取", systemImage: "doc.badge.plus") { showPaperImporter = true }
                         Spacer()
                         Menu("插入模板", systemImage: "square.stack.3d.up") {
-                            Button("CET-4 听力模板") { insertTemplate(.cet4) }
-                            Button("CET-6 听力模板") { insertTemplate(.cet6) }
+                            Button("CET-4 听力模板", systemImage: "headphones") { insertTemplate(.cet4) }
+                            Button("CET-6 听力模板", systemImage: "headphones") { insertTemplate(.cet6) }
                         }
                     }
                     Text("支持 ```paper 题块、纯 JSON，或包含题块的 Markdown 文件。导入会补全缺失的解析、能力标签和评分量表；正确答案仍需在 JSON 中提供。")
@@ -78,7 +81,7 @@ struct EnglishPaperImportView: View {
 
                 if let issue {
                     Section {
-                        Text(issue).font(.callout).foregroundStyle(.red)
+                        Text(issue).font(.callout).foregroundStyle(AppTheme.dangerText)
                     }
                 }
 
@@ -101,7 +104,7 @@ struct EnglishPaperImportView: View {
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 if section.isListening {
-                                    Text("听力 · \(section.audioClips.count) 段音频")
+                                    Text("听力 \(section.audioClips.count) 段音频")
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                             }
@@ -116,7 +119,7 @@ struct EnglishPaperImportView: View {
                                     HStack {
                                         Text(audioStatus[entry.clip.id] ?? "待绑定")
                                             .font(.caption)
-                                            .foregroundStyle(audioStatus[entry.clip.id]?.hasPrefix("待") == true ? Color.gray : Color.green)
+                                            .foregroundStyle(audioStatus[entry.clip.id]?.hasPrefix("待") == true ? Color.secondary : AppTheme.accentText)
                                         Spacer()
                                         Button("选择音频…") {
                                             pendingClip = entry.clip
@@ -278,7 +281,7 @@ struct EnglishPaperImportView: View {
         if let year = exam.year { parts.append(String(year)) }
         if let month = exam.month { parts.append("\(month) 月") }
         if let set = exam.set { parts.append(set) }
-        return parts.isEmpty ? "未标注" : parts.joined(separator: " · ")
+        return parts.isEmpty ? "未标注" : parts.joined(separator: " ")
     }
 }
 
@@ -292,23 +295,23 @@ enum EnglishPaperCETTemplate {
         let title = isCET4 ? "CET-4 听力模板" : "CET-6 听力模板"
         let id = (isCET4 ? "cet4" : "cet6") + "-listening-template-" + UUID().uuidString.lowercased()
         let shapes: [(id: String, title: String, directions: String, count: Int, clip: String)] = isCET4 ? [
-            ("listening-a", "Section A · News Reports",
+            ("listening-a", "Section A News Reports",
              "Directions: In this section, you will hear three news reports. At the end of each news report, you will hear two or three questions. Both the news report and the questions will be spoken only once. After you hear a question, you must choose the best answer from the four choices marked A), B), C) and D).",
              7, "新闻报道（3 篇）"),
-            ("listening-b", "Section B · Long Conversations",
+            ("listening-b", "Section B Long Conversations",
              "Directions: In this section, you will hear two long conversations. At the end of each conversation, you will hear four questions. Both the conversation and the questions will be spoken only once. After you hear a question, you must choose the best answer from the four choices marked A), B), C) and D).",
              8, "长对话（2 篇）"),
-            ("listening-c", "Section C · Passages",
+            ("listening-c", "Section C Passages",
              "Directions: In this section, you will hear three passages. At the end of each passage, you will hear three or four questions. Both the passage and the questions will be spoken only once. After you hear a question, you must choose the best answer from the four choices marked A), B), C) and D).",
              10, "短文理解（3 篇）")
         ] : [
-            ("listening-a", "Section A · Long Conversations",
+            ("listening-a", "Section A Long Conversations",
              "Directions: In this section, you will hear two long conversations. At the end of each conversation, you will hear four questions. Both the conversation and the questions will be spoken only once. After you hear a question, you must choose the best answer from the four choices marked A), B), C) and D).",
              8, "长对话（2 篇）"),
-            ("listening-b", "Section B · Passages",
+            ("listening-b", "Section B Passages",
              "Directions: In this section, you will hear two passages. At the end of each passage, you will hear three or four questions. Both the passage and the questions will be spoken only once. After you hear a question, you must choose the best answer from the four choices marked A), B), C) and D).",
              7, "短文理解（2 篇）"),
-            ("listening-c", "Section C · Lectures or Talks",
+            ("listening-c", "Section C Lectures or Talks",
              "Directions: In this section, you will hear three lectures or talks. At the end of each lecture or talk, you will hear three or four questions. Both the lecture or talk and the questions will be spoken only once. After you hear a question, you must choose the best answer from the four choices marked A), B), C) and D).",
              10, "讲座或讲话（3 篇）")
         ]

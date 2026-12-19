@@ -7,6 +7,7 @@ struct LearningMemoryView: View {
     @EnvironmentObject private var workspace: AIWorkspace
     @EnvironmentObject private var model: ReaderModel
     @State private var onboarding = false
+    @State private var editingProfile = false
     @State private var editingContext: ExplanationContext?
     @State private var editingNote: LearnerNote?
     @State private var addingNote = false
@@ -20,8 +21,48 @@ struct LearningMemoryView: View {
         LearnerNoteKind.allCases.filter { !memory.notes(kind: $0).isEmpty }
     }
 
+    private func profileTitle(_ profile: LearnerProfile) -> String {
+        var parts: [String] = []
+        if let identity = profile.identity { parts.append(identity.title) }
+        if !profile.fieldOfStudy.isEmpty { parts.append(profile.fieldOfStudy) }
+        return parts.isEmpty ? "学习画像" : parts.joined(separator: " · ")
+    }
+
     var body: some View {
         List {
+            Section {
+                if let profile = memory.profile, profile.hasContent {
+                    Button { editingProfile = true } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(profileTitle(profile))
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            if !profile.purposes.isEmpty {
+                                Text(profile.purposes.map(\.title).joined(separator: "、"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if let instruction = profile.instruction {
+                                Text(instruction)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(3)
+                                    .multilineTextAlignment(.leading)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button("建立学习画像", systemImage: "person.crop.circle.badge.plus") { editingProfile = true }
+                }
+            } header: {
+                Text("学习画像")
+            } footer: {
+                Text("身份、学习目的和讲解详略会加入所有 AI 讲解的默认背景；具体课程或主题的偏好会优先于这里。")
+            }
+
             Section {
                 Picker("基础提示词", selection: Binding(
                     get: { workspace.explanationMode },
@@ -51,9 +92,9 @@ struct LearningMemoryView: View {
                     Button { editingContext = context } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(context.scopeTitle).foregroundStyle(.primary)
-                            Text(context.goals.map(\.title).joined(separator: " · "))
+                            Text(context.goals.map(\.title).joined(separator: "、"))
                                 .font(.caption).foregroundStyle(.secondary)
-                            Text(context.detail.title + " · " + context.hint.title)
+                            Text(context.detail.title + "（" + context.hint.title + "）")
                                 .font(.caption2).foregroundStyle(.tertiary)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -150,7 +191,7 @@ struct LearningMemoryView: View {
                                     updated.paused.toggle()
                                     workspace.updateLearnerNote(updated)
                                 }
-                                .tint(.orange)
+                                .tint(AppTheme.warningText)
                             }
                         }
                     }
@@ -219,12 +260,16 @@ struct LearningMemoryView: View {
                 }
             }
 
-            if let issue { Text(issue).font(.footnote).foregroundStyle(.red) }
+            if let issue { Text(issue).font(.footnote).foregroundStyle(AppTheme.dangerText) }
         }
+        .appSettingsChrome()
         .navigationTitle("学习档案")
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(isPresented: $onboarding) {
             LearningMemoryOnboardingView(courses: model.library.sources)
+        }
+        .fullScreenCover(isPresented: $editingProfile) {
+            LearnerProfileOnboardingView(initial: workspace.learningMemory.profile)
         }
         .sheet(item: $editingContext) { context in
             LearningContextEditor(context: context)
@@ -244,7 +289,7 @@ struct LearningMemoryView: View {
             Button("清空", role: .destructive) { workspace.clearLearningMemory() }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("会删除讲解偏好与学习证据，不影响讲解记录和课程内容。")
+            Text("会删除本机保存的学习画像、讲解偏好与学习证据，不影响讲解记录和课程内容。")
         }
     }
 }
@@ -262,6 +307,7 @@ private struct LearningGlobalNoteEditor: View {
                     Text("只写所有课程都适用的偏好；具体课程请用「讲解偏好」。").font(.caption).foregroundStyle(.secondary)
                 }
             }
+            .appSettingsChrome()
             .navigationTitle("通用偏好")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
@@ -365,6 +411,7 @@ private struct LearningContextEditor: View {
                 Button("保存场景") { save() }
                     .disabled(context.goals.isEmpty || context.humanitiesFocus?.isEmpty == true)
             }
+            .appSettingsChrome()
             .navigationTitle("学习场景")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
             .alert("学习场景", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
@@ -405,7 +452,7 @@ struct LearningMemoryOnboardingView: View {
 
     var body: some View {
         ZStack {
-            AppTheme.pageBackground.ignoresSafeArea()
+            AppTheme.settingsBackground.ignoresSafeArea()
             VStack(spacing: 0) {
                 hero
                 ScrollView {
@@ -429,7 +476,7 @@ struct LearningMemoryOnboardingView: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
             let time = timeline.date.timeIntervalSinceReferenceDate
             ZStack(alignment: .bottomLeading) {
-                LinearGradient(colors: [AppTheme.accent.opacity(0.38), AppTheme.assistant.opacity(0.24), AppTheme.pageBackground],
+                LinearGradient(colors: [AppTheme.accent.opacity(0.38), AppTheme.assistant.opacity(0.24), AppTheme.settingsBackground],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
                 Circle()
                     .fill(RadialGradient(colors: [AppTheme.accent.opacity(0.48), .clear], center: .center, startRadius: 8, endRadius: 180))
@@ -558,24 +605,24 @@ struct LearningMemoryOnboardingView: View {
             VStack(alignment: .leading, spacing: 18) {
                 stepTitle("这样就记住了", detail: "之后打开「讲一讲」时会自动带上这组偏好。")
                 VStack(alignment: .leading, spacing: 10) {
-                    summaryRow("范围", value: topic.isEmpty ? courseName : courseName + " · " + topic)
-                    summaryRow("目标", value: orderedGoals.map(\.title).joined(separator: " · "))
+                    summaryRow("范围", value: topic.isEmpty ? courseName : courseName + "：" + topic)
+                    summaryRow("目标", value: orderedGoals.map(\.title).joined(separator: "、"))
                     summaryRow("基础", value: level.title)
                     if style == .humanities {
                         summaryRow("深度", value: detail.humanitiesTitle)
-                        summaryRow("重点", value: ExplanationHumanitiesFocus.allCases.filter(humanitiesFocus.contains).map(\.title).joined(separator: " · "))
+                        summaryRow("重点", value: ExplanationHumanitiesFocus.allCases.filter(humanitiesFocus.contains).map(\.title).joined(separator: "、"))
                     } else {
                         summaryRow("推导", value: detail.title)
                         summaryRow(questionPractice ? "卡住时" : "开头", value: questionPractice ? hint.title : approach.title)
                     }
                 }
                 .padding(16)
-                .background(AppTheme.homeSurface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .background(AppTheme.homeSurface, in: RoundedRectangle(cornerRadius: StudyAppearance.radiusSecondaryCard, style: .continuous))
                 if let editedInstruction {
                     TextEditor(text: Binding(get: { self.editedInstruction ?? editedInstruction }, set: { self.editedInstruction = $0 }))
                         .frame(minHeight: 185)
                         .scrollContentBackground(.hidden)
-                        .padding(10).background(AppTheme.homeSurface, in: .rect(cornerRadius: 14))
+                        .padding(10).background(AppTheme.homeSurface, in: .rect(cornerRadius: StudyAppearance.radiusSmallCard))
                         .accessibilityLabel("讲解偏好")
                     Button("恢复按选项生成") { self.editedInstruction = nil }
                 } else {
@@ -601,8 +648,7 @@ struct LearningMemoryOnboardingView: View {
                 Button("上一步") {
                     withAnimation(.snappy(duration: 0.25)) { step -= 1 }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
+                .buttonStyle(SecondaryFillButtonStyle())
             }
             Button {
                 if step == 3 { save() }
@@ -610,9 +656,7 @@ struct LearningMemoryOnboardingView: View {
             } label: {
                 Text(step == 3 ? "保存并开启" : "继续").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.glassProminent)
-            .tint(AppTheme.accent)
-            .controlSize(.large)
+            .buttonStyle(PrimaryFillButtonStyle())
             .disabled((step == 0 && goals.isEmpty) || (step == 2 && style == .humanities && humanitiesFocus.isEmpty))
         }
         .frame(maxWidth: 560)
@@ -627,19 +671,24 @@ struct LearningMemoryOnboardingView: View {
         }
     }
 
-    private func choiceCard(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func choiceCard(_ title: String, symbol: String? = nil, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.footnote.weight(.semibold))
+                        .frame(width: 18)
+                }
                 Text(title).font(.subheadline.weight(.medium))
                 Spacer(minLength: 0)
                 if selected { Image(systemName: "checkmark.circle.fill") }
             }
-            .foregroundStyle(selected ? AppTheme.accent : .primary)
+            .foregroundStyle(selected ? AppTheme.accentText : .primary)
             .padding(.horizontal, 14)
             .padding(.vertical, 13)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(selected ? AppTheme.accent.opacity(0.12) : AppTheme.homeSurface,
-                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -654,12 +703,12 @@ struct LearningMemoryOnboardingView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(selected ? AppTheme.accent : .secondary)
+                    .foregroundStyle(selected ? AppTheme.accentText : .secondary)
                     .accessibilityHidden(true)
             }
             .padding(14)
             .background(selected ? AppTheme.accent.opacity(0.10) : AppTheme.homeSurface,
-                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -753,6 +802,7 @@ private struct LearnerNoteEditor: View {
                     }
                 }
             }
+            .appSettingsChrome()
             .navigationTitle(note.summary.isEmpty ? "添加观察" : "编辑观察")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -805,6 +855,7 @@ struct LearningTextImportView: View {
                     Text(issue).font(.footnote).foregroundStyle(.secondary)
                 }
             }
+            .appSettingsChrome()
             .navigationTitle("整理学习档案")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -873,7 +924,307 @@ struct LearningMemoryExcludedCoursesView: View {
                 Text("关闭的课程不会把练习、自评或讲解记录用于每日整理。")
             }
         }
+        .appSettingsChrome()
         .navigationTitle("不采集的课程")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+
+struct LearnerProfileOnboardingView: View {
+    var initial: LearnerProfile?
+    var isFirstRun = false
+    var onFinish: (() -> Void)?
+    @EnvironmentObject private var workspace: AIWorkspace
+    @Environment(\.dismiss) private var dismiss
+    @State private var step = 0
+    @State private var identity: LearnerIdentity?
+    @State private var fieldOfStudy: String
+    @State private var purposes: Set<ExplanationGoal>
+    @State private var focus: String
+    @State private var detail: LearnerDetail
+    @State private var note: String
+    @State private var issue: String?
+    @State private var confirmsRemove = false
+
+    init(initial: LearnerProfile? = nil, isFirstRun: Bool = false, onFinish: (() -> Void)? = nil) {
+        self.initial = initial
+        self.isFirstRun = isFirstRun
+        self.onFinish = onFinish
+        let profile = initial ?? LearnerProfile()
+        _identity = State(initialValue: profile.identity)
+        _fieldOfStudy = State(initialValue: profile.fieldOfStudy)
+        _purposes = State(initialValue: Set(profile.purposes))
+        _focus = State(initialValue: profile.focus)
+        _detail = State(initialValue: profile.detail)
+        _note = State(initialValue: profile.note)
+    }
+
+    private var draftProfile: LearnerProfile {
+        LearnerProfile(identity: identity, fieldOfStudy: fieldOfStudy,
+                       purposes: ExplanationGoal.allCases.filter(purposes.contains),
+                       focus: focus, detail: detail, note: note)
+    }
+
+    var body: some View {
+        ZStack {
+            AppTheme.settingsBackground.ignoresSafeArea()
+            VStack(spacing: 0) {
+                hero
+                ScrollView {
+                    stepContent
+                        .frame(maxWidth: 560, alignment: .leading)
+                        .padding(24)
+                        .padding(.bottom, 20)
+                }
+                .id(step)
+                .scrollDismissesKeyboard(.interactively)
+                .animation(.snappy(duration: 0.28), value: step)
+                footer
+            }
+        }
+        .alert("学习画像", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
+            Button("好") { issue = nil }
+        } message: { Text(issue ?? "") }
+        .confirmationDialog("移除学习画像？", isPresented: $confirmsRemove, titleVisibility: .visible) {
+            Button("移除学习画像", role: .destructive) { removeProfile() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只会删除这里填写的身份、目的与偏好，不影响其他学习档案。")
+        }
+    }
+
+    private var hero: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+            let time = timeline.date.timeIntervalSinceReferenceDate
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    Text("学习画像").font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.homeInk.opacity(0.72))
+                    Spacer()
+                    Button(isFirstRun ? "跳过" : "取消") { leave() }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(AppTheme.homeInk.opacity(0.76))
+                        .accessibilityHint(isFirstRun ? "先不建立画像，以后可以在设置中填写" : "放弃修改")
+                }
+                Text(isFirstRun ? "先认识一下你" : "更新学习画像")
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                    .foregroundStyle(AppTheme.homeInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(isFirstRun ? "回答几道小问题，让 AI 更懂你的学习阶段与目标。" : "修改后会用于之后的 AI 讲解。")
+                    .font(.subheadline)
+                    .foregroundStyle(AppTheme.homeInk.opacity(0.7))
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    ForEach(0..<3) { index in
+                        Capsule()
+                            .fill(index == step ? AppTheme.accent : AppTheme.homeInk.opacity(0.16))
+                            .frame(width: index == step ? 22 : 7, height: 7)
+                    }
+                    Spacer()
+                    Text("\(step + 1) / 3")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(AppTheme.homeInk.opacity(0.55))
+                }
+                .padding(.top, 4)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 56)
+            .padding(.bottom, 22)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .background {
+                ZStack(alignment: .bottomLeading) {
+                    LinearGradient(colors: [AppTheme.accent.opacity(0.34), AppTheme.assistant.opacity(0.22), AppTheme.settingsBackground],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Circle()
+                        .fill(RadialGradient(colors: [AppTheme.accent.opacity(0.42), .clear], center: .center, startRadius: 8, endRadius: 170))
+                        .frame(width: 300, height: 300)
+                        .offset(x: CGFloat(sin(time * 0.32)) * 76 - 70, y: CGFloat(cos(time * 0.27)) * 44 - 54)
+                    Circle()
+                        .fill(RadialGradient(colors: [AppTheme.assistant.opacity(0.38), .clear], center: .center, startRadius: 8, endRadius: 150))
+                        .frame(width: 270, height: 270)
+                        .offset(x: CGFloat(cos(time * 0.24)) * 90 + 120, y: CGFloat(sin(time * 0.36)) * 36 - 108)
+                    LinearGradient(stops: [.init(color: .clear, location: 0.45),
+                                           .init(color: AppTheme.settingsBackground, location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+                .ignoresSafeArea(edges: .top)
+            }
+        }
+        .frame(height: 212)
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var stepContent: some View {
+        switch step {
+        case 0:
+            VStack(alignment: .leading, spacing: 18) {
+                stepTitle("你现在处于哪个学习阶段？", detail: "AI 会据此决定从哪里讲起，以及默认举什么样的例子。")
+                VStack(spacing: 10) {
+                    ForEach(LearnerIdentity.allCases, id: \.self) { value in
+                        choiceRow(value.title, selected: identity == value) {
+                            identity = identity == value ? nil : value
+                        }
+                    }
+                }
+                AssistantTextInput(title: "专业、方向或常学内容（可留空）", text: $fieldOfStudy)
+            }
+            .transition(stepTransition)
+        case 1:
+            VStack(alignment: .leading, spacing: 18) {
+                stepTitle("你用知序主要在忙什么？", detail: "可以多选；之后还能为不同课程单独设置讲解方式。")
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 124), spacing: 10)], spacing: 10) {
+                    ForEach(ExplanationGoal.allCases, id: \.self) { goal in
+                        choiceCard(goal.title, symbol: goal.symbol, selected: purposes.contains(goal)) {
+                            if purposes.contains(goal) { purposes.remove(goal) } else { purposes.insert(goal) }
+                        }
+                    }
+                }
+                AssistantTextInput(title: "最近在学的课程或主题（可留空）", text: $focus)
+            }
+            .transition(stepTransition)
+        default:
+            VStack(alignment: .leading, spacing: 18) {
+                stepTitle("希望 AI 讲得多细？", detail: "这是所有课程的默认方式；具体课程或主题的偏好会覆盖它。")
+                VStack(spacing: 10) {
+                    ForEach(LearnerDetail.allCases, id: \.self) { value in
+                        choiceRow(value.title, subtitle: value.summary, selected: detail == value) { detail = value }
+                    }
+                }
+                AssistantTextInput(title: "还有什么希望 AI 知道的？（可留空）", text: $note, lines: 2...5)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("会加入提示词的内容")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(draftProfile.instruction ?? "还没有填写内容。可以返回补充，或点右上角跳过。")
+                        .font(.callout)
+                        .foregroundStyle(draftProfile.instruction == nil ? .secondary : .primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(15)
+                .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous)
+                        .strokeBorder(StudyAppearance.separator, lineWidth: 1)
+                }
+                if !isFirstRun, initial?.hasContent == true {
+                    Button("移除学习画像", role: .destructive) { confirmsRemove = true }
+                        .font(.footnote)
+                        .padding(.top, 2)
+                }
+            }
+            .transition(stepTransition)
+        }
+    }
+
+    private var stepTransition: AnyTransition {
+        .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
+                    removal: .move(edge: .leading).combined(with: .opacity))
+    }
+
+    private var footer: some View {
+        HStack(spacing: 12) {
+            if step > 0 {
+                Button("上一步") {
+                    withAnimation(.snappy(duration: 0.25)) { step -= 1 }
+                }
+                .buttonStyle(SecondaryFillButtonStyle())
+            }
+            Button {
+                if step == 2 { save() }
+                else { withAnimation(.snappy(duration: 0.25)) { step += 1 } }
+            } label: {
+                Text(step == 2 ? (isFirstRun ? "保存并开启" : "保存") : "继续")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PrimaryFillButtonStyle())
+            .disabled(step == 2 && !draftProfile.hasContent)
+        }
+        .frame(maxWidth: 560)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 14)
+    }
+
+    private func stepTitle(_ title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.title2.bold())
+            Text(detail).font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    private func choiceCard(_ title: String, symbol: String? = nil, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.footnote.weight(.semibold))
+                        .frame(width: 18)
+                }
+                Text(title).font(.subheadline.weight(.medium))
+                Spacer(minLength: 0)
+                if selected { Image(systemName: "checkmark.circle.fill") }
+            }
+            .foregroundStyle(selected ? AppTheme.accentText : .primary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 13)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(selected ? AppTheme.accent.opacity(0.12) : AppTheme.surface,
+                        in: RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous)
+                    .strokeBorder(selected ? AppTheme.accentText.opacity(0.45) : StudyAppearance.separator, lineWidth: 1)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func choiceRow(_ title: String, subtitle: String? = nil, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.body)
+                    if let subtitle {
+                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(selected ? AppTheme.accentText : .secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(14)
+            .background(selected ? AppTheme.accent.opacity(0.10) : AppTheme.surface,
+                        in: RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous)
+                    .strokeBorder(selected ? AppTheme.accentText.opacity(0.45) : StudyAppearance.separator, lineWidth: 1)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func leave() {
+        if isFirstRun { onFinish?() } else { dismiss() }
+    }
+
+    private func save() {
+        let profile = draftProfile
+        guard profile.hasContent else { return }
+        var memory = workspace.learningMemory
+        memory.profile = profile
+        workspace.saveLearningMemory(memory)
+        if let issue = workspace.issue { self.issue = issue; return }
+        if isFirstRun { onFinish?() } else { dismiss() }
+    }
+
+    private func removeProfile() {
+        var memory = workspace.learningMemory
+        memory.profile = nil
+        workspace.saveLearningMemory(memory)
+        if let issue = workspace.issue { self.issue = issue; return }
+        dismiss()
     }
 }

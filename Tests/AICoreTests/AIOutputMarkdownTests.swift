@@ -43,7 +43,7 @@ final class AIOutputMarkdownTests: XCTestCase {
 final class ClassroomNotePromptTests: XCTestCase {
     func testPromptRequiresRepositoryMarkdownContract() {
         let prompt = AIPrompts.classroomNote
-        XCTAssertTrue(prompt.contains("学科 · 主题"))
+        XCTAssertTrue(prompt.contains("学科：主题"))
         XCTAssertTrue(prompt.contains("$...$"))
         XCTAssertTrue(prompt.contains("$$"))
         XCTAssertTrue(prompt.contains("例一"))

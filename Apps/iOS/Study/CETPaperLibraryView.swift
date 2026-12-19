@@ -119,11 +119,13 @@ struct CETPaperLibraryView: View {
                     privateCatalogContent
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(AppTheme.pageBackground)
             .navigationTitle("四六级真题库")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                ToolbarItem(placement: .topBarTrailing) {
+                    PanelCloseButton(label: "关闭") { dismiss() }
                 }
             }
             .overlay(alignment: .top) { busyBanner }
@@ -188,6 +190,7 @@ struct CETPaperLibraryView: View {
                 }
             }
         }
+        .tint(AppTheme.primaryFill)
     }
 
     @ViewBuilder
@@ -208,6 +211,7 @@ struct CETPaperLibraryView: View {
         } else if issue == nil {
             Section {
                 ProgressView("正在读取真题目录")
+                    .frame(maxWidth: .infinity)
             }
         }
     }
@@ -216,13 +220,21 @@ struct CETPaperLibraryView: View {
     private var privateCatalogContent: some View {
         if !model.authorized {
             Section("我的题库") {
-                Text("我的题库保存在你的私有 GitHub 仓库里，登录后即可读取。")
-                    .font(.callout)
-                Button("登录 GitHub") { showGitHubLogin = true }
+                VStack(spacing: 12) {
+                    Text("我的题库保存在你的私有 GitHub 仓库里，登录后即可读取。")
+                        .font(.callout)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                    Button("登录 GitHub") { showGitHubLogin = true }
+                        .buttonStyle(SecondaryTextButtonStyle())
+                }
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, 6)
             }
         } else if privateLoading && privateCatalog == nil {
             Section {
                 ProgressView("正在读取我的题库")
+                    .frame(maxWidth: .infinity)
             }
         } else if let privateCatalog {
             let sessions = orderedPrivateSessions(privateCatalog)
@@ -240,15 +252,24 @@ struct CETPaperLibraryView: View {
             }
         } else if let privateCatalogIssue {
             Section("我的题库") {
-                Text(privateCatalogIssue).font(.callout).foregroundStyle(.secondary)
-                Button("重试") { loadPrivateCatalog(refresh: true) }
+                VStack(spacing: 12) {
+                    Text(privateCatalogIssue)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                    Button("重试") { loadPrivateCatalog(refresh: true) }
+                        .buttonStyle(CompactPrimaryButtonStyle())
+                }
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, 6)
             }
         }
 
         if model.authorized {
             if let privateCatalogIssue, privateCatalog != nil {
                 Section("刷新失败") {
-                    Text(privateCatalogIssue).font(.caption).foregroundStyle(.orange)
+                    Text(privateCatalogIssue).font(.caption).foregroundStyle(AppTheme.dangerText)
                 }
             }
             Section("题库仓库") {
@@ -282,7 +303,6 @@ struct CETPaperLibraryView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(.regularMaterial, in: Capsule())
-            .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
             .padding(.top, 6)
             .allowsHitTesting(false)
             .transition(.opacity.combined(with: .move(edge: .top)))
@@ -326,13 +346,13 @@ struct CETPaperLibraryView: View {
     }
 
     private func handOff(_ session: CETPaperCatalog.Session, _ set: CETPaperCatalog.PaperSet) {
-        let setName = set.title.components(separatedBy: " · ").last ?? "真题"
+        let setName = set.title.split(separator: " ").last.map(String.init) ?? "真题"
         sendToMac(Attempt(session: session, set: set, setName: setName))
     }
 
     private func badge(_ text: String, good: Bool) -> some View {
         Text(text)
-            .foregroundStyle(good ? Color.secondary : Color.orange)
+            .foregroundStyle(good ? Color.secondary : AppTheme.warningText)
     }
 
     private func privateRow(_ paper: CETConvertedCatalog.Paper) -> some View {
@@ -393,11 +413,13 @@ struct CETPaperLibraryView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(AppTheme.pageBackground)
             .navigationTitle("解析结果")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { self.convertedPreview = nil }
+                ToolbarItem(placement: .topBarTrailing) {
+                    PanelCloseButton(label: "关闭") { self.convertedPreview = nil }
                 }
             }
             .alert("导入失败", isPresented: Binding(
@@ -446,11 +468,13 @@ struct CETPaperLibraryView: View {
             List {
                 previewSection(preview)
             }
+            .scrollContentBackground(.hidden)
+            .background(AppTheme.pageBackground)
             .navigationTitle("解析结果")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { self.preview = nil }
+                ToolbarItem(placement: .topBarTrailing) {
+                    PanelCloseButton(label: "关闭") { self.preview = nil }
                 }
             }
             .alert("导入失败", isPresented: Binding(
@@ -466,7 +490,9 @@ struct CETPaperLibraryView: View {
     }
 
     private var relayResults: [AssistantRelayResult] {
-        relay.unreadResults.filter { $0.artifacts?["paper"] != nil || $0.status == .failed }
+        relay.unreadResults.filter {
+            AssistantRelayClient.resultMode($0) == "cet-import" || $0.artifacts?["paper"] != nil
+        }
     }
 
     private func relayRow(_ result: AssistantRelayResult) -> some View {
@@ -477,7 +503,7 @@ struct CETPaperLibraryView: View {
             }
             if result.status == .failed {
                 Text(result.error ?? "Mac 未能准备这份真题。")
-                    .font(.caption).foregroundStyle(.red)
+                    .font(.caption).foregroundStyle(AppTheme.dangerText)
             } else {
                 Button("解析并导入", systemImage: "square.and.arrow.down") {
                     importRelay(result)
@@ -735,7 +761,7 @@ struct CETPaperLibraryView: View {
         issue = nil
         preview = nil
         attempt = nil
-        let setName = set.title.components(separatedBy: " · ").last ?? "真题"
+        let setName = set.title.split(separator: " ").last.map(String.init) ?? "真题"
         Task {
             do {
                 let directory = FileManager.default.temporaryDirectory

@@ -17,7 +17,10 @@ final class PracticeSourceLabelTests:XCTestCase {
         XCTAssertTrue(labels[PracticeSourceLabels.key(source)]?.contains("一致连续综合练习")==true)
         XCTAssertTrue(labels[PracticeSourceLabels.key(source)]?.contains("exercises/01.md")==true)
         XCTAssertEqual(PracticeSourceLabels.fallback(.init(path:"C-LIM-01")),"C-LIM-01")
-        XCTAssertEqual(PracticeSourceLabels.fallback(source),"01 · exercises")
+        XCTAssertEqual(PracticeSourceLabels.fallback(source),"01（exercises）")
         XCTAssertNil(labels[PracticeSourceLabels.key(.init(courseID:"B",kind:"exercise",path:"exercises/01.md"))])
+        let names=try PracticeSourceLabels.displayNames(snapshot:snapshot,courseID:"A")
+        XCTAssertEqual(names[PracticeSourceLabels.key(source)],"一致连续综合练习")
+        XCTAssertEqual(PracticeSourceLabels.displayNameFallback(source),"01")
     }
 }

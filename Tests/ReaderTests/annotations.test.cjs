@@ -17,7 +17,11 @@ test('reader entry points load the text map before annotation and glossary consu
    const scripts=[...dom.window.document.scripts].map(s=>s.getAttribute('src')?.split('/').at(-1));
    assert.ok(scripts.includes('text-map.js'));
    assert.ok(scripts.indexOf('text-map.js')<scripts.indexOf('glossary-ui.js'));
-   if(file==='index.html')assert.ok(scripts.indexOf('annotations.js')>=0&&scripts.indexOf('annotations.js')<scripts.indexOf('app.js'));
+   if(file==='index.html'){
+    assert.ok(scripts.indexOf('annotations.js')>=0&&scripts.indexOf('annotations.js')<scripts.indexOf('app.js'));
+    assert.ok(scripts.indexOf('glossary-ui.js')<scripts.indexOf('vocabulary-ui.js'));
+    assert.ok(scripts.indexOf('vocabulary-ui.js')<scripts.indexOf('app.js'));
+   }
   }finally{dom.window.close()}
  }
 });

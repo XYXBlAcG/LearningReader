@@ -18,11 +18,11 @@ enum WeeklyPracticeAsk {
             let quoted = focus.components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n")
             sections.append("**重点段落（请优先讲解）**\n\n" + quoted)
         }
-        sections.append("**题目**\n\n" + item.question)
-        if includeAnswer, !item.answer.isEmpty {
-            sections.append("**参考答案**\n\n" + item.answer)
+        sections.append("**题目**\n\n" + item.questionWithOptions)
+        if includeAnswer, !item.answerWithCorrect.isEmpty {
+            sections.append("**参考答案**\n\n" + item.answerWithCorrect)
         }
-        return AIMaterial(title: title + " · 第 \(index) 题",
+        return AIMaterial(title: title + " 第 \(index) 题",
                           text: sections.joined(separator: "\n\n---\n\n"), source: source)
     }
 }
@@ -169,17 +169,23 @@ enum WeeklyPracticeAnalysis {
                 if let value = record.firstStep { parts.append("起手：" + value.title) }
                 if let value = record.obstacle { parts.append("卡点：" + value.title) }
                 if let value = record.duration { parts.append("用时：" + value.title) }
-                lines.append("- 第 \(entry.index) 题 · \(inline(entry.item.title))：\(parts.joined(separator: "；"))")
+                lines.append("- 第 \(entry.index) 题（\(inline(entry.item.title))）：\(parts.joined(separator: "；"))")
             } else {
-                lines.append("- 第 \(entry.index) 题 · \(inline(entry.item.title))：未自评")
+                lines.append("- 第 \(entry.index) 题（\(inline(entry.item.title))）：未自评")
             }
         }
         lines.append("")
 
         for entry in entries {
-            lines.append("## 第 \(entry.index) 题 · \(entry.item.title)")
+            lines.append("## 第 \(entry.index) 题：\(entry.item.title)")
             lines.append("")
             lines.append("- 类型：\(entry.item.generated ? "AI 生成变式" : "课程原题")")
+            if let kind = entry.item.mathKind {
+                lines.append("- 题型：\(kind.title)题")
+            }
+            if let correct = entry.item.correct, !correct.isEmpty {
+                lines.append("- 正确选项：\(correct.joined(separator: "、"))")
+            }
             if let variant = entry.item.variant {
                 lines.append("- 变式重点：\(variant.focus.title)")
                 lines.append("- 变式改动：\(inline(variant.change))")
@@ -188,15 +194,15 @@ enum WeeklyPracticeAnalysis {
                 lines.append("- 命题理由：\(inline(entry.item.reason))")
             }
             if let source = entry.item.source {
-                lines.append("- 题目来源：\(inline(source.title)) · `\(source.source.path)`")
+                lines.append("- 题目来源：\(inline(source.title))（`\(source.source.path)`）")
             }
             if let related = entry.item.variant?.relatedSource {
-                lines.append("- 关联原题：\(inline(related.title)) · `\(related.source.path)`")
+                lines.append("- 关联原题：\(inline(related.title))（`\(related.source.path)`）")
             }
             lines.append("")
             lines.append("### 题目")
             lines.append("")
-            lines.append(entry.item.question)
+            lines.append(entry.item.questionWithOptions)
             lines.append("")
             lines.append("### 参考答案")
             lines.append("")
@@ -212,7 +218,7 @@ enum WeeklyPracticeAnalysis {
                 lines.append("共 \(records.count) 次，按时间顺序。")
                 lines.append("")
                 for (index, record) in records.enumerated() {
-                    lines.append("#### 第 \(index + 1) 次 · \(timestamp(record.date))")
+                    lines.append("#### 第 \(index + 1) 次（\(timestamp(record.date))）")
                     lines.append("")
                     lines.append(contentsOf: assessmentLines(record))
                     lines.append("")
@@ -225,7 +231,7 @@ enum WeeklyPracticeAnalysis {
                 lines.append("以下记录来自原题，是本题进入试卷的参考依据。")
                 lines.append("")
                 for record in linkedRecords {
-                    lines.append("#### \(inline(record.reference.title)) · \(timestamp(record.date))")
+                    lines.append("#### \(inline(record.reference.title))（\(timestamp(record.date))）")
                     lines.append("")
                     lines.append("- 原题来源：`\(record.reference.source.path)`")
                     lines.append(contentsOf: assessmentLines(record))

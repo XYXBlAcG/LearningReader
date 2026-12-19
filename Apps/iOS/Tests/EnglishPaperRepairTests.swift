@@ -1,5 +1,6 @@
 import AICore
 import LearningCore
+import PracticeCore
 import XCTest
 @testable import LearningReader
 
@@ -28,6 +29,27 @@ final class EnglishPaperRepairTests: XCTestCase {
         try history.finish(retry, date: initial.addingTimeInterval(1))
         try history.finish(three, date: initial.addingTimeInterval(2))
         XCTAssertEqual(try history.reserve(id: UUID(), course: "english", candidates: values, usedInCourse: []), first)
+    }
+
+    func testThemeCandidatesKeepExistingDifficultyLevelsAfterScheduleNormalization() {
+        let counts = ["singleChoice": 1]
+        let catalog = EnglishGenerationTopic.catalog
+        let basic = EnglishGenerationTopic.candidates(difficulty: "基础", counts: counts)
+        let standard = EnglishGenerationTopic.candidates(difficulty: "四级", counts: counts)
+        let comprehensive = EnglishGenerationTopic.candidates(difficulty: "六级", counts: counts)
+        let advanced = EnglishGenerationTopic.candidates(difficulty: "提高", counts: counts)
+        XCTAssertEqual(Set(basic.map(\.id)), Set(catalog.filter { $0.minimumLevel == 0 }.map(\.id)))
+        XCTAssertEqual(Set(standard.map(\.id)), Set(catalog.filter { $0.minimumLevel <= 1 }.map(\.id)))
+        XCTAssertEqual(Set(comprehensive.map(\.id)), Set(catalog.map(\.id)))
+        XCTAssertEqual(Set(advanced.map(\.id)), Set(catalog.map(\.id)))
+
+        var schedule = StudySchedule(courseID: "english", kind: .englishPaper, timeZoneID: "UTC")
+        for (mathValue, englishValue) in [("常规", "四级"), ("综合", "六级"), ("挑战", "提高")] {
+            schedule.difficulty = mathValue
+            XCTAssertEqual(schedule.normalizedEnglishDifficulty, englishValue)
+            XCTAssertEqual(EnglishGenerationTopic.candidates(difficulty: schedule.normalizedEnglishDifficulty, counts: counts),
+                           EnglishGenerationTopic.candidates(difficulty: englishValue, counts: counts))
+        }
     }
 
     func testChangedChoicesStillReuseStandaloneStem() throws {

@@ -19,8 +19,10 @@ struct ScheduledStudySettingsView: View {
             Section {
                 Toggle("在首页显示定时任务", isOn: $showOnHome)
                 Button("新建定时任务", systemImage: "plus") {
-                    draft = StudySchedule(courseID: model.selected?.id ?? model.library.sources.first?.id ?? "",
-                                          kind: .mathPaper, timeZoneID: TimeZone.current.identifier)
+                    var schedule = StudySchedule(courseID: model.selected?.id ?? model.library.sources.first?.id ?? "",
+                                                 kind: .mathPaper, timeZoneID: TimeZone.current.identifier)
+                    schedule.mathCounts = [StudySchedule.MathQuestionKind.solution.rawValue: schedule.count]
+                    draft = schedule
                 }
                 if let issue = workspace.issue { Text(issue).font(.footnote).foregroundStyle(.secondary) }
             }
@@ -36,7 +38,7 @@ struct ScheduledStudySettingsView: View {
                                 Text(model.library.sources.first { $0.id == schedule.courseID }?.title ?? "课程已移除")
                                     .font(.caption).foregroundStyle(.secondary)
                                 if let next = schedule.nextDate(after: .now) {
-                                    Text((schedule.dayKey(next) ?? "") + " " + String(format: "%02d:%02d", schedule.hour, schedule.minute) + " · " + schedule.timeZoneID)
+                                    Text((schedule.dayKey(next) ?? "") + " " + String(format: "%02d:%02d", schedule.hour, schedule.minute) + "（" + schedule.timeZoneID + "）")
                                         .font(.caption).foregroundStyle(.secondary)
                                 } else {
                                     Text("已暂停").font(.caption).foregroundStyle(.secondary)
@@ -81,6 +83,7 @@ struct ScheduledStudySettingsView: View {
                 }
             }
         }
+        .appSettingsChrome()
         .navigationTitle("定时任务")
         .sheet(item: $draft) { schedule in
             ScheduledStudyEditor(value: schedule, courses: model.library.sources) { updated in
@@ -130,6 +133,18 @@ private struct ScheduledStudyEditor: View {
             value.minute = Calendar.current.component(.minute, from: $0)
         })
     }
+    private func mathCount(for kind: StudySchedule.MathQuestionKind) -> Int {
+        if let counts = value.mathCounts, !counts.isEmpty { return counts[kind.rawValue] ?? 0 }
+        // 旧任务 mathCounts 为空时保持开放题行为，界面上把当前题量计为解答题数量。
+        return kind == .solution ? value.count : 0
+    }
+    private var mathTotal: Int {
+        if let counts = value.mathCounts, !counts.isEmpty { return counts.values.reduce(0, +) }
+        return value.count
+    }
+    private func mathCountBinding(for kind: StudySchedule.MathQuestionKind) -> Binding<Int> {
+        Binding(get: { mathCount(for: kind) }, set: { value.updateMathQuestionCount($0, for: kind) })
+    }
 
     var body: some View {
         NavigationStack {
@@ -152,12 +167,22 @@ private struct ScheduledStudyEditor: View {
                     if !value.kind.isEnglish || value.randomEnglishTheme != true {
                         TextField("范围或话题，留空按近期学习", text: $value.scope)
                     }
-                    Picker("难度", selection: $value.difficulty) {
-                        ForEach(["基础", "四级", "六级", "提高"], id: \.self) { Text($0) }
+                    if value.kind.isEnglish {
+                        Picker("难度", selection: $value.difficulty) {
+                            ForEach(["基础", "四级", "六级", "提高"], id: \.self) { Text($0) }
+                        }
+                    } else {
+                        Picker("难度", selection: Binding(get: { value.normalizedMathDifficulty },
+                                                          set: { value.difficulty = $0 })) {
+                            ForEach(StudySchedule.MathDifficulty.allCases) { level in
+                                Text(level.title).tag(level.rawValue)
+                            }
+                        }
+                        Text(value.mathDifficulty.detail).font(.caption).foregroundStyle(.secondary)
                     }
                     if value.kind.isEnglish {
                         ForEach(EnglishPaper.Item.Kind.allCases, id: \.self) { kind in
-                            Stepper("\(kind.title) · \(value.englishCounts[kind.rawValue] ?? 0) 题",
+                            Stepper("\(kind.title) \(value.englishCounts[kind.rawValue] ?? 0) 题",
                                     value: Binding(get: { value.englishCounts[kind.rawValue] ?? 0 }, set: { count in
                                         value.englishCounts[kind.rawValue] = count > 0 ? count : nil
                                     }), in: 0...(kind.extended ? 3 : 12))
@@ -172,11 +197,23 @@ private struct ScheduledStudyEditor: View {
                         Toggle("参考本课程的答题薄弱点", isOn: Binding(get: { value.englishPersonalized ?? true },
                                                                  set: { value.englishPersonalized = $0 }))
                     } else {
-                        Stepper("题量 · \(value.count) 题", value: $value.count, in: value.kind.mathCountRange)
+                        let range = value.kind.mathCountRange
+                        ForEach(StudySchedule.MathQuestionKind.allCases) { kind in
+                            Stepper("\(kind.title)题 \(mathCount(for: kind)) 题",
+                                    value: mathCountBinding(for: kind),
+                                    in: 0...max(range.upperBound, mathCount(for: kind)))
+                        }
+                        let total = mathTotal
+                        let validTotal = range.contains(total)
+                        Text(validTotal
+                             ? "共 \(total) 题（每次 \(range.lowerBound)–\(range.upperBound) 题）。某题型设为 0 即不生成。"
+                             : "共 \(total) 题，需在 \(range.lowerBound)–\(range.upperBound) 题之间。")
+                            .font(.caption)
+                            .foregroundStyle(validTotal ? Color.secondary : AppTheme.dangerText)
                     }
                 }
                 Section("重复") {
-                    Button(value.weekdays.count == 7 ? "每天 · 已选" : "每天") { value.weekdays = Set(1...7) }
+                    Button(value.weekdays.count == 7 ? "每天（已选）" : "每天") { value.weekdays = Set(1...7) }
                     ForEach([2, 3, 4, 5, 6, 7, 1], id: \.self) { day in
                         Toggle(days[day - 1], isOn: Binding(get: { value.weekdays.contains(day) }, set: { enabled in
                             if enabled { value.weekdays.insert(day) } else { value.weekdays.remove(day) }
@@ -190,14 +227,24 @@ private struct ScheduledStudyEditor: View {
                     Toggle("启用排程", isOn: $value.enabled)
                 }
             }
+            .appSettingsChrome()
             .navigationTitle("定时任务")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
-                if value.kind.isEnglish { value.difficulty = value.normalizedEnglishDifficulty }
+                value.difficulty = value.kind.isEnglish ? value.normalizedEnglishDifficulty : value.normalizedMathDifficulty
+                if !value.kind.isEnglish, let counts = value.mathCounts, !counts.isEmpty {
+                    value.count = counts.values.reduce(0, +)
+                }
             }
             .onChange(of: value.kind) { _, kind in
-                if !kind.isEnglish { value.count = max(value.count, kind.mathCountRange.lowerBound) }
-                else { value.difficulty = value.normalizedEnglishDifficulty }
+                if !kind.isEnglish {
+                    if let counts = value.mathCounts, !counts.isEmpty {
+                        value.count = counts.values.reduce(0, +)
+                    } else {
+                        value.count = max(value.count, kind.mathCountRange.lowerBound)
+                    }
+                }
+                value.difficulty = kind.isEnglish ? value.normalizedEnglishDifficulty : value.normalizedMathDifficulty
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
@@ -216,7 +263,6 @@ struct WeeklyPracticeRows: View {
     let onHide: (String, String) -> Void
     let onOpen: (WeeklyPracticeRun) -> Void
     let onRetry: (WeeklyPracticeRun) -> Void
-
     private var next: Date? {
         guard workspace.homeRuns.isEmpty, !hidden.contains("weekly-next") else { return nil }
         return workspace.nextScheduled
@@ -238,13 +284,26 @@ struct WeeklyPracticeRows: View {
 
     var body: some View {
         if let next {
-            LabeledContent("下次定时任务", value: next.formatted(date: .abbreviated, time: .shortened))
-                .font(.subheadline).foregroundStyle(.secondary)
-                .homeHideAction { onHide("weekly-next", "下次定时任务") }
+            HStack(spacing: 10) {
+                Color.clear.frame(width: 32, height: 32)
+                HStack(spacing: 8) {
+                    Text("下次定时任务")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    Text(next.formatted(date: .abbreviated, time: .shortened))
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing)
+                }
+            }
+            .padding(.vertical, 4)
+            .frame(minHeight: 44)
+            .homeHideAction { onHide("weekly-next", "下次定时任务") }
         }
         ForEach(runs) { run in
             ScheduledStudyRow(run: run, workspace: workspace, onOpen: onOpen) { onRetry(run) }
-                .homeHideAction { onHide("weekly:" + run.id.uuidString, run.kind.title + " · " + run.day) }
+                .homeHideAction { onHide("weekly:" + run.id.uuidString, run.kind.title + " " + StudyDayLabel.short(run.day)) }
                 .contextMenu {
                     if run.state == .ready {
                         Button("标记完成并移出首页", systemImage: "checkmark.circle") { workspace.complete(run) }
@@ -253,10 +312,32 @@ struct WeeklyPracticeRows: View {
         }
         if let recent {
             CatalogRow(title: "最近数学试卷",
-                       subtitle: recent.day + " · \(recent.visibleQuestions.count) 题",
+                       subtitle: StudyDayLabel.short(recent.day) + " \(recent.visibleQuestions.count) 题",
                        symbol: "doc.text", tint: AppTheme.classroom, action: { onOpen(recent) })
                 .homeHideAction { onHide("weekly-recent", "最近数学试卷") }
         }
+    }
+}
+
+private enum StudyDayLabel {
+    private static let parser: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+    private static let display: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.timeZone = .current
+        formatter.dateFormat = "M月d日"
+        return formatter
+    }()
+
+    static func short(_ raw: String) -> String {
+        guard let date = parser.date(from: raw) else { return raw }
+        return display.string(from: date)
     }
 }
 
@@ -268,36 +349,63 @@ private struct ScheduledStudyRow: View {
 
     private var title: String { run.followUp == nil ? run.kind.title : "卡点练习" }
 
+    private var issueText: String? {
+        guard let raw = run.issue?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        let cleaned = raw
+            .replacingOccurrences(of: "，可在首页继续生成", with: "")
+            .replacingOccurrences(of: "可在首页继续生成，", with: "")
+            .replacingOccurrences(of: "；不会再自动重试，避免重复消耗", with: "，不会自动重试")
+            .replacingOccurrences(of: "，不会再自动重试，避免重复消耗", with: "，不会自动重试")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? nil : cleaned
+    }
+
     var body: some View {
         let count = run.visibleQuestions.count
         switch run.state {
         case .ready:
             CatalogRow(title: title,
-                       subtitle: (run.followUp.map { "针对「\($0.obstacle.title)」 · " } ?? "") + run.day + (count > 0 ? " · \(count) 题" : ""),
+                       subtitle: (run.followUp.map { "针对「\($0.obstacle.title)」，" } ?? "") + StudyDayLabel.short(run.day) + (count > 0 ? "，\(count) 题" : ""),
                        symbol: "doc.text", tint: AppTheme.classroom, action: { onOpen(run) })
         case .preparing:
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 10) {
-                    ProgressView().controlSize(.small)
+                    ProgressView().controlSize(.small).frame(width: 32, height: 32)
                     Text("正在生成" + title).font(.subheadline)
                     if let total = run.plan?.slots.count { Text("\(count) / \(total)").font(.caption).foregroundStyle(.secondary) }
-                    Spacer()
+                    Spacer(minLength: 8)
                     Button("暂停") { workspace.cancel() }.buttonStyle(.borderless)
                 }
+                .padding(.vertical, 4)
+                .frame(minHeight: 44)
                 if count > 0 {
-                    Button("先做已生成的 \(count) 题") { onOpen(run) }.font(.subheadline).buttonStyle(.borderless)
+                    Button("先做已生成的 \(count) 题") { onOpen(run) }
+                        .font(.subheadline).buttonStyle(.borderless)
+                        .padding(.leading, 42)
+                        .frame(minHeight: 36)
                 }
             }
         case .waitingForNetwork, .retry:
-            VStack(alignment: .leading, spacing: 3) {
-                CatalogRow(title: "继续生成" + title, subtitle: run.issue ?? run.day,
+            VStack(alignment: .leading, spacing: 2) {
+                CatalogRow(title: "继续生成" + title, subtitle: issueText ?? StudyDayLabel.short(run.day),
                            symbol: "doc.text", tint: AppTheme.classroom, subtitleLineLimit: 2, action: onRetry)
                 if count > 0 {
-                    Button("查看已生成的 \(count) 题") { onOpen(run) }.font(.subheadline).buttonStyle(.borderless)
+                    Button("查看已生成的 \(count) 题") { onOpen(run) }
+                        .font(.subheadline).buttonStyle(.borderless)
+                        .padding(.leading, 42)
+                        .frame(minHeight: 36)
                 }
             }
         case .skipped:
-            LabeledContent(title, value: run.day + " · 已跳过")
+            HStack(spacing: 10) {
+                CatalogIcon(symbol: "doc.text", tint: AppTheme.neutral, size: 32)
+                Text(title).font(.subheadline).foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Text(StudyDayLabel.short(run.day) + "（已跳过）")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 4)
+            .frame(minHeight: 44)
         }
     }
 }
@@ -327,7 +435,7 @@ private struct PaperMarkdownFace: View {
 
     var body: some View {
         MarkdownContentView(markdown: markdown, onHeight: { height = $0 },
-                            onQuote: onQuote, quoteMenuTitle: "标为重点")
+                            onQuote: onQuote, quoteMenuTitle: "标为重点", transparentBackground: true)
             .frame(height: max(1, height))
     }
 }
@@ -372,7 +480,7 @@ struct WeeklyPracticePaperView: View {
                     HStack(spacing: 10) {
                         Picker("题目", selection: $selection) {
                             ForEach(Array(live.visibleQuestions.enumerated()), id: \.element.id) { index, question in
-                                Text(isQuestioned(question) ? "第 \(index + 1) 题 · 疑问" : "第 \(index + 1) 题")
+                                Text(isQuestioned(question) ? "第 \(index + 1) 题（有疑问）" : "第 \(index + 1) 题")
                                     .tag(Optional(question.id))
                             }
                         }
@@ -381,7 +489,9 @@ struct WeeklyPracticePaperView: View {
                             toggleQuestioned(item)
                         } label: {
                             Image(systemName: isQuestioned(item) ? "questionmark.bubble.fill" : "questionmark.bubble")
-                                .foregroundStyle(isQuestioned(item) ? AppTheme.accent : Color.secondary)
+                                .foregroundStyle(isQuestioned(item) ? AppTheme.accentText : Color.secondary)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(isQuestioned(item) ? "取消疑问标记" : "标记为疑问")
@@ -390,7 +500,7 @@ struct WeeklyPracticePaperView: View {
                     if let focus = focus(for: item) {
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: "text.marker")
-                                .foregroundStyle(AppTheme.accent)
+                                .foregroundStyle(AppTheme.accentText)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("已标为重点").font(.caption.weight(.semibold))
                                 Text(focus).font(.caption).foregroundStyle(.secondary).lineLimit(3)
@@ -405,30 +515,41 @@ struct WeeklyPracticePaperView: View {
                             .accessibilityLabel("取消重点段落")
                         }
                         .padding(10)
-                        .background(AppTheme.accent.opacity(0.09), in: .rect(cornerRadius: 12))
+                        .background(AppTheme.accent.opacity(0.09), in: .rect(cornerRadius: StudyAppearance.radiusSmallCard))
                     }
                     if horizontalSizeClass == .regular, isRevealed(item) {
-                        HStack(alignment: .top, spacing: 16) {
+                        HStack(alignment: .top, spacing: 12) {
                             questionFace(item)
+                                .reviewPaperSurface(radius: 16, padding: 14)
                                 .frame(maxWidth: .infinity, alignment: .topLeading)
-                            Divider()
                             answerFace(item)
+                                .reviewPaperSurface(radius: 16, padding: 14)
                                 .frame(maxWidth: .infinity, alignment: .topLeading)
                         }
                     } else {
                         questionFace(item)
+                            .reviewPaperSurface(radius: 16, padding: 14)
                         if isRevealed(item) {
                             answerFace(item)
+                                .reviewPaperSurface(radius: 16, padding: 14)
                         }
                     }
-                    HStack {
-                        Button(isRevealed(item) ? "收起答案" : "显示答案") {
-                            setRevealed(!isRevealed(item), for: item.id)
+                    HStack(spacing: 8) {
+                        if isRevealed(item) {
+                            Button("收起答案") {
+                                setRevealed(false, for: item.id)
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(.secondary)
+                        } else {
+                            Button("显示答案") {
+                                setRevealed(true, for: item.id)
+                            }
+                            .buttonStyle(CompactPrimaryButtonStyle())
                         }
-                        .buttonStyle(.borderedProminent)
-                        Spacer()
+                        Spacer(minLength: 4)
                         Menu {
-                            Button("问 AI · " + askReasoningSelection.title, systemImage: "sparkles") {
+                            Button("问 AI：" + askReasoningSelection.title, systemImage: "sparkles") {
                                 askRequest = WeeklyPracticeAskRequest(
                                     paperTitle: title, item: item,
                                     index: (live.visibleQuestions.firstIndex { $0.id == item.id } ?? 0) + 1,
@@ -441,7 +562,7 @@ struct WeeklyPracticePaperView: View {
                                     }
                                 }
                             }
-                            Section("快速解决 · 低思考") {
+                            Section("快速解决（低思考）") {
                                 Button("关键词解读", systemImage: "magnifyingglass") {
                                     ask(item, action: .keywords, reasoning: quickReasoning)
                                 }
@@ -453,16 +574,16 @@ struct WeeklyPracticePaperView: View {
                                 }
                             }
                         } label: {
-                            Label("问 AI", systemImage: "sparkles")
+                            Text("问 AI")
+                                .font(.subheadline.weight(.medium))
+                                .frame(minHeight: 40)
                         }
-                        .buttonStyle(.bordered)
-                        let context = IntegralQuestionContext(title: item.title, stem: item.question,
-                                                              referenceAnswer: item.answer, assessment: reference(for: item))
-                        QuestionOperationMenu(question: item.question, verification: context)
-                        if let ref = reference(for: item) {
-                            QuestionAssessmentButton(reference: ref, workspace: assessments)
-                                .buttonStyle(.bordered)
-                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.primary)
+                        let context = IntegralQuestionContext(title: item.title, stem: item.questionWithOptions,
+                                                              referenceAnswer: item.answerWithCorrect,
+                                                              assessment: reference(for: item))
+                        QuestionOperationMenu(question: item.questionWithOptions, verification: context)
                     }
                     if let ref = reference(for: item) {
                         QuickAssessmentBar(reference: ref, workspace: assessments, issue: $issue,
@@ -483,8 +604,8 @@ struct WeeklyPracticePaperView: View {
                     ToolbarItem(placement: .primaryAction) { AssistantQuickLauncher() }
                     ToolbarItem(placement: .primaryAction) {
                         Menu {
-                            Button("导出题目 PDF") { includeAnswers = false; export = true }
-                            Button("导出题目与答案 PDF") { includeAnswers = true; export = true }
+                            Button("导出题目 PDF", systemImage: "doc.text") { includeAnswers = false; export = true }
+                            Button("导出题目与答案 PDF", systemImage: "doc.text.fill") { includeAnswers = true; export = true }
                             Button("导出试卷与自评 Markdown", systemImage: "doc.badge.arrow.up") { exportAnalysis() }
                             Divider()
                             Button("标记完成并移出首页", systemImage: "checkmark.circle") {
@@ -526,7 +647,7 @@ struct WeeklyPracticePaperView: View {
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
                             ShareLink(item: file.url) { Label("分享 Markdown", systemImage: "square.and.arrow.up") }
-                                .buttonStyle(.borderedProminent)
+                                .buttonStyle(CompactPrimaryButtonStyle())
                             Spacer()
                         }
                         .padding(24)
@@ -623,7 +744,7 @@ struct WeeklyPracticePaperView: View {
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: StudyAppearance.radiusSmallCard, style: .continuous))
         }
     }
 
@@ -701,19 +822,70 @@ struct WeeklyPracticePaperView: View {
         }
     }
 
+    private func optionRow(_ text: String, index: Int, correct: Bool) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text(WeeklyPracticeQuestion.optionLabel(index))
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .foregroundStyle(correct ? AppTheme.accentText : Color.secondary)
+                .frame(width: 28, height: 28)
+                .background((correct ? AppTheme.accentText : Color.secondary).opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            FormulaSummary(source: text)
+                .font(.body)
+                .foregroundStyle(correct ? AppTheme.accentText : Color.primary)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 6)
+            if correct {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.accentText)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(correct ? AppTheme.accentSurface : AppTheme.surface,
+                    in: RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous)
+                .strokeBorder(correct ? AppTheme.accentText.opacity(0.4) : StudyAppearance.separator, lineWidth: 1)
+        }
+    }
+
     @ViewBuilder private func questionFace(_ item: WeeklyPracticeQuestion) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let kind = item.mathKind {
+                Text(kind.title + "题")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AppTheme.accentText)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(AppTheme.accentSurface, in: Capsule())
+            }
             PaperMarkdownFace(markdown: item.question) { text in
                 setFocus(text, for: item.id)
             }
             .id("question-\(item.id)")
+            if let options = item.options, !options.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    if item.mathKind == .multipleChoice {
+                        Text("多选题，选出所有正确选项")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(options.enumerated()), id: \.offset) { index, option in
+                        optionRow(option, index: index, correct: false)
+                    }
+                }
+            }
             DisclosureGroup("我的草稿") {
                 TextEditor(text: $draft)
                     .font(.callout)
                     .frame(minHeight: 100)
                     .scrollContentBackground(.hidden)
                     .padding(8)
-                    .background(Color.primary.opacity(0.04), in: .rect(cornerRadius: 10))
+                    .background(Color.primary.opacity(0.04), in: .rect(cornerRadius: StudyAppearance.radiusControl))
                     .accessibilityLabel("我的草稿")
             }
             .font(.caption)
@@ -729,6 +901,22 @@ struct WeeklyPracticePaperView: View {
             Text("参考答案")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
+            if let correct = item.correct, !correct.isEmpty {
+                Text("正确选项：" + correct.joined(separator: "、"))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.accentText)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(AppTheme.accentSurface, in: Capsule())
+                if let options = item.options, !options.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(options.enumerated()), id: \.offset) { index, option in
+                            optionRow(option, index: index,
+                                      correct: correct.contains(WeeklyPracticeQuestion.optionLabel(index)))
+                        }
+                    }
+                }
+            }
             PaperMarkdownFace(markdown: item.answer.isEmpty ? "原课程未提供参考答案。" : item.answer) { text in
                 setFocus(text, for: item.id)
             }
@@ -739,10 +927,10 @@ struct WeeklyPracticePaperView: View {
     @ViewBuilder private func details(for item: WeeklyPracticeQuestion) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if item.generated {
-                Label("AI 参考答案 · 待核对", systemImage: "sparkles")
+                Label("AI 参考答案（待核对）", systemImage: "sparkles")
             }
             if let variant = item.variant {
-                Text(variant.focus.title + " · " + variant.change)
+                Text(variant.focus.title + "：" + variant.change)
                 if let source = variant.relatedSource?.source {
                     Button { onOpenSource(source) } label: { Label(source.path, systemImage: "arrow.up.right") }
                 }

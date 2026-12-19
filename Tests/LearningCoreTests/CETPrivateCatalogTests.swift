@@ -13,7 +13,7 @@ final class CETPrivateCatalogTests: XCTestCase {
         XCTAssertEqual(catalog.papers[0].notes.count, 1)
         XCTAssertEqual(catalog.sessions.count, 1)
         XCTAssertEqual(catalog.sessions[0].papers.count, 2)
-        XCTAssertEqual(catalog.sessions[0].title, "2024 年 12 月 · CET-4")
+        XCTAssertEqual(catalog.sessions[0].title, "2024 年 12 月 CET-4")
     }
 
     func testSessionsSortNewestFirstAndGroupBands() throws {
@@ -276,7 +276,7 @@ final class CETPrivateCatalogTests: XCTestCase {
           "month": 12,
           "set": "第一套",
           "title": "大学英语四级考试 2024 年 12 月真题（第一套）",
-          "catalogTitle": "2024 年 12 月 · CET-4 · 第一套",
+          "catalogTitle": "2024 年 12 月 CET-4 第一套",
           "paperJSON": "papers/cet4-2024-12-1.json",
           "questionCount": 57,
           "objectiveCount": 55,

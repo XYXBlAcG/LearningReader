@@ -19,14 +19,21 @@ public struct WeeklyPracticeVariant: Codable, Sendable {
     public let question: String
     public let answer: String
     public let check: String
+    public let type: StudySchedule.MathQuestionKind?
+    public let options: [String]?
+    public let correct: [String]?
 
-    public init(slotID: UUID, skill: String, change: String, question: String, answer: String, check: String) {
+    public init(slotID: UUID, skill: String, change: String, question: String, answer: String, check: String,
+                type: StudySchedule.MathQuestionKind? = nil, options: [String]? = nil, correct: [String]? = nil) {
         self.slotID = slotID
         self.skill = skill
         self.change = change
         self.question = question
         self.answer = answer
         self.check = check
+        self.type = type
+        self.options = options
+        self.correct = correct
     }
 }
 
@@ -36,13 +43,35 @@ public struct WeeklyPracticePlan: Codable, Equatable, Sendable {
         public let focus: WeeklyPracticeFocus
         public let basis: WeeklyPracticeQuestion
         public let related: WeeklyPracticeQuestion?
+        public let mathKind: StudySchedule.MathQuestionKind?
+
+        public init(id: UUID, focus: WeeklyPracticeFocus, basis: WeeklyPracticeQuestion,
+                    related: WeeklyPracticeQuestion?, mathKind: StudySchedule.MathQuestionKind? = nil) {
+            self.id = id
+            self.focus = focus
+            self.basis = basis
+            self.related = related
+            self.mathKind = mathKind
+        }
     }
 
     public let slots: [Slot]
 
     public init(count: Int, bases: [WeeklyPracticeQuestion]) throws {
+        try self.init(count: count, bases: bases, mathKinds: nil)
+    }
+
+    public init(count: Int, bases: [WeeklyPracticeQuestion], mathKinds: [StudySchedule.MathQuestionKind]?) throws {
         guard (1...10).contains(count), !bases.isEmpty, bases.allSatisfy({ !$0.generated }) else {
             throw WeeklyPracticePlanError.missingBasis
+        }
+        let orderedKinds: [StudySchedule.MathQuestionKind]?
+        if let mathKinds, !mathKinds.isEmpty {
+            guard mathKinds.count == count else { throw WeeklyPracticePlanError.missingBasis }
+            let order = Dictionary(uniqueKeysWithValues: StudySchedule.MathQuestionKind.allCases.enumerated().map { ($1, $0) })
+            orderedKinds = mathKinds.sorted { (order[$0] ?? 0) < (order[$1] ?? 0) }
+        } else {
+            orderedKinds = nil
         }
         let preferred = bases.filter { !$0.evidenceIDs.isEmpty }
         slots = (0..<count).map { index in
@@ -52,7 +81,7 @@ public struct WeeklyPracticePlan: Codable, Equatable, Sendable {
                 $0.source?.source.path != basis.source?.source.path && $0.question != basis.question
             } : nil
             let focus: WeeklyPracticeFocus = index < count / 2 ? .strengthen : (related == nil ? .transfer : .synthesis)
-            return Slot(id: UUID(), focus: focus, basis: basis, related: related)
+            return Slot(id: UUID(), focus: focus, basis: basis, related: related, mathKind: orderedKinds?[index])
         }
     }
 
@@ -85,17 +114,23 @@ public struct WeeklyPracticePlan: Codable, Equatable, Sendable {
         guard let slot = slots.first(where: { $0.id == response.slotID }) else {
             throw WeeklyPracticePlanError.invalidVariant
         }
+        // 旧任务（slot.mathKind 为 nil）要求旧响应（type 为 nil）；指定题型时强制返回匹配题型。
+        guard response.type == slot.mathKind else {
+            throw WeeklyPracticePlanError.invalidVariant
+        }
         let trim = CharacterSet.whitespacesAndNewlines
         let question = response.question.trimmingCharacters(in: trim)
         let answer = response.answer.trimmingCharacters(in: trim)
         let skill = response.skill.trimmingCharacters(in: trim)
         let change = response.change.trimmingCharacters(in: trim)
         let check = response.check.trimmingCharacters(in: trim)
+        let choices = try Self.normalizedChoices(for: slot.mathKind, response: response)
         guard !question.isEmpty, question.count <= 10_000, !answer.isEmpty, answer.count <= 24_000,
               !skill.isEmpty, skill.count <= 120, !change.isEmpty, change.count <= 300,
               !check.isEmpty, check.count <= 2_000,
               question.range(of: #"如[上前下]图|见[上前下]图|沿用原题|与原题相同|参考上文|第[一二三四五六七八九十0-9]+题的结果|!\[|\]\(|<img|<iframe"#, options: .regularExpression) == nil,
-              [question, answer, check].allSatisfy(Self.balancedMath) else {
+              [question, answer, check].allSatisfy(Self.balancedMath),
+              (choices?.options ?? []).allSatisfy(Self.balancedMath) else {
             throw WeeklyPracticePlanError.invalidVariant
         }
         let bases = slots.flatMap { [$0.basis.question, $0.related?.question].compactMap { $0 } }
@@ -108,7 +143,56 @@ public struct WeeklyPracticePlan: Codable, Equatable, Sendable {
             reason: slot.basis.reason, source: slot.basis.source,
             evidenceIDs: slot.basis.evidenceIDs, generated: true,
             variant: .init(slotID: slot.id, focus: slot.focus, change: change, relatedSource: slot.related?.source),
-            target: slot.basis.target)
+            target: slot.basis.target, mathKind: slot.mathKind,
+            options: choices?.options, correct: choices?.correct)
+    }
+
+    private struct ChoicePayload {
+        let options: [String]
+        let correct: [String]
+    }
+
+    private static func normalizedChoices(for kind: StudySchedule.MathQuestionKind?,
+                                          response: WeeklyPracticeVariant) throws -> ChoicePayload? {
+        guard let kind, kind == .singleChoice || kind == .multipleChoice else { return nil }
+        guard let rawOptions = response.options, let rawCorrect = response.correct else {
+            throw WeeklyPracticePlanError.invalidVariant
+        }
+        let options = rawOptions.map(normalizeOption)
+        guard (4...8).contains(options.count),
+              options.allSatisfy({ !$0.isEmpty && $0.count <= 600 }),
+              Set(options).count == options.count else {
+            throw WeeklyPracticePlanError.invalidVariant
+        }
+        let labels = (0..<options.count).map(WeeklyPracticeQuestion.optionLabel)
+        let correct = rawCorrect.map(normalizeLabel)
+        guard !correct.isEmpty,
+              Set(correct).count == correct.count,
+              correct.allSatisfy({ labels.contains($0) }) else {
+            throw WeeklyPracticePlanError.invalidVariant
+        }
+        let ordered = correct.sorted { (labels.firstIndex(of: $0) ?? 0) < (labels.firstIndex(of: $1) ?? 0) }
+        if kind == .singleChoice {
+            guard ordered.count == 1 else { throw WeeklyPracticePlanError.invalidVariant }
+        } else {
+            guard (2...options.count).contains(ordered.count) else { throw WeeklyPracticePlanError.invalidVariant }
+        }
+        return ChoicePayload(options: options, correct: ordered)
+    }
+
+    private static func normalizeOption(_ raw: String) -> String {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let range = text.range(of: #"^(?:[（(]\s*[A-Ha-h]\s*[)）]|[A-Ha-h]\s*[.．、:：)）])\s*"#, options: .regularExpression) {
+            text.removeSubrange(range)
+            text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return text
+    }
+
+    private static func normalizeLabel(_ raw: String) -> String {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let letters = text.filter { $0.isASCII && $0.isLetter }
+        return letters.count == 1 ? String(letters) : text
     }
 
     private static func balancedMath(_ text: String) -> Bool {

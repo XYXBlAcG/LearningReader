@@ -360,7 +360,7 @@ final class PersonalSyncCoordinator: ObservableObject {
                     do {
                         try Task.checkCancellation()
                         commit = try await client.commitPersonalData(repository: repo, branch: configuration.branch, expectedHead: revision,
-                            message: (scope.englishOnly ? "知序英语同步 · " : "知序同步 · ") + day, files: additions, token: token)
+                            message: (scope.englishOnly ? "知序英语同步 " : "知序同步 ") + day, files: additions, token: token)
                     } catch {
                         try Task.checkCancellation()
                         if attempt == 0, let latest = try await client.branchHead(repository: repo, branch: configuration.branch, token: token),
@@ -399,7 +399,7 @@ final class PersonalSyncCoordinator: ObservableObject {
                 defaults.set(try JSONEncoder().encode(completed), forKey: Self.receiptKey)
                 receipt = completed
                 nextAttempt = nil
-                status = (commit ?? (alreadyCommitted ? revision : nil)).map { "已同步 · " + String($0.prefix(8)) }
+                status = (commit ?? (alreadyCommitted ? revision : nil)).map { "已同步：" + String($0.prefix(8)) }
                     ?? (!eligibleTime ? "等待设定的同步时间" : uploading ? "已检查，暂无改动需要提交" : "已读取远端，今日的自动提交已完成")
                 await ai.consolidateLearningMemory()
                 return
@@ -474,7 +474,7 @@ final class PersonalSyncCoordinator: ObservableObject {
             defaults.set(try JSONEncoder().encode(completed), forKey: Self.receiptKey)
             receipt = completed
             nextAttempt = nil
-            status = "已同步 · \(configuration.folderName)"
+            status = "已同步：\(configuration.folderName)"
             await ai.consolidateLearningMemory()
         } catch {
             status = "同步未完成"

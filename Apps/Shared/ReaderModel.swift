@@ -173,7 +173,7 @@ final class ReaderModel: ObservableObject {
             try Credentials.save(nil)
             authorized = false
             account = ""
-            status = "已退出登录 · 离线内容保留"
+            status = "已退出登录，离线内容保留"
         } catch { issue = error.localizedDescription }
     }
 
@@ -268,7 +268,7 @@ final class ReaderModel: ObservableObject {
                     guard generation == ticket else { return }
                     if revision == snapshot?.revision {
                         lastSyncFailure = nil
-                        status = "已是最新 · " + Date().formatted(date: .omitted, time: .shortened)
+                        status = "已是最新（" + Date().formatted(date: .omitted, time: .shortened) + "）"
                         #if os(iOS)
                         if syncPresentation?.id==progressID{syncPresentation?.phase = .completed;syncPresentation?.upToDate=true;syncPresentation?.detail="课程已是最新，可继续离线阅读。"}
                         #endif
@@ -300,14 +300,14 @@ final class ReaderModel: ObservableObject {
                 if let index = library.sources.firstIndex(where: { $0.id == source.id }) { library.sources[index].title = prepared.course.manifest.title }
                 try library.save(at: libraryURL)
                 lastSyncFailure = nil
-                status = "已同步 · " + Date().formatted(date: .omitted, time: .shortened)
+                status = "已同步（" + Date().formatted(date: .omitted, time: .shortened) + "）"
                 #if os(iOS)
                 if syncPresentation?.id==progressID{syncPresentation?.phase = .completed;syncPresentation?.detail="更新完成，课程和本地文件已就绪。"}
                 #endif
             } catch is CancellationError { }
             catch {
                 guard generation == ticket else { return }
-                status = snapshot == nil ? "下载未完成" : "同步未完成 · 离线内容保留"
+                status = snapshot == nil ? "下载未完成" : "同步未完成，离线内容保留"
                 lastSyncFailure = error.localizedDescription
                 #if os(iOS)
                 if syncPresentation?.id==progressID{let failedPhase=syncPresentation?.phase;syncPresentation?.failureStage=failedPhase;syncPresentation?.phase = .failed;syncPresentation?.detail=error.localizedDescription+(snapshot==nil ? "":"\n已下载的离线内容仍可阅读。")}

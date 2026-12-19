@@ -15,10 +15,10 @@ struct PracticeAnswerEditor: View {
     var body: some View {
         NavigationStack {
             VStack {
-                TextEditor(text: $text).font(.body).padding()
-                if let issue = practice.issue { Text(issue).foregroundStyle(.red).padding() }
+                TextEditor(text: $text).font(.body).scrollContentBackground(.hidden).padding(12).frame(maxWidth: .infinity, maxHeight: .infinity).studyInputSurface(radius: 16).padding(16)
+                if let issue = practice.issue { Text(issue).foregroundStyle(AppTheme.dangerText).padding() }
             }
-            .navigationTitle("参考答案 · Markdown")
+            .navigationTitle("参考答案（Markdown）")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

@@ -30,7 +30,7 @@ struct PDFPagePickerView: View {
                                                 .resizable()
                                                 .scaledToFit()
                                                 .frame(height: 130)
-                                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(selected.contains(number) ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: selected.contains(number) ? 2 : 1))
+                                                .overlay(RoundedRectangle(cornerRadius: StudyAppearance.radiusControl).strokeBorder(selected.contains(number) ? AppTheme.accentText : StudyAppearance.separator, lineWidth: selected.contains(number) ? 1.5 : 1))
                                         }
                                         Text("第 \(number) 页").font(.caption2)
                                     }

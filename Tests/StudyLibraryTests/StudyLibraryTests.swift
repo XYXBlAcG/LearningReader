@@ -13,6 +13,7 @@ final class StudyLibraryTests:XCTestCase {
         XCTAssertEqual(try store.summaries().count,0)
         try store.upsert(record)
         XCTAssertEqual(try store.summaries().first?.questionDigest,StudySource.hash(record.question))
+        XCTAssertEqual(try store.summaries().first?.question,record.question)
         try store.position(record.id,value:123)
         try store.rename(record.id,title:"自己的标题")
         try store.upsert(record)

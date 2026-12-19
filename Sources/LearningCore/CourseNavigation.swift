@@ -36,6 +36,9 @@ public struct CourseNavigationIndex:Sendable {
         guard all.allSatisfy({CoursePath.valid($0.target.path)}) else { throw ReaderError.invalidPath }
         items=all
     }
+    public func contains(kind:DocumentKind,path:String)->Bool {
+        items.contains { $0.target.kind == kind && $0.target.path == path }
+    }
     public func tree(kind:DocumentKind,sectionRoot:String) -> [CourseNavigationNode] {
         var root=sectionRoot == "." ? "" : sectionRoot.trimmingCharacters(in:CharacterSet(charactersIn:"/"))
         let selected=items.filter{$0.target.kind==kind}
@@ -76,7 +79,7 @@ public struct ReaderSearchResult:Decodable,Identifiable,Sendable {
         let fields = [heading == title ? nil : heading, snippet].compactMap { value in
             value.flatMap { $0.isEmpty ? nil : $0 }
         }
-        return fields.isEmpty ? nil : fields.joined(separator: " · ")
+        return fields.isEmpty ? nil : fields.joined(separator: "：")
     }
     public init(kind:DocumentKind,path:String,anchor:String?=nil,heading:String?=nil,documentLabel:String?=nil,snippet:String?=nil) {
         self.kind=kind;self.path=path;self.anchor=anchor;self.heading=heading;self.documentLabel=documentLabel;self.snippet=snippet

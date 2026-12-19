@@ -6,6 +6,14 @@ struct AISettingsView: View {
     @EnvironmentObject private var workspace: AIWorkspace
     @Environment(\.dismiss) private var dismiss
     @State private var pendingDeletion: IndexSet?
+    private var memorySummary: String {
+        let memory = workspace.learningMemory
+        let notes = memory.activeNotes.count
+        if notes > 0 { return "\(notes) 条观察" }
+        if memory.hasProfile { return "已建立学习画像" }
+        return memory.isEmpty ? "未建立" : "已保存偏好"
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -40,6 +48,15 @@ struct AISettingsView: View {
                         Text("使用文字服务（须支持图片）").tag(Optional<UUID>.none)
                         ForEach(workspace.settings.profiles.filter(\.supportsImages)) { profile in Text(profile.name.isEmpty ? profile.model : profile.name).tag(Optional(profile.id)) }
                     }
+                    Picker("下一步建议", selection: Binding(get: { workspace.settings.suggestionProfileID }, set: { value in
+                        var settings = workspace.settings; settings.suggestionProfileID = value; workspace.update(settings)
+                    })) {
+                        Text("跟随文字服务").tag(Optional<UUID>.none)
+                        ForEach(workspace.settings.profiles) { profile in Text(profile.name.isEmpty ? profile.model : profile.name).tag(Optional(profile.id)) }
+                    }
+                    Text("用于预测你接下来可能想问的问题。建议选一个支持低推理强度的快模型；会显式使用低推理强度，未指定时跟随文字服务。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 Section {
                     NavigationLink("长按菜单操作") { AIActionSettingsView() }
@@ -54,8 +71,7 @@ struct AISettingsView: View {
                     NavigationLink {
                         LearningMemoryView()
                     } label: {
-                        LabeledContent("学习档案与讲解偏好",
-                                       value: workspace.learningMemory.isEmpty ? "未建立" : "\(workspace.learningMemory.activeNotes.count) 条观察")
+                        LabeledContent("学习档案与讲解偏好", value: memorySummary)
                     }
                     Toggle("先提示后答案",isOn:Binding(get:{workspace.settings.socraticExplanations},set:{value in var settings=workspace.settings;settings.socraticExplanations=value;workspace.update(settings)}))
                 }
@@ -67,6 +83,7 @@ struct AISettingsView: View {
                     Toggle("默认使用整篇文章",isOn:Binding(get:{workspace.settings.includeDocumentByDefault},set:{value in var settings=workspace.settings;settings.includeDocumentByDefault=value;workspace.update(settings)}))
                 }
             }
+            .appSettingsChrome()
             .navigationTitle("AI 设置")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .alert("AI 设置", isPresented: Binding(get: { workspace.issue != nil }, set: { if !$0 { workspace.issue = nil } })) {
@@ -131,7 +148,7 @@ struct AIProfileEditor: View {
                     HStack(alignment:.top,spacing:10) {
                         Text(status)
                             .font(.callout)
-                            .foregroundStyle(statusIsError ? Color.red : Color.primary)
+                            .foregroundStyle(statusIsError ? AppTheme.dangerText : Color.primary)
                             .textSelection(.enabled)
                             .frame(maxWidth:.infinity,alignment:.leading)
                         if statusIsError, let lastTestImage {
@@ -142,6 +159,7 @@ struct AIProfileEditor: View {
                 }
             }
         }
+        .appSettingsChrome()
         .navigationTitle("AI 服务")
         .toolbar { ToolbarItem(placement: .confirmationAction) {
             Button("保存") {
@@ -211,10 +229,10 @@ struct AIPromptEditor: View {
                 .accessibilityLabel(section.rawValue + "提示词")
                 .scrollContentBackground(.hidden)
                 .padding(10)
-                .background(.background, in: .rect(cornerRadius: 16))
+                .background(AppTheme.surface, in: .rect(cornerRadius: StudyAppearance.radiusNested))
         }
         .padding(16)
-        .background(AppTheme.pageBackground)
+        .background(AppTheme.settingsBackground.ignoresSafeArea())
         .navigationTitle("编辑提示词")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

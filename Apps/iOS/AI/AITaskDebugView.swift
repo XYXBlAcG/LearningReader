@@ -24,7 +24,7 @@ struct AITaskDebugView: View {
                     }
                 }
             }
-            .navigationTitle("调试 · " + title)
+            .navigationTitle("调试：" + title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
@@ -57,7 +57,7 @@ struct AITaskDebugView: View {
             } label: {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: entry.error == nil ? "arrow.up.arrow.down" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(entry.error == nil ? Color.secondary : Color.orange)
+                        .foregroundStyle(entry.error == nil ? Color.secondary : AppTheme.dangerText)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(entry.model)
                             .font(.subheadline.weight(.semibold))
@@ -85,7 +85,7 @@ struct AITaskDebugView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: StudyAppearance.radiusSmallCard, style: .continuous))
     }
 
     private func subtitle(_ entry: AITaskDebugEntry) -> String {
@@ -94,7 +94,7 @@ struct AITaskDebugView: View {
         if !entry.output.isEmpty { parts.append("输出 " + amount(entry.output)) }
         if !entry.reasoning.isEmpty { parts.append("思考 " + amount(entry.reasoning)) }
         if let error = entry.error { parts.append("失败：" + String(error.prefix(40))) }
-        return parts.joined(separator: " · ")
+        return parts.joined(separator: "，")
     }
 
     private func amount(_ text: String) -> String {
@@ -118,7 +118,7 @@ struct AITaskDebugView: View {
 
     private func copyAll() {
         let text = entries.map { entry in
-            var lines = ["## \(entry.date.formatted(date: .abbreviated, time: .standard)) · \(entry.model) · \(entry.duration.formatted(.number.precision(.fractionLength(2))))s"]
+            var lines = ["## \(entry.date.formatted(date: .abbreviated, time: .standard)) \(entry.model) \(entry.duration.formatted(.number.precision(.fractionLength(2))))s"]
             if let usage = entry.usage { lines.append("用量：" + usage) }
             if let error = entry.error { lines.append("错误：" + error) }
             if !entry.reasoning.isEmpty { lines.append("## 思考\n" + entry.reasoning) }

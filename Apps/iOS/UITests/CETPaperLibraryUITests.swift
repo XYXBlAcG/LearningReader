@@ -7,6 +7,8 @@ final class CETPaperLibraryUITests: XCTestCase {
         app.launch()
         let consent = app.buttons["同意并继续"].firstMatch
         if consent.waitForExistence(timeout: 20) { consent.tap() }
+        let skipProfile = app.buttons["跳过"].firstMatch
+        if skipProfile.waitForExistence(timeout: 2) { skipProfile.tap() }
         for _ in 0..<3 {
             let alert = app.alerts.buttons["知道了"].firstMatch
             if !alert.waitForExistence(timeout: 2) { break }
@@ -20,7 +22,7 @@ final class CETPaperLibraryUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["四六级真题库"].waitForExistence(timeout: 15))
         selectPublicCatalog(app)
         XCTAssertTrue(app.buttons["四级"].exists)
-        let row = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "2026 年 6 月 · CET-4 · 第一套")).firstMatch
+        let row = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "2026 年 6 月 CET-4 第一套")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
     }
 
@@ -66,7 +68,7 @@ final class CETPaperLibraryUITests: XCTestCase {
         let app = launch()
         XCTAssertTrue(app.navigationBars["四六级真题库"].waitForExistence(timeout: 30))
         selectPublicCatalog(app)
-        let row = scrollToRow(app, label: "2024 年 12 月 · CET-4 · 第一套")
+        let row = scrollToRow(app, label: "2024 年 12 月 CET-4 第一套")
         XCTAssertTrue(row.waitForExistence(timeout: 15))
         Thread.sleep(forTimeInterval: 0.8)
         row.tap()

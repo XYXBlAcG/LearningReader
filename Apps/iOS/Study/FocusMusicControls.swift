@@ -48,7 +48,7 @@ struct FocusMusicControls: View {
                             Button("上一首", systemImage: "backward.fill") { player.skipToPreviousItem() }
                                 .buttonStyle(.glass)
                             Button(playing ? "暂停" : "播放", systemImage: playing ? "pause.fill" : "play.fill") { togglePlayback() }
-                                .buttonStyle(.glassProminent)
+                                .buttonStyle(CompactPrimaryButtonStyle())
                             Button("下一首", systemImage: "forward.fill") { player.skipToNextItem() }
                                 .buttonStyle(.glass)
                         }
@@ -80,7 +80,7 @@ struct FocusMusicControls: View {
         }
         .padding(12)
         .frame(maxWidth: 380)
-        .background(.regularMaterial, in: .rect(cornerRadius: 20))
+        .background(.regularMaterial, in: .rect(cornerRadius: StudyAppearance.radiusSecondaryCard))
         .onAppear { connect() }
         .onDisappear {
             player?.endGeneratingPlaybackNotifications()
@@ -93,7 +93,7 @@ struct FocusMusicControls: View {
 
     private var artwork: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 10).fill(AppTheme.assistant.opacity(0.13))
+            RoundedRectangle(cornerRadius: StudyAppearance.radiusControl).fill(AppTheme.assistant.opacity(0.13))
             if let image = cover {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
@@ -101,7 +101,7 @@ struct FocusMusicControls: View {
             }
         }
         .frame(width: 44, height: 44)
-        .clipShape(.rect(cornerRadius: 10))
+        .clipShape(.rect(cornerRadius: StudyAppearance.radiusControl))
         .accessibilityHidden(true)
     }
 

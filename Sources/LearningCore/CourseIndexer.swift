@@ -101,6 +101,7 @@ public enum CourseIndexer {
             indices[name] = try JSONSerialization.data(withJSONObject: value)
         }
         indices["glossary.json"] = try CourseGlossary.build(root: root, available: available, documents: documents)
+        indices["vocabulary.json"] = try CourseVocabulary.build(root: root)
         indices["english-papers.json"] = try JSONEncoder().encode(papers)
         indices[EnglishQuizReview.indexName] = try JSONEncoder().encode(reviews)
         let unresolved = ((object["graph"] as? [String: Any])?["unresolved"] as? [[String: Any]] ?? []).map { "\($0["source"] ?? "") → \($0["target"] ?? "")" }

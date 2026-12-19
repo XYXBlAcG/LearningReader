@@ -29,6 +29,8 @@ struct AssistantTaskList: View {
                     }
                 }
                 .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
+                .background(AppTheme.pageBackground)
                 .contentMargins(.bottom, hubBottomInset, for: .scrollContent)
             }
         }
@@ -40,31 +42,50 @@ struct AssistantTaskList: View {
     }
 
     private func row(_ task: AssistantBackgroundTasks.Activity) -> some View {
-        HStack {
+        let detail = task.detail?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let title = detail.isEmpty ? task.destination.kind.title : detail
+        return HStack(spacing: 8) {
             Button { opened = task.destination } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(task.destination.kind.title).font(.subheadline.weight(.semibold))
-                    if let detail = task.detail { Text(detail).font(.footnote).lineLimit(2) }
-                    if let issue = task.issue { Text(issue).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
-                    Text(task.startedAt, format: .dateTime.month().day().hour().minute())
-                        .font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    HStack(spacing: 5) {
+                        Text(task.destination.kind.title)
+                        Text(task.startedAt, format: .dateTime.month().day().hour().minute())
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    if let issue = task.issue {
+                        Text(issue).font(.caption).foregroundStyle(AppTheme.warningText).lineLimit(2)
+                    }
                 }
-                .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel([title, task.destination.kind.title,
+                                 task.startedAt.formatted(date: .abbreviated, time: .shortened),
+                                 task.state.rawValue].joined(separator: "，"))
             if task.state == .running { ProgressView().controlSize(.small) }
-            Text(task.state.rawValue).font(.caption).foregroundStyle(.secondary)
+            Image(systemName: stateSymbol(task.state))
+                .font(.caption)
+                .foregroundStyle(stateTint(task.state))
+            Text(task.state.rawValue).font(.caption).foregroundStyle(stateTint(task.state))
             if tasks.canResume(task.destination) {
                 Button("继续", systemImage: "arrow.clockwise") { tasks.resume(task.destination) }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
+                    .frame(minWidth: 32, minHeight: 32)
             }
             if tasks.canCancel(task.id) {
                 Button("停止", systemImage: "stop.circle", role: .destructive) { tasks.cancel(task.id) }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
+                    .frame(minWidth: 32, minHeight: 32)
             }
         }
         .contextMenu {
@@ -76,6 +97,25 @@ struct AssistantTaskList: View {
             if !task.state.isActive {
                 Button("移除记录", systemImage: "trash", role: .destructive) { tasks.remove(task.id) }
             }
+        }
+    }
+
+    private func stateSymbol(_ state: AssistantBackgroundTasks.Activity.State) -> String {
+        switch state {
+        case .running: "clock"
+        case .approval: "hand.raised"
+        case .complete: "checkmark.circle"
+        case .waitingForNetwork: "wifi.slash"
+        case .interrupted, .failed: "exclamationmark.triangle"
+        case .cancelled: "stop.circle"
+        }
+    }
+
+    private func stateTint(_ state: AssistantBackgroundTasks.Activity.State) -> Color {
+        switch state {
+        case .running, .complete: AppTheme.accentText
+        case .approval, .failed, .interrupted: AppTheme.warningText
+        case .waitingForNetwork, .cancelled: .secondary
         }
     }
 }
@@ -112,7 +152,7 @@ struct AssistantFloatingEntry: View {
                         .overlay(alignment: .topTrailing) {
                             if count > 0 {
                                 Text(count, format: .number).font(.caption2.weight(.bold))
-                                    .padding(4).background(AppTheme.accent, in: Circle()).foregroundStyle(.white)
+                                    .padding(4).background(AppTheme.primaryFill, in: Circle()).foregroundStyle(AppTheme.primaryForeground)
                             }
                         }
                 }

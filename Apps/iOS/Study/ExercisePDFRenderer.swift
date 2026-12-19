@@ -148,7 +148,7 @@ final class ExercisePDFRenderer:NSObject,WKNavigationDelegate {
 
     func compose(_ questions: [WeeklyPracticeQuestion], title: String, answers: Bool) async throws -> ExercisePaper {
         try await loadPage()
-        let items = questions.map { ["question": $0.question, "answer": $0.answer] }
+        let items = questions.map { ["question": $0.questionWithOptions, "answer": $0.answerWithCorrect] }
         let result = try await web.readerJavaScript("return ReaderPaper.compose(items,title,answers)",
                                                    arguments: ["items": items, "title": title, "answers": answers], world: .page)
         guard let result else { throw ReaderError.invalidIndex }

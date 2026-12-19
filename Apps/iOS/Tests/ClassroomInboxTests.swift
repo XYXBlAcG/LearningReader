@@ -100,4 +100,83 @@ final class ClassroomInboxTests: XCTestCase {
         let url = try XCTUnwrap(URL(string: "https://classroom-source.zhixu.invalid/2/8"))
         XCTAssertNil(ClassroomCitation.resolve(url, sources: [slides, photo], pages: [slides.id: [2, 5], photo.id: [1]]))
     }
+
+    func testFormalNoteFallbackLegacyDecodeAndMerge() throws {
+        var lesson = ClassroomLesson(title: "微积分")
+        XCTAssertNil(lesson.noteMarkdown)
+        var older = ClassroomDraft(text: "# 旧稿", sources: [])
+        older.confirmed = true
+        older.date = Date(timeIntervalSince1970: 10)
+        var newer = ClassroomDraft(text: "# 新稿", sources: [])
+        newer.confirmed = true
+        newer.date = Date(timeIntervalSince1970: 20)
+        var draft = ClassroomDraft(text: "# 草稿", sources: [])
+        draft.date = Date(timeIntervalSince1970: 30)
+        lesson.drafts = [older, newer, draft]
+        XCTAssertEqual(lesson.resolvedNoteMarkdown, "# 新稿")
+        lesson.noteMarkdown = ""
+        XCTAssertEqual(lesson.resolvedNoteMarkdown, "")
+
+        var legacy = ClassroomLesson(title: "旧课堂")
+        legacy.drafts = [newer]
+        let decoded = try JSONDecoder().decode(ClassroomLesson.self, from: JSONEncoder().encode(legacy))
+        XCTAssertNil(decoded.noteMarkdown)
+        XCTAssertEqual(decoded.resolvedNoteMarkdown, "# 新稿")
+
+        var local = ClassroomLesson(title: "本地")
+        local.updatedAt = Date(timeIntervalSince1970: 40)
+        local.noteMarkdown = "# 本地正文"
+        var remote = ClassroomLesson(title: "远端")
+        remote.updatedAt = Date(timeIntervalSince1970: 30)
+        remote.noteMarkdown = "# 远端正文"
+        XCTAssertEqual(local.merged(with: remote).noteMarkdown, "# 本地正文")
+        XCTAssertEqual(remote.merged(with: local).noteMarkdown, "# 本地正文")
+        local.noteMarkdown = ""
+        XCTAssertEqual(local.merged(with: remote).noteMarkdown, "")
+        local.noteMarkdown = nil
+        XCTAssertEqual(local.merged(with: remote).noteMarkdown, "# 远端正文")
+    }
+
+    @MainActor
+    func testFormalNoteApplyDeleteAndNoteEditingPersist() throws {
+        let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let workspace = ClassroomWorkspace(root: root)
+        let lesson = try workspace.today(course: nil, source: nil)
+        let recorded = try workspace.record(notes: "第一条", lessonID: lesson.id)
+        let noteID = try XCTUnwrap(recorded.notes?.first?.id)
+
+        XCTAssertTrue(workspace.updateNote(noteID, text: "改过的随手记", in: lesson.id))
+        XCTAssertEqual(workspace.lessons.first?.notes?.first?.text, "改过的随手记")
+        XCTAssertFalse(workspace.updateNote(noteID, text: "   ", in: lesson.id))
+        XCTAssertTrue(workspace.deleteNote(noteID, from: lesson.id))
+        XCTAssertEqual(workspace.lessons.first?.notes?.isEmpty, true)
+        XCTAssertTrue(workspace.saveNoteMarkdown("# 手写正式笔记", lessonID: lesson.id))
+        XCTAssertEqual(workspace.lessons.first?.noteMarkdown, "# 手写正式笔记")
+        XCTAssertTrue(workspace.saveNoteMarkdown(" \n ", lessonID: lesson.id))
+        XCTAssertEqual(workspace.lessons.first?.noteMarkdown, "")
+
+        var draft = ClassroomDraft(text: "# 整理稿一\n\n定义", sources: [])
+        draft.confirmed = true
+        var extra = ClassroomDraft(text: "# 整理稿二", sources: [])
+        extra.date = draft.date.addingTimeInterval(1)
+        var stored = try XCTUnwrap(workspace.lessons.first)
+        stored.drafts = [draft, extra]
+        XCTAssertTrue(workspace.save(stored))
+
+        XCTAssertTrue(workspace.applyDraft(draft.id, lessonID: lesson.id, mode: .replace))
+        XCTAssertEqual(workspace.lessons.first?.noteMarkdown, "# 整理稿一\n\n定义")
+        XCTAssertTrue(workspace.applyDraft(extra.id, lessonID: lesson.id, mode: .append))
+        XCTAssertEqual(workspace.lessons.first?.noteMarkdown, "# 整理稿一\n\n定义\n\n# 整理稿二")
+        XCTAssertEqual(workspace.lessons.first?.drafts.count, 2)
+
+        var legacy = try XCTUnwrap(workspace.lessons.first)
+        legacy.noteMarkdown = nil
+        XCTAssertTrue(workspace.save(legacy))
+        XCTAssertTrue(workspace.deleteDraft(draft.id, from: lesson.id))
+        let remaining = try XCTUnwrap(workspace.lessons.first)
+        XCTAssertEqual(remaining.noteMarkdown, "# 整理稿一\n\n定义")
+        XCTAssertEqual(remaining.drafts.map(\.id), [extra.id])
+        XCTAssertNil(workspace.issue)
+    }
 }

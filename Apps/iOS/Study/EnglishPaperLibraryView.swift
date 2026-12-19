@@ -195,20 +195,34 @@ struct EnglishPaperLibraryView: View {
                 }
                 if let source {
                     LabeledContent("仓库", value: source.repository?.fullName ?? source.title)
+                    if !loading && hasExerciseSection {
+                        Button { generating = source } label: {
+                            Label("新建试卷", systemImage: "plus")
+                        }
+                        .buttonStyle(PrimaryFillButtonStyle())
+                        NavigationLink(value: EnglishPaperRoute.reviews(courseID: source.id)) {
+                            Label("课文复习", systemImage: "text.book.closed")
+                                .foregroundStyle(.primary)
+                        }
+                    }
                     Button(refreshing ? "正在检查更新…" : "更新试卷", systemImage: "arrow.clockwise") {
                         Task { await refresh(source) }
                     }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.primary)
                     .disabled(loading || refreshing)
                     if !loading && hasExerciseSection {
-                        NavigationLink(value: EnglishPaperRoute.reviews(courseID: source.id)) {
-                            Label("课文复习", systemImage: "text.book.closed")
-                        }
-                        Button("新建试卷", systemImage: "sparkles") { generating = source }
                         Button("导入试卷", systemImage: "square.and.arrow.down") { importing = source }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.primary)
                         Button("四六级真题库", systemImage: "graduationcap") { showingCETLibrary = true }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.primary)
                     }
                 }
                 Button("从 GitHub 导入", systemImage: "plus") { adding = true }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.primary)
             }
             let jobs = tasks.activities.filter { $0.destination.kind == .englishGeneration }
             if !jobs.isEmpty {
@@ -252,7 +266,7 @@ struct EnglishPaperLibraryView: View {
                                 Text(attempt.paper.title)
                                 Text([attempt.createdAt.formatted(date: .abbreviated, time: .shortened),
                                       attempt.onPaper ? "纸笔" : "在线", attempt.runMode.title,
-                                      attempt.isComplete ? "已交卷" : "草稿"].joined(separator: " · "))
+                                      attempt.isComplete ? "已交卷" : "草稿"].joined(separator: "，"))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -335,9 +349,9 @@ struct EnglishPaperLibraryView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(paper.title).foregroundStyle(.primary)
                     HStack(spacing: 6) {
-                        Text(paper.contentMode.title + " · \(paper.questions.count) 题")
+                        Text("\(paper.contentMode.title) \(paper.questions.count) 题")
                         if let date {
-                            Text("· " + date.formatted(date: .abbreviated, time: .omitted))
+                            Text(date.formatted(date: .abbreviated, time: .omitted))
                         }
                     }
                     .font(.caption).foregroundStyle(.secondary)
@@ -345,19 +359,25 @@ struct EnglishPaperLibraryView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
             Menu {
-                Button("重新做一份") { open(paper, course: course, fresh: true) }
+                Button("重新做一份", systemImage: "arrow.counterclockwise") { open(paper, course: course, fresh: true) }
                 Button("练习模式", systemImage: "pencil.and.outline") { open(paper, course: course, fresh: true, mode: .practice) }
                 Button("调试模式", systemImage: "ladybug") { open(paper, course: course, fresh: true, mode: .debug) }
-                Button("录入纸笔作答") { open(paper, course: course, fresh: true, onPaper: true) }
+                Button("录入纸笔作答", systemImage: "square.and.pencil") { open(paper, course: course, fresh: true, onPaper: true) }
                 if workspace.attempts.contains(where: { $0.paper.id == paper.id && $0.courseKey == course }) {
                     Button("清空历史作答", systemImage: "trash", role: .destructive) {
                         clearTarget = ClearTarget(paper: paper, course: course)
                     }
                 }
-            } label: { Image(systemName: "ellipsis.circle").appMenuIcon() }
-            .buttonStyle(.borderless)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .appMenuIcon()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
             .accessibilityLabel("试卷操作")
         }
     }

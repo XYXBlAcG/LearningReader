@@ -29,4 +29,13 @@ final class KeyboardAlternatesTests: XCTestCase {
         custom.apply(.text("y"))
         XCTAssertEqual(custom.latex, "\\sqrt[7]{y}")
     }
+
+    func testComparisonAndOperatorAlternates() {
+        XCTAssertEqual(KeyboardAlternate.options(for: "<").map(\.label), ["≤", ">"])
+        XCTAssertEqual(KeyboardAlternate.options(for: ">").map(\.label), ["≥", "<"])
+        XCTAssertEqual(KeyboardAlternate.options(for: "=").map(\.label), ["≠", "≈"])
+        XCTAssertEqual(KeyboardAlternate.options(for: ".").map(\.label), [","])
+        XCTAssertEqual(KeyboardAlternate.options(for: "0").map(\.label), ["%"])
+        XCTAssertEqual(KeyboardAlternate.options(for: "≤").map(\.label), ["<", "≥"])
+    }
 }

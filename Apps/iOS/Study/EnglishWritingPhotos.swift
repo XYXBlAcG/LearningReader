@@ -39,10 +39,10 @@ struct EnglishWritingPhotos: View {
                     }
                     Menu {
                         if index > 0 {
-                            Button("前移一页") { move(from: index, to: index - 1) }
+                            Button("前移一页", systemImage: "chevron.up") { move(from: index, to: index - 1) }
                         }
                         if index + 1 < pages.count {
-                            Button("后移一页") { move(from: index, to: index + 1) }
+                            Button("后移一页", systemImage: "chevron.down") { move(from: index, to: index + 1) }
                         }
                         if !page.needsReview {
                             Button("使用 AI 转写", systemImage: "sparkles") { aiPage = page }
@@ -88,8 +88,30 @@ struct EnglishWritingPhotos: View {
     }
 
     @ViewBuilder private var photoActions: some View {
-        Button("拍照", systemImage: "camera") { imageSource = .camera }.buttonStyle(.bordered)
-        Button("选照片", systemImage: "photo") { imageSource = .library }.buttonStyle(.bordered)
+        HStack(spacing: 8) {
+            Button { imageSource = .camera } label: {
+                Label("拍照", systemImage: "camera")
+                    .font(.subheadline.weight(.medium))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: StudyAppearance.radiusSmallCard))
+            .overlay {
+                RoundedRectangle(cornerRadius: StudyAppearance.radiusSmallCard).strokeBorder(StudyAppearance.separator, lineWidth: 1)
+            }
+            Button { imageSource = .library } label: {
+                Label("选照片", systemImage: "photo")
+                    .font(.subheadline.weight(.medium))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: StudyAppearance.radiusSmallCard))
+            .overlay {
+                RoundedRectangle(cornerRadius: StudyAppearance.radiusSmallCard).strokeBorder(StudyAppearance.separator, lineWidth: 1)
+            }
+        }
     }
 
     private func loadPages() {

@@ -20,7 +20,7 @@ struct AssistantProgressRow: View {
                             Text("•••").hidden()
                                 .overlay(alignment: .leading) { Text(String(repeating: "•", count: dots)) }
                                 .font(.system(size: 7, weight: .semibold))
-                                .foregroundStyle(AppTheme.accent)
+                                .foregroundStyle(AppTheme.accentText)
                                 .accessibilityHidden(true)
                         }
                     }
@@ -33,6 +33,7 @@ struct AssistantProgressRow: View {
                     .font(.subheadline.weight(.medium))
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
+                    .studyHitArea()
             }
             .padding(.vertical, 7)
         }
@@ -110,6 +111,7 @@ struct AssistantAutoFollow<Revision: Equatable>: ViewModifier {
                     .font(.caption.weight(.medium))
                     .buttonStyle(.bordered)
                     .background(.regularMaterial, in: Capsule())
+                    .studyHitArea()
                     .padding(12)
                 }
             }

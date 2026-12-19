@@ -72,10 +72,12 @@ struct AIHistoryListView: View {
             } header: {
                 Text("最近的对话")
             } footer: {
-                if let issue { Text(issue).foregroundStyle(.red) }
+                if let issue { Text(issue).foregroundStyle(AppTheme.dangerText) }
             }
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(AppTheme.pageBackground)
         .listSectionSpacing(12)
         .contentMargins(.bottom, hubBottomInset, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
@@ -95,7 +97,7 @@ struct AIHistoryListView: View {
             }
             Spacer(minLength: 0)
             if selected {
-                Image(systemName: "checkmark").foregroundStyle(AppTheme.accent)
+                Image(systemName: "checkmark").foregroundStyle(AppTheme.accentText)
             }
         }
         .contentShape(Rectangle())

@@ -7,6 +7,38 @@
     return String(value || "").replace(/\u00a0/g, " ").trim();
   }
 
+  function pad2(value) {
+    return String(value).padStart(2, "0");
+  }
+
+  function formatAttemptTime(at) {
+    var date = new Date(Number(at));
+    if (!Number.isFinite(date.getTime())) return "";
+    return pad2(date.getMonth() + 1) + "-" + pad2(date.getDate()) + " " + pad2(date.getHours()) + ":" + pad2(date.getMinutes());
+  }
+
+  function wrongCount(attempt, correct) {
+    return attempt.selected.filter(function (label) { return correct.indexOf(label) < 0; }).length;
+  }
+
+  function missingCount(attempt, correct) {
+    return correct.filter(function (label) { return attempt.selected.indexOf(label) < 0; }).length;
+  }
+
+  function compareAttempts(previous, current, correct) {
+    if (!previous || !current) return null;
+    if (!previous.correct && current.correct) return { kind: "improved", text: "较上次进步：由错误变为正确" };
+    if (previous.correct && !current.correct) return { kind: "regressed", text: "较上次退步：由正确变为错误" };
+    if (previous.correct && current.correct) return { kind: "kept", text: "较上次保持正确" };
+    var previousWrong = wrongCount(previous, correct), currentWrong = wrongCount(current, correct);
+    if (currentWrong < previousWrong) return { kind: "improved", text: "较上次进步：误选减少 " + (previousWrong - currentWrong) + " 个" };
+    if (currentWrong > previousWrong) return { kind: "regressed", text: "较上次退步：误选增加 " + (currentWrong - previousWrong) + " 个" };
+    var previousMissing = missingCount(previous, correct), currentMissing = missingCount(current, correct);
+    if (currentMissing < previousMissing) return { kind: "improved", text: "较上次进步：漏选减少 " + (previousMissing - currentMissing) + " 个" };
+    if (currentMissing > previousMissing) return { kind: "regressed", text: "较上次退步：漏选增加 " + (currentMissing - previousMissing) + " 个" };
+    return { kind: "same", text: "较上次仍为错误" };
+  }
+
   function answerLetters(markdown) {
     var text = String(markdown || "");
     var match = text.match(/(?:参考(?:作答|答案)|正确答案|答案)\s*[：:]\s*\**\s*((?:[A-F](?:\s*(?:[、,，\/和]\s*|\s+))?)+)(?=\s*(?:[。.；;，,、）)]|\*\*|$))/m);
@@ -182,8 +214,19 @@
       status.setAttribute("role", "status");
       status.textContent = attempt.correct
         ? TEXT.correct
-        : TEXT.wrong + " · 正确答案：" + choice.correct.join("");
+        : TEXT.wrong + "，正确答案：" + choice.correct.join("");
       feedback.appendChild(status);
+
+      if (attempts.length > 1) {
+        var previous = attempts[attempts.length - 2];
+        var comparison = compareAttempts(previous, attempt, choice.correct);
+        if (comparison) {
+          var compare = element("p", "choice-compare is-" + comparison.kind);
+          compare.setAttribute("role", "status");
+          compare.textContent = comparison.text + "（上次选择 " + previous.selected.join("、") + "，本次选择 " + attempt.selected.join("、") + "）";
+          feedback.appendChild(compare);
+        }
+      }
 
       var text = explanation(item.answer || "");
       if (text && !/!\[/.test(text)) {
@@ -200,8 +243,9 @@
         history.appendChild(title);
         attempts.slice().reverse().forEach(function (entry, index) {
           var row = element("p", "choice-history-row");
-          row.textContent = "第 " + (attempts.length - index) + " 次 · " + (entry.correct ? "正确" : "错误") +
-            " · 选择 " + entry.selected.join("、");
+          var time = formatAttemptTime(entry.at);
+          row.textContent = "第 " + (attempts.length - index) + " 次" + (time ? "（" + time + "）" : "") + "：" + (entry.correct ? "正确" : "错误") +
+            "，选择 " + entry.selected.join("、");
           history.appendChild(row);
         });
         feedback.appendChild(history);
@@ -246,8 +290,11 @@
 
     return {
       id: item.id,
+      reset: reset,
       summary: function () {
         var latest = attempts[attempts.length - 1];
+        var previous = attempts.length > 1 ? attempts[attempts.length - 2] : null;
+        var comparison = previous && latest ? compareAttempts(previous, latest, choice.correct) : null;
         return {
           id: item.id,
           label: item.label || "",
@@ -256,7 +303,9 @@
           correct: choice.correct,
           answered: submitted,
           attempts: attempts.length,
-          okay: !!(latest && latest.correct)
+          okay: !!(latest && latest.correct),
+          previousOkay: previous ? !!(previous.correct) : null,
+          comparison: comparison ? comparison.text : null
         };
       },
       dispose: function () {
@@ -310,6 +359,9 @@
           answered: results.filter(function (result) { return result.answered; }).length,
           results: results
         };
+      },
+      resetAll: function () {
+        views.forEach(function (view) { view.reset(); });
       },
       dispose: function () {
         views.forEach(function (view) { view.dispose(); });

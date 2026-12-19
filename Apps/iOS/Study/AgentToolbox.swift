@@ -53,7 +53,7 @@ struct AgentToolInvocation {
                             else if let question=values["question"],let answer=values["answer"] {body=AgentExerciseMarkdown.render(title:title,question:question,answer:answer);parts = .init(question: question, answer: answer)}
                             else{throw AIError.generation("该调用没有可复用的 Markdown 或题目答案")}
                             let output=try workspace.staging.stage(id:AgentOperationID.uuid(taskID:inv.taskID,callID:inv.callID),title:title,body:body,exercise:parts)
-                            return Self.json(["id":output.id.uuidString,"artifactID":output.id.uuidString,"title":output.title,"fingerprint":output.fingerprint,"summary":"已暂存 · \(output.body.count) 字符"])
+                            return Self.json(["id":output.id.uuidString,"artifactID":output.id.uuidString,"title":output.title,"fingerprint":output.fingerprint,"summary":"已暂存 \(output.body.count) 字符"])
                         }catch{return .error(error.localizedDescription)}
                     }
                 }else{
@@ -79,7 +79,10 @@ struct AgentToolInvocation {
                     handlers[name]={inv in
                         guard let note=notes.find(inv.arguments["id"] ?? "") else{return .error("未找到笔记。")}
                         let detail="笔记：\(note.title)\n"+String((inv.arguments["body"] ?? inv.arguments["title"] ?? "").prefix(500))
-                        let approved=await ApprovalCenter.shared.request(.init(kind:.modify,title:"修改笔记",detail:detail,count:1))
+                        let approved=await ApprovalCenter.shared.request(.init(kind:.modify,title:"修改笔记",detail:detail,count:1,
+                            target:"笔记「\(note.title.isEmpty ? "未命名笔记" : note.title)」",
+                            action:"更新这篇 AI 笔记的标题或正文",
+                            impact:"覆盖这篇本地 AI 笔记的原有内容，不改动课程文件"))
                         guard !Task.isCancelled else{return .error("任务已取消")}
                         guard approved else {
                             setPhase(.toolFailed("修改笔记","用户拒绝修改。"))
@@ -93,7 +96,10 @@ struct AgentToolInvocation {
                     handlers[name]={inv in
                         guard let note=notes.find(inv.arguments["id"] ?? "") else{return .error("未找到笔记。")}
                         let detail="笔记：\(note.title)\n追加：\(String((inv.arguments["text"] ?? "").prefix(500)))"
-                        let approved=await ApprovalCenter.shared.request(.init(kind:.modify,title:"追加笔记",detail:detail,count:1))
+                        let approved=await ApprovalCenter.shared.request(.init(kind:.modify,title:"追加笔记",detail:detail,count:1,
+                            target:"笔记「\(note.title.isEmpty ? "未命名笔记" : note.title)」",
+                            action:"在这篇 AI 笔记的正文末尾追加内容",
+                            impact:"保留原有正文，仅追加新内容，不改动课程文件"))
                         guard !Task.isCancelled else{return .error("任务已取消")}
                         guard approved else {
                             setPhase(.toolFailed("追加笔记","用户拒绝追加。"))
@@ -107,7 +113,10 @@ struct AgentToolInvocation {
                 case "delete_note":
                     handlers[name]={inv in
                         guard let note=notes.find(inv.arguments["id"] ?? "") else{return .error("未找到笔记。")}
-                        let approved=await ApprovalCenter.shared.request(.init(kind:.delete,title:"删除笔记",detail:note.title,count:state.deleted+1))
+                        let approved=await ApprovalCenter.shared.request(.init(kind:.delete,title:"删除笔记",detail:note.title,count:state.deleted+1,
+                            target:"笔记「\(note.title.isEmpty ? "未命名笔记" : note.title)」",
+                            action:"删除这篇 AI 笔记",
+                            impact:"从本地 AI 笔记库移除，删除后不可恢复；不改动课程文件"))
                         guard !Task.isCancelled else{return .error("任务已取消")}
                         guard approved else {
                             setPhase(.toolFailed("删除笔记","用户拒绝删除。"))

@@ -14,6 +14,8 @@ struct PracticeLibraryView:View {
     @State private var showingChoiceMistakes = false
     @State private var report = false
     @State private var sourceLabels:[String:String]=[:]
+    @State private var sourceNames:[String:String]=[:]
+    @EnvironmentObject private var toast: ToastCenter
     private var courseTitles: [String: String] {
         Dictionary(uniqueKeysWithValues: model.library.sources.map { ($0.id, $0.title) })
     }
@@ -63,20 +65,23 @@ struct PracticeLibraryView:View {
                 }
                 Picker("类型", selection: $kind) { Text("全部").tag(""); Text("题目").tag("question"); Text("知识点").tag("knowledge"); Text("工具卡").tag("toolbox") }
                 if filter == 2 {
-                    Button {
-                        showingChoiceMistakes = true
-                    } label: {
-                        LabeledContent("选择题错题", value: String(practice.items.filter {
-                            $0.choice != nil && $0.mistake && !$0.isRemoved && (course.isEmpty || $0.source?.courseID == course)
-                        }.count))
-                    }
-                    .navigationDestination(isPresented: $showingChoiceMistakes) {
-                        ChoiceMistakesView(courseTitles: courseTitles, initialCourse: course,
-                                            onBatch: onChoiceBatch, onSource: onChoiceSource)
+                    let choiceMistakes = practice.items.filter {
+                        $0.choice != nil && $0.mistake && !$0.isRemoved && (course.isEmpty || $0.source?.courseID == course)
+                    }.count
+                    if choiceMistakes > 0 {
+                        Button {
+                            showingChoiceMistakes = true
+                        } label: {
+                            LabeledContent("选择题错题", value: String(choiceMistakes))
+                        }
+                        .navigationDestination(isPresented: $showingChoiceMistakes) {
+                            ChoiceMistakesView(courseTitles: courseTitles, initialCourse: course,
+                                                onBatch: onChoiceBatch, onSource: onChoiceSource)
+                        }
                     }
                 }
                 if filter == 0 {
-                    Text("到期 \(visible.count) 题 · 每轮最多 \(practice.settings.dailyLimit) 题").foregroundStyle(.secondary)
+                    Text("到期 \(visible.count) 题，每轮最多 \(practice.settings.dailyLimit) 题").foregroundStyle(.secondary)
                     if let id = practice.session?.current ?? visible.first?.id {
                         NavigationLink(practice.session?.current == nil ? "开始本轮" : "继续本轮") { PracticeDetailView(id: id, queue: visible.map(\.id)) }
                     } else {
@@ -86,14 +91,23 @@ struct PracticeLibraryView:View {
                     emptyState
                 }
                 ForEach(Array(visible.prefix(filter==0 ? practice.settings.dailyLimit : visible.count))){item in
-                    NavigationLink{PracticeDetailView(id:item.id, queue: visible.map(\.id))}label:{VStack(alignment:.leading,spacing:5){
-                        FormulaSummary(source:item.title)
-                        if let source=item.source {
-                            FormulaSummary(source:sourceLabels[PracticeSourceLabels.key(source)] ?? PracticeSourceLabels.fallback(source)).font(.caption).foregroundStyle(.secondary)
-                            Text(courseTitles[source.courseID] ?? "本地学习内容").font(.caption2).foregroundStyle(.secondary)
+                    NavigationLink{PracticeDetailView(id:item.id, queue: visible.map(\.id))}label:{
+                        HStack(alignment:.firstTextBaseline,spacing:10){
+                            VStack(alignment:.leading,spacing:4){
+                                FormulaSummary(source:item.title).lineLimit(2)
+                                if let source=item.source {
+                                    Text([courseTitles[source.courseID], sourceNames[PracticeSourceLabels.key(source)] ?? PracticeSourceLabels.displayNameFallback(source)].compactMap{$0}.joined(separator:"："))
+                                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }
+                            Spacer(minLength:6)
+                            if let date=trailingDate(item) {
+                                Text(date).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                            }
                         }
-                        Text(item.card.due.formatted()).font(.caption2).foregroundStyle(.secondary)
-                    }}
+                    }
+                    .accessibilityElement(children:.combine)
+                    .accessibilityLabel([item.title, item.source.map{sourceNames[PracticeSourceLabels.key($0)] ?? PracticeSourceLabels.displayNameFallback($0)}, trailingDate(item)].compactMap{$0}.joined(separator:"，"))
                     .contextMenu {
                         if item.isRemoved {
                             Button("恢复复习", systemImage: "arrow.uturn.backward") { practice.restoreReview(item) }
@@ -103,10 +117,16 @@ struct PracticeLibraryView:View {
                                 Button("移除本练习全部复习", systemImage: "trash", role: .destructive) { pendingExerciseRemoval = item }
                             }
                         }
+                        if let source=item.source {
+                            Button("复制来源路径", systemImage: QuestionActionIcon.copy.symbol) {
+                                UIPasteboard.general.string=source.path
+                                toast.show("已复制来源路径", icon: QuestionActionIcon.copy.symbol)
+                            }
+                        }
                     }
                     .swipeActions(edge: .trailing) {
                         if item.isRemoved {
-                            Button("恢复") { practice.restoreReview(item) }.tint(AppTheme.accent)
+                            Button("恢复") { practice.restoreReview(item) }.tint(AppTheme.accentText)
                         } else {
                             Button("不再复习", role: .destructive) { practice.removeFromReview(item) }
                         }
@@ -116,15 +136,18 @@ struct PracticeLibraryView:View {
             }.navigationTitle("学习记录")
             .task(id:(model.snapshot?.id ?? "")+practice.items.compactMap{$0.source.map{PracticeSourceLabels.key($0)}}.sorted().joined()) {
                 var loaded:[String:String]=[:]
+                var loadedNames:[String:String]=[:]
                 for courseID in Set(practice.items.compactMap{$0.source?.courseID}) {
                     do {
                         let snapshot=try await model.agentSnapshot(courseID:courseID)
-                        let labels=try await BackgroundWork.run{try PracticeSourceLabels.labels(snapshot:snapshot,courseID:courseID)}
+                        let (labels,names)=try await BackgroundWork.run{ (try PracticeSourceLabels.labels(snapshot:snapshot,courseID:courseID), try PracticeSourceLabels.displayNames(snapshot:snapshot,courseID:courseID)) }
                         try Task.checkCancellation()
                         loaded.merge(labels){_,new in new}
+                        loadedNames.merge(names){_,new in new}
                     }catch is CancellationError{return}catch{}
                 }
                 sourceLabels=loaded
+                sourceNames=loadedNames
             }
             .searchable(text: $search, prompt: "搜索题目或来源")
             .toolbar {
@@ -139,7 +162,7 @@ struct PracticeLibraryView:View {
                 }
             }
             .sheet(isPresented: $report) { StudyReportHubView(model: model, journal: journal, classroom: classroom) }
-            .fileExporter(isPresented:$exporting,document:StudyDataDocument(data:Data((practice.summary()+"\n\n## 已保存的 AI 讲解\n\n"+library.records.map{$0.title+" · "+$0.updatedAt.formatted()}.joined(separator:"\n")).utf8)),contentType:UTType(importedAs:"net.daringfireball.markdown"),defaultFilename:"知序学习摘要.md"){result in if case .failure(let error)=result {practice.issue=error.localizedDescription}}
+            .fileExporter(isPresented:$exporting,document:StudyDataDocument(data:Data((practice.summary()+"\n\n## 已保存的 AI 讲解\n\n"+library.records.map{$0.title+"（"+$0.updatedAt.formatted()+"）"}.joined(separator:"\n")).utf8)),contentType:UTType(importedAs:"net.daringfireball.markdown"),defaultFilename:"知序学习摘要.md"){result in if case .failure(let error)=result {practice.issue=error.localizedDescription}}
             .alert("学习记录",isPresented:Binding(get:{practice.issue != nil},set:{if !$0 {practice.issue=nil}})){Button("知道了"){practice.issue=nil}}message:{Text(practice.issue ?? "")}
             .confirmationDialog("移除本练习全部复习？", isPresented: Binding(
                 get: { pendingExerciseRemoval != nil }, set: { if !$0 { pendingExerciseRemoval = nil } }
@@ -152,34 +175,40 @@ struct PracticeLibraryView:View {
         }
     }
 
+    private func trailingDate(_ item: PracticeItem) -> String? {
+        if filter == 0 {
+            return "到期 " + item.card.due.formatted(date: .abbreviated, time: .omitted)
+        }
+        let answered = ([item.reviews.last?.date] + (item.choice?.attempts.map(\.date) ?? [])).compactMap { $0 }.max()
+        return answered.map { "作答 " + $0.formatted(date: .abbreviated, time: .omitted) }
+    }
+
+    private var choiceMistakesForFilter: Int {
+        practice.items.filter {
+            $0.choice != nil && $0.mistake && !$0.isRemoved && (course.isEmpty || $0.source?.courseID == course)
+        }.count
+    }
+
     private var emptyState: some View {
         let searching = !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return Group {
             switch filter {
             case 0:
-                ContentUnavailableView {
-                    Label(searching ? "没有匹配的题目" : "暂无到期题目", systemImage: searching ? "magnifyingglass" : "checkmark.circle")
-                } description: {
-                    Text(searching ? "换个关键词或清除筛选试试。" : "今天要复习的题目已经处理完了。")
-                }
+                StudyEmptyState(title: searching ? "没有匹配的题目" : "暂无到期题目",
+                                systemImage: searching ? "magnifyingglass" : "checkmark.circle",
+                                description: searching ? "换个关键词或清除筛选试试。" : "今天要复习的题目已经处理完了。")
             case 1:
-                ContentUnavailableView {
-                    Label(searching ? "没有匹配的收藏" : "还没有收藏", systemImage: "star")
-                } description: {
-                    Text(searching ? "换个关键词或清除筛选试试。" : "在题目页收藏需要反复看的内容。")
-                }
+                StudyEmptyState(title: searching ? "没有匹配的收藏" : "还没有收藏",
+                                systemImage: searching ? "magnifyingglass" : "star",
+                                description: searching ? "换个关键词或清除筛选试试。" : "在题目页收藏需要反复看的内容。")
             case 2:
-                ContentUnavailableView {
-                    Label(searching ? "没有匹配的错题" : "还没有错题", systemImage: "checkmark.seal")
-                } description: {
-                    Text(searching ? "换个关键词或清除筛选试试。" : "练习中的错题会自动收集到这里。")
-                }
+                StudyEmptyState(title: searching ? "没有匹配的错题" : choiceMistakesForFilter > 0 ? "这里没有普通错题" : "还没有错题",
+                                systemImage: searching ? "magnifyingglass" : (choiceMistakesForFilter > 0 ? "exclamationmark.circle" : "checkmark.circle"),
+                                description: searching ? "换个关键词或清除筛选试试。" : choiceMistakesForFilter > 0 ? "选择题错题可在上方查看。" : "练习中的错题会自动收集到这里。")
             default:
-                ContentUnavailableView {
-                    Label(searching ? "没有匹配的内容" : "没有已移除的内容", systemImage: searching ? "magnifyingglass" : "trash")
-                } description: {
-                    Text(searching ? "换个关键词或清除筛选试试。" : "从复习中移除的题目会保留在这里，方便恢复。")
-                }
+                StudyEmptyState(title: searching ? "没有匹配的内容" : "没有已移除的内容",
+                                systemImage: searching ? "magnifyingglass" : "trash",
+                                description: searching ? "换个关键词或清除筛选试试。" : "从复习中移除的题目会保留在这里，方便恢复。")
             }
         }
     }

@@ -21,7 +21,7 @@ public struct CourseSnapshot: Identifiable, Sendable {
         if relative == "reader/config.js" { return try CoursePath.file("config.js", in: derived) }
         if relative == "reader/document-paths.json" { return try CoursePath.file("document-paths.json", in: derived) }
         if relative.hasPrefix("reader/") { return try CoursePath.file(String(relative.dropFirst(7)), in: ReaderAssets.reader) }
-        if ["content/index.json", "content/graph.json", "content/search-index.json", "content/glossary.json"].contains(relative) { return try CoursePath.file(String(relative.dropFirst(8)), in: derived) }
+        if ["content/index.json", "content/graph.json", "content/search-index.json", "content/glossary.json", "content/vocabulary.json"].contains(relative) { return try CoursePath.file(String(relative.dropFirst(8)), in: derived) }
         for kind in [DocumentKind.note, .exercise] {
             let prefix = "content/" + kind.rawValue + "/"
             if relative.hasPrefix(prefix) {
@@ -43,7 +43,8 @@ public final class SnapshotStore: @unchecked Sendable {
     private static let installationLock = NSLock()
     private static let cacheFile = "IndexCache.plist"
     private static let localCacheFile = "IndexCache-local.plist"
-    private static let derivedFiles = ["index.json", "graph.json", "search-index.json", "checkpoints.json", "glossary.json", "document-paths.json", "config.js"]
+    private static let derivedFiles = ["index.json", "graph.json", "search-index.json", "checkpoints.json", "glossary.json", "vocabulary.json", "document-paths.json", "config.js"]
+    private static let legacyDerivedFiles = ["index.json", "graph.json", "search-index.json", "checkpoints.json", "glossary.json", "document-paths.json", "config.js"]
     public let directory: URL
     public init(directory: URL) { self.directory = directory }
 
@@ -58,7 +59,7 @@ public final class SnapshotStore: @unchecked Sendable {
         let cacheURL = root.appendingPathComponent(Self.cacheFile)
         let course: IndexedCourse
         var rebuilt = false
-        if let cache = try? Self.readCache(cacheURL), cache.revision == record.revision, cache.configuration == record.configuration {
+        if let cache = try? Self.readCache(cacheURL), cache.revision == record.revision, cache.configuration == record.configuration, cache.course.indices["vocabulary.json"] != nil {
             course = Self.rebase(cache.course, root: repository)
         } else {
             course = try CourseIndexer.build(root: repository, configuration: record.configuration)
@@ -123,7 +124,7 @@ public final class SnapshotStore: @unchecked Sendable {
         let cacheURL = directory.appendingPathComponent(Self.localCacheFile)
         let course: IndexedCourse
         var rebuilt = false
-        if let cache = try? Self.readCache(cacheURL), cache.fingerprint == fingerprint {
+        if let cache = try? Self.readCache(cacheURL), cache.fingerprint == fingerprint, cache.course.indices["vocabulary.json"] != nil {
             course = Self.rebase(cache.course, root: root)
         } else {
             course = try CourseIndexer.build(root: root, configuration: configuration)
@@ -141,9 +142,22 @@ public final class SnapshotStore: @unchecked Sendable {
         guard let cache = try? Self.readCache(directory.appendingPathComponent(Self.localCacheFile)),
               cache.configuration == configuration,
               let fingerprint = cache.fingerprint,
-              Self.derivedFiles.allSatisfy({ FileManager.default.fileExists(atPath: derived.appendingPathComponent($0).path) })
+              Self.legacyDerivedFiles.allSatisfy({ FileManager.default.fileExists(atPath: derived.appendingPathComponent($0).path) })
         else { return nil }
-        return .init(revision: fingerprint, root: root, course: Self.rebase(cache.course, root: root), derived: derived)
+        var course = Self.rebase(cache.course, root: root)
+        let legacy = course.indices["vocabulary.json"] == nil
+        let empty = CourseVocabulary.emptyData()
+        if course.indices["vocabulary.json"] == nil {
+            var indices = course.indices
+            indices["vocabulary.json"] = empty
+            course = IndexedCourse(manifest: course.manifest, root: course.root, documents: course.documents, indices: indices, unresolved: course.unresolved, media: course.media, redirects: course.redirects)
+        }
+        let vocabularyURL = derived.appendingPathComponent("vocabulary.json")
+        if !FileManager.default.fileExists(atPath: vocabularyURL.path) {
+            try? FileManager.default.createDirectory(at: derived, withIntermediateDirectories: true)
+            try? (course.indices["vocabulary.json"] ?? empty).write(to: vocabularyURL, options: .atomic)
+        }
+        return .init(revision: legacy ? fingerprint + ":legacy-vocabulary" : fingerprint, root: root, course: course, derived: derived)
     }
 
     private struct CourseIndexCache: Codable {

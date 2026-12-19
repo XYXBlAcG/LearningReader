@@ -146,4 +146,36 @@ final class FormulaBufferTests: XCTestCase {
         XCTAssertEqual(MathSymbol.multiplication.output(.unicode), "×")
         XCTAssertEqual(MathSymbol.alpha.output(.latex), "\\alpha")
     }
+
+    func testComparisonSymbolsEmitLatexAndUnicode() {
+        XCTAssertEqual(MathSymbol.less.label, "<")
+        XCTAssertEqual(MathSymbol.less.output(.latex), "<")
+        XCTAssertEqual(MathSymbol.less.output(.unicode), "<")
+        XCTAssertEqual(MathSymbol.greater.label, ">")
+        XCTAssertEqual(MathSymbol.greater.output(.latex), ">")
+        XCTAssertEqual(MathSymbol.greater.output(.unicode), ">")
+        var buffer = FormulaBuffer()
+        buffer.apply(.text(MathSymbol.less.output(.latex)))
+        buffer.apply(.text("x"))
+        buffer.apply(.text(MathSymbol.greater.output(.latex)))
+        buffer.apply(.text("2"))
+        XCTAssertEqual(buffer.latex, "<x>2")
+    }
+
+    func testMatrixEditingStateTracksCellsAndCellSelection() throws {
+        var buffer = FormulaBuffer()
+        buffer.apply(.matrix(try MatrixConfiguration(rows: 2, columns: 3, environment: .bmatrix)))
+        XCTAssertEqual(buffer.matrixEditingState?.rows, 2)
+        XCTAssertEqual(buffer.matrixEditingState?.columns, 3)
+        XCTAssertEqual(buffer.matrixEditingState?.activeRow, 0)
+        XCTAssertEqual(buffer.matrixEditingState?.activeColumn, 0)
+        buffer.apply(.text("1"))
+        buffer.apply(.matrixCell(row: 1, column: 2))
+        XCTAssertEqual(buffer.matrixEditingState?.activeRow, 1)
+        XCTAssertEqual(buffer.matrixEditingState?.activeColumn, 2)
+        XCTAssertEqual(buffer.matrixEditingState?.cells, ["1", "", "", "", "", ""])
+        buffer.apply(.text("6"))
+        XCTAssertEqual(buffer.matrixEditingState?.cells, ["1", "", "", "", "", "6"])
+        XCTAssertEqual(buffer.latex, "\\begin{bmatrix}\n1 &  &  \\\\\n &  & 6\n\\end{bmatrix}")
+    }
 }

@@ -19,7 +19,7 @@ html,body{height:auto;min-height:100%;overflow:auto;display:block;background:var
 .chat-turn[data-role="user"] .chat-turn-content{min-width:0}
 .chat-turn[data-role="assistant"] .chat-role-label{color:var(--accent)}
 .chat-markdown-block{display:contents}
-html.chat-transcript,html.chat-transcript body{background:transparent}
+html.chat-transcript,html.chat-transcript body,html.paper-transparent,html.paper-transparent body{background:transparent}
 @media(prefers-color-scheme:dark){
   .chat-quiz-question{--danger:#ff8787}
   .chat-quiz-question .choice-option.is-wrong .choice-letter{color:#321515}
@@ -35,8 +35,6 @@ html.chat-transcript,html.chat-transcript body{background:transparent}
 <script src="vendor/turndown-7.2.2.js"></script>
 <script src="vendor/turndown-plugin-gfm-1.0.2.js"></script>
 <script src="selection-copy.js"></script>
-<script src="math-selection.js"></script>
-<script src="selection-highlight.js"></script>
 <script src="markdown.js"></script>
 <script src="vendor/highlight/highlight.min.js"></script>
 <script src="code-blocks.js"></script>

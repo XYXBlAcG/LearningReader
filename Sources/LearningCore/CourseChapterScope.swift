@@ -15,6 +15,8 @@ public struct CourseChapterScope: Equatable, Sendable {
     public let title: String
     public let relativeFolder: String
     public let documents: [CourseChapterDocument]
+    public let siblingDocuments: [CourseChapterDocument]
+    public let isRootLevel: Bool
     public let labels: [String: String]
 
     public init?(manifest: CourseManifest, items: [CourseNavigationItem],
@@ -40,7 +42,10 @@ public struct CourseChapterScope: Equatable, Sendable {
             anchorRelative = String(anchorPath.dropFirst(anchorSection.path.count + 1))
         }
         let directory = folderMode ? anchorRelative : Self.directory(of: anchorRelative)
+        let rootLevel = !folderMode && directory.isEmpty
+        let anchorStem = Self.stem(of: anchorRelative)
         var collected: [CourseChapterDocument] = []
+        var siblings: [CourseChapterDocument] = []
         var labels: [String: String] = [:]
         for item in items {
             guard let section = section(for: item.target.kind, path: item.target.path) else { continue }
@@ -49,11 +54,24 @@ public struct CourseChapterScope: Equatable, Sendable {
             else if item.target.path == section.path { relative = "" }
             else { relative = String(item.target.path.dropFirst(section.path.count + 1)) }
             let itemDirectory = Self.directory(of: relative)
+            let document = CourseChapterDocument(kind: item.target.kind, path: item.target.path)
+            if rootLevel {
+                let isAnchor = target.map { item.target.kind == $0.kind && item.target.path == $0.path } ?? false
+                let isCounterpart = item.target.kind != anchorKind && itemDirectory.isEmpty
+                    && Self.stem(of: relative) == anchorStem
+                if isAnchor || isCounterpart {
+                    if !collected.contains(document) { collected.append(document) }
+                    labels[document.id] = item.label
+                } else if section.path == anchorSection.path && itemDirectory.isEmpty {
+                    if !siblings.contains(document) { siblings.append(document) }
+                    labels[document.id] = item.label
+                }
+                continue
+            }
             let matches = folderMode
                 ? (directory.isEmpty ? true : itemDirectory == directory || itemDirectory.hasPrefix(directory + "/"))
                 : itemDirectory == directory
             guard matches else { continue }
-            let document = CourseChapterDocument(kind: item.target.kind, path: item.target.path)
             if !collected.contains(document) { collected.append(document) }
             labels[document.id] = item.label
         }
@@ -64,10 +82,13 @@ public struct CourseChapterScope: Equatable, Sendable {
         guard !collected.isEmpty else { return nil }
         self.kind = anchorKind
         relativeFolder = directory
-        self.documents = collected.sorted {
+        isRootLevel = rootLevel
+        let order: (CourseChapterDocument, CourseChapterDocument) -> Bool = {
             $0.kind == $1.kind ? $0.path.localizedStandardCompare($1.path) == .orderedAscending
                 : $0.kind.rawValue < $1.kind.rawValue
         }
+        self.documents = collected.sorted(by: order)
+        siblingDocuments = siblings.filter { !collected.contains($0) }.sorted(by: order)
         self.labels = labels
         if let title, !title.isEmpty {
             self.title = title

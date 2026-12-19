@@ -74,9 +74,20 @@ struct EnglishVocabularyHome: View {
                             VocabularyPlanCard(recalls: recalls, onEmpty: { pasting = true })
                                 .padding(.vertical, 4)
                             if let course {
-                                Button("课文与 Quiz") { onOpenCourseLibrary(course.id, nil) }
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
+                                Button { onOpenCourseLibrary(course.id, nil) } label: {
+                                    HStack(spacing: 8) {
+                                        Text("课文与 Quiz")
+                                            .font(.subheadline)
+                                            .foregroundStyle(.primary)
+                                        Spacer(minLength: 8)
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -86,12 +97,7 @@ struct EnglishVocabularyHome: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            .background {
-                LinearGradient(colors: [VocabularyAppearance.action.opacity(0.15), VocabularyAppearance.paper],
-                               startPoint: .topTrailing, endPoint: .bottomLeading)
-                    .background(VocabularyAppearance.paper)
-                    .ignoresSafeArea()
-            }
+            .background(AppTheme.surfaceGrouped.ignoresSafeArea())
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭", systemImage: "chevron.backward") { dismiss() }.labelStyle(.iconOnly)
@@ -237,7 +243,7 @@ struct VocabularyPasteView: View {
                 } footer: {
                     Text("每行一个词，英文与中文释义用制表符分隔。")
                 }
-                if let issue { Text(issue).foregroundStyle(.red).font(.footnote) }
+                if let issue { Text(issue).foregroundStyle(AppTheme.dangerText).font(.footnote) }
                 Button(practice.englishSession?.current == nil ? "保存并开始" : "保存词库") { save() }
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                               || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

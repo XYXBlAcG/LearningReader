@@ -255,7 +255,7 @@ struct EnglishPaperDraftView: View {
         NavigationStack {
             VStack(spacing: 12) {
                 if let path = draft.path { Text(path).font(.caption).foregroundStyle(.secondary) }
-                if let issue = draft.issue { Text(issue).font(.footnote).foregroundStyle(.red) }
+                if let issue = draft.issue { Text(issue).font(.footnote).foregroundStyle(AppTheme.dangerText) }
                 TextEditor(text: $draft.markdown)
                     .font(.system(.body, design: .monospaced))
                     .disabled(working || draft.submitted)

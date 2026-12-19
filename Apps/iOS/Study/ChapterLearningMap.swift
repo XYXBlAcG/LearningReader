@@ -3,6 +3,21 @@ import LearningCore
 import AICore
 import PracticeCore
 
+enum ChapterRecordIdentity {
+    static func questionKey(for record: QuestionAssessment) -> String {
+        record.reference.basis?.questionKey ?? record.reference.questionKey
+    }
+
+    static func identity(kind: String, path: String, anchor: String, fallback: String) -> String {
+        anchor.isEmpty ? fallback : [kind, path, anchor].joined(separator: ":")
+    }
+
+    static func isWeak(_ item: PracticeItem) -> Bool {
+        let last = item.reviews.last
+        return item.mistake || last?.grade == 1 || last?.evidence?.resultCorrect == false
+    }
+}
+
 struct ChapterLearningMap {
     enum ReadingState: String {
         case unread, reading, read
@@ -11,7 +26,7 @@ struct ChapterLearningMap {
             switch self {
             case .unread: "未读"
             case .reading: "在读"
-            case .read: "已读"
+            case .read: "看过"
             }
         }
     }
@@ -98,6 +113,8 @@ struct ChapterLearningMap {
     let scope: CourseChapterScope
     let documents: [Document]
     let details: [Detail]
+    let weakDetails: [Detail]
+    let doubtDetails: [Detail]
     let doubtCount: Int
     let weakCount: Int
     let attemptedCount: Int
@@ -124,7 +141,7 @@ struct ChapterLearningMap {
             return scope.documents.first { $0.path == path }
         }
         func identity(kind: String, path: String, anchor: String, fallback: String) -> String {
-            anchor.isEmpty ? fallback : [kind, path, anchor].joined(separator: ":")
+            ChapterRecordIdentity.identity(kind: kind, path: path, anchor: anchor, fallback: fallback)
         }
 
         var readKeys = Set<String>()
@@ -140,10 +157,16 @@ struct ChapterLearningMap {
         var weakByDocument: [String: Set<String>] = [:]
         var attemptByDocument: [String: Set<String>] = [:]
         var detailByID: [String: Detail] = [:]
+        var weakDetailByKey: [String: Detail] = [:]
+        var doubtDetailByKey: [String: Detail] = [:]
 
-        func addDetail(_ kind: DetailKind, title: String, subtitle: String?, date: Date?, route: Route) {
-            let id = kind.rawValue + ":" + route.key
-            detailByID[id] = Detail(id: id, kind: kind, title: title, subtitle: subtitle, date: date, route: route)
+        @discardableResult
+        func addDetail(_ kind: DetailKind, title: String, subtitle: String?, date: Date?,
+                       route: Route, id customID: String? = nil) -> Detail {
+            let id = customID ?? (kind.rawValue + ":" + route.key)
+            let detail = Detail(id: id, kind: kind, title: title, subtitle: subtitle, date: date, route: route)
+            detailByID[id] = detail
+            return detail
         }
         func addDoubt(_ key: String, path: String) {
             doubtKeys.insert(key)
@@ -154,7 +177,7 @@ struct ChapterLearningMap {
         var weakKeys = Set<String>()
         var latestRecordsByQuestion: [String: QuestionAssessment] = [:]
         for record in assessments.records where courseMatches(record.reference.source.courseID, record.reference.source.courseKey) {
-            let key = record.reference.basis?.questionKey ?? record.reference.questionKey
+            let key = ChapterRecordIdentity.questionKey(for: record)
             if let current = latestRecordsByQuestion[key] {
                 if record.date > current.date || (record.date == current.date && record.updatedAt > current.updatedAt) {
                     latestRecordsByQuestion[key] = record
@@ -178,10 +201,11 @@ struct ChapterLearningMap {
             if let document = scopeDocument(forPath: path, kind: record.reference.source.kind) ?? scopeDocument(forPath: path) {
                 weakByDocument[document.id, default: []].insert(identityKey)
             }
-            let obstacle = record.obstacle.map { " · " + $0.title } ?? ""
-            addDetail(.assessment, title: record.reference.title,
-                      subtitle: record.mastery.title + obstacle, date: record.updatedAt,
-                      route: .assessment(record.reference))
+            let obstacle = record.obstacle.map { "，" + $0.title } ?? ""
+            let detail = addDetail(.assessment, title: record.reference.title,
+                                   subtitle: record.mastery.title + obstacle, date: record.updatedAt,
+                                   route: .assessment(record.reference))
+            weakDetailByKey[identityKey] = detail
         }
 
         for item in practiceItems where !item.isRemoved && item.subject == .general {
@@ -193,13 +217,13 @@ struct ChapterLearningMap {
             let document = scopeDocument(forPath: source.path, kind: source.kind) ?? scopeDocument(forPath: source.path)
             if let document { attemptByDocument[document.id, default: []].insert(identityKey) }
             let last = item.reviews.last
-            let weak = item.mistake || last?.grade == 1 || last?.evidence?.resultCorrect == false
-            if weak {
+            if ChapterRecordIdentity.isWeak(item) {
                 weakKeys.insert(identityKey)
                 if let document { weakByDocument[document.id, default: []].insert(identityKey) }
-                addDetail(.mistake, title: item.title,
-                          subtitle: item.reviews.last?.evidence?.error ?? "最近一次复习标记为不会",
-                          date: last?.date ?? item.createdAt, route: .practice(item.id))
+                let detail = addDetail(.mistake, title: item.title,
+                                       subtitle: item.reviews.last?.evidence?.error ?? "最近一次复习标记为不会",
+                                       date: last?.date ?? item.createdAt, route: .practice(item.id))
+                weakDetailByKey[identityKey] = detail
             }
             if item.favorite {
                 addDetail(.favorite, title: item.title, subtitle: "收藏题",
@@ -216,11 +240,13 @@ struct ChapterLearningMap {
             guard scope.contains(kind: DocumentKind(rawValue: annotation.source.kind) ?? .note, path: annotation.source.path) else { continue }
             let quote = annotation.quote.trimmingCharacters(in: .whitespacesAndNewlines)
             let note = annotation.note.trimmingCharacters(in: .whitespacesAndNewlines)
-            addDetail(.annotation, title: String(quote.prefix(60)),
-                      subtitle: note.isEmpty ? "高亮" : String(note.prefix(80)),
-                      date: annotation.updatedAt, route: .annotation(annotation.id))
+            let detail = addDetail(.annotation, title: String(quote.prefix(60)),
+                                   subtitle: note.isEmpty ? "高亮" : String(note.prefix(80)),
+                                   date: annotation.updatedAt, route: .annotation(annotation.id))
             if !note.isEmpty, PersonalReportBuilder.isQuestionNote(note) {
-                addDoubt("annotation:" + annotation.id.uuidString, path: annotation.source.path)
+                let key = "annotation:" + annotation.id.uuidString
+                addDoubt(key, path: annotation.source.path)
+                doubtDetailByKey[key] = detail
             }
         }
 
@@ -239,7 +265,7 @@ struct ChapterLearningMap {
         for lesson in lessons {
             guard let source = lesson.source, courseMatches(source.courseID, source.courseKey),
                   inScope(source.path) else { continue }
-            let subtitle = "\(lesson.attachments.count) 份资料 · \(lesson.drafts.count) 条草稿"
+            let subtitle = "\(lesson.attachments.count) 份资料，\(lesson.drafts.count) 条草稿"
             addDetail(.classroom, title: lesson.title, subtitle: subtitle,
                       date: lesson.updatedAt ?? lesson.date, route: .classroom(lesson.id))
         }
@@ -251,20 +277,23 @@ struct ChapterLearningMap {
                 guard inScope(path) else { continue }
                 matchedPaths.insert(path)
                 if run.questionedQuestionIDs?.contains(item.id) == true {
-                    addDoubt("weekly:\(run.id.uuidString):\(item.id.uuidString)", path: path)
-                    addDetail(.doubt, title: "有疑问：" + item.title, subtitle: run.day,
-                              date: run.finishedAt ?? run.completedAt, route: .weekly(run.id))
+                    let key = "weekly:\(run.id.uuidString):\(item.id.uuidString)"
+                    addDoubt(key, path: path)
+                    let detail = addDetail(.doubt, title: "有疑问：" + item.title, subtitle: run.day,
+                                           date: run.finishedAt ?? run.completedAt, route: .weekly(run.id),
+                                           id: "doubt:" + key)
+                    doubtDetailByKey[key] = detail
                 }
             }
             guard !matchedPaths.isEmpty else { continue }
             let title: String
             if let followUp = run.followUp {
-                title = "卡点练习 · " + followUp.obstacle.title
+                title = "卡点练习：" + followUp.obstacle.title
             } else {
-                title = run.kind.title + " · " + run.day
+                title = run.kind.title + " " + run.day
             }
             addDetail(.weekly, title: title,
-                      subtitle: "\(run.visibleQuestions.count) 题 · \(run.day)",
+                      subtitle: "\(run.visibleQuestions.count) 题 \(run.day)",
                       date: run.finishedAt ?? run.completedAt, route: .weekly(run.id))
         }
 
@@ -275,6 +304,10 @@ struct ChapterLearningMap {
             if lhs.date != rhs.date { return (lhs.date ?? .distantPast) > (rhs.date ?? .distantPast) }
             return lhs.id < rhs.id
         }
+        let weakIDs = Set(weakDetailByKey.values.map(\.id))
+        weakDetails = details.filter { weakIDs.contains($0.id) }
+        let doubtIDs = Set(doubtDetailByKey.values.map(\.id))
+        doubtDetails = details.filter { doubtIDs.contains($0.id) }
         doubtCount = doubtKeys.count
         weakCount = weakKeys.count
         attemptedCount = attemptKeys.count

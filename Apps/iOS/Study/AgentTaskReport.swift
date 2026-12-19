@@ -44,7 +44,7 @@ struct AgentTaskReport:Codable,Identifiable {
         var parts=["\(toolCalls) 次工具调用"]
         if failures>0 {parts.append("\(failures) 次失败")}
         if totalTokens>0 {parts.append("\(totalTokens) tokens")}
-        return parts.joined(separator:" · ")
+        return parts.joined(separator: "，")
     }
 
     static func make(context:AgentContext,diagnostics:[AgentRequestDiagnostic],profileID:UUID,model:String,startedAt:Date,endedAt:Date,status:AgentTaskStatus,result:String?,issue:String?)->Self {

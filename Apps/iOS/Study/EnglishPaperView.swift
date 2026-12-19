@@ -10,6 +10,7 @@ struct EnglishPaperView: View {
     @EnvironmentObject private var model: ReaderModel
     @EnvironmentObject private var toast: ToastCenter
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject private var tasks = AssistantBackgroundTasks.shared
     @StateObject private var listening = EnglishListeningController()
     @State private var selection = 0
@@ -254,7 +255,7 @@ struct EnglishPaperView: View {
                     }
                     Divider()
                     VStack(alignment: .leading, spacing: 14) {
-                        LabeledContent("第 \(question.number) 题", value: question.item.kind.title + " · \(question.item.points) 分")
+                        LabeledContent("第 \(question.number) 题", value: question.item.kind.title + "（\(question.item.points) 分）")
                             .font(.subheadline.weight(.semibold))
                         EnglishMarkdown(text: prompt(question))
                     }
@@ -320,7 +321,7 @@ struct EnglishPaperView: View {
                     Spacer(minLength: 8)
                     Text(([context.part.minutes.map { "\($0) 分钟" },
                            context.policy.playLimit == .once ? "仅播放一次" : "可重复播放"].compactMap { $0 })
-                        .joined(separator: " · "))
+                        .joined(separator: "，"))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if active, let item = listening.item {
@@ -362,7 +363,7 @@ struct EnglishPaperView: View {
                     } label: {
                         Label("开始播放听力", systemImage: "play.circle.fill")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(CompactPrimaryButtonStyle())
                 }
                 if let transcript = question.section.transcript, !transcript.isEmpty {
                     if EnglishListeningPolicy.transcriptVisible(in: question.section, attempt: attempt, submitted: partSubmitted) {
@@ -396,7 +397,7 @@ struct EnglishPaperView: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
+            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: StudyAppearance.radiusNested))
         }
     }
 
@@ -413,7 +414,7 @@ struct EnglishPaperView: View {
                     .buttonStyle(.bordered)
             case .paused:
                 Button("继续", systemImage: "play.fill") { listening.resume() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(CompactPrimaryButtonStyle())
                 Button("停止", systemImage: "stop.fill") { listening.stop() }
                     .buttonStyle(.bordered)
             case .waiting:
@@ -431,7 +432,7 @@ struct EnglishPaperView: View {
                 }
             case .failed(let message):
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(message).font(.caption).foregroundStyle(.red)
+                    Text(message).font(.caption).foregroundStyle(AppTheme.dangerText)
                     HStack {
                         if context.missing.isEmpty {
                             Button("重试", systemImage: "arrow.clockwise") {
@@ -582,7 +583,7 @@ struct EnglishPaperView: View {
                             .foregroundStyle(.primary)
                             .padding(12)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .background(choice.id == answer.wrappedValue ? AppTheme.accent.opacity(0.13) : Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+                            .background(choice.id == answer.wrappedValue ? AppTheme.accentSurface : AppTheme.surface, in: RoundedRectangle(cornerRadius: StudyAppearance.radiusSmallCard))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -592,29 +593,39 @@ struct EnglishPaperView: View {
                 }
             }
         } else if question.item.kind.extended {
-            TextEditor(text: answer)
-                .frame(minHeight: 160)
-                .padding(6)
-                .background(.background, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(.quaternary))
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .accessibilityLabel("英文作答")
-            let count = EnglishWordCount.count(answer.wrappedValue)
-            if let min = question.item.minWords, let max = question.item.maxWords {
-                Text("\(count) 词 · 要求 \(min)–\(max) 词").font(.caption).foregroundStyle(.secondary)
-            } else {
-                Text("\(count) 词").font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 8) {
+                TextEditor(text: answer)
+                    .frame(minHeight: 160)
+                    .scrollContentBackground(.hidden)
+                    .padding(6)
+                    .studyInputSurface()
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityLabel("英文作答")
+                HStack(spacing: 8) {
+                    let count = EnglishWordCount.count(answer.wrappedValue)
+                    if let min = question.item.minWords, let max = question.item.maxWords {
+                        Text("\(count) 词（要求 \(min)–\(max) 词）")
+                    } else {
+                        Text("\(count) 词")
+                    }
+                    Spacer(minLength: 8)
+                    Button("全屏作答", systemImage: "arrow.up.left.and.arrow.down.right") {
+                        fullScreenQuestion = question
+                    }
+                    .font(.subheadline)
+                    .buttonStyle(.bordered)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
-            Button("全屏作答", systemImage: "arrow.up.left.and.arrow.down.right") {
-                fullScreenQuestion = question
-            }
-            .font(.subheadline)
-            .buttonStyle(.bordered)
             EnglishWritingPhotos(workspace: workspace, attemptID: attemptID, questionID: question.id, answer: answer)
         } else {
             TextField("填写完整答案", text: answer)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .studyInputSurface()
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
         }
@@ -623,36 +634,58 @@ struct EnglishPaperView: View {
     @ViewBuilder
     private func compactChoices(_ choices: [EnglishPaper.Choice], used: [String: Int],
                                 answer: Binding<String>, lettersOnly: Bool) -> some View {
-        LazyVGrid(columns: lettersOnly
-                  ? Array(repeating: GridItem(.flexible(), spacing: 8), count: 5)
-                  : [GridItem(.adaptive(minimum: 118), spacing: 8)],
-                  spacing: 8) {
+        let columns = dynamicTypeSize.isAccessibilitySize
+            ? [GridItem(.flexible(), spacing: 8)]
+            : [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+        LazyVGrid(columns: columns, spacing: 8) {
             ForEach(choices) { choice in
+                let selected = choice.id == answer.wrappedValue
+                let unavailable = used[choice.id] != nil
                 Button {
-                    answer.wrappedValue = choice.id == answer.wrappedValue ? "" : choice.id
+                    answer.wrappedValue = selected ? "" : choice.id
                 } label: {
-                    HStack(spacing: 6) {
-                        Text(choice.label).fontWeight(.semibold)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(choice.label)
+                            .font(.subheadline.weight(.semibold).monospaced())
+                            .frame(width: 20, alignment: .leading)
                         if !lettersOnly, let text = choice.text {
-                            Text(text).lineLimit(1).minimumScaleFactor(0.75)
+                            Text(text)
+                                .font(.subheadline)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        Spacer(minLength: 0)
-                        if used[choice.id] != nil { Image(systemName: "checkmark").font(.caption2) }
+                        Spacer(minLength: 4)
+                        if unavailable {
+                            Image(systemName: "checkmark").font(.caption2.weight(.semibold))
+                        } else if selected {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(AppTheme.accentText)
+                        }
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(used[choice.id] == nil ? .primary : .secondary)
-                    .padding(.horizontal, 10)
-                    .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
-                    .background(choice.id == answer.wrappedValue ? AppTheme.accent.opacity(0.13) : Color(uiColor: .secondarySystemGroupedBackground),
-                                in: RoundedRectangle(cornerRadius: 10))
-                    .contentShape(Rectangle())
+                    .foregroundStyle(unavailable ? Color.secondary : Color.primary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                    .background(fillColor(selected: selected, unavailable: unavailable), in: RoundedRectangle(cornerRadius: StudyAppearance.radiusSmallCard))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: StudyAppearance.radiusSmallCard)
+                            .strokeBorder(selected ? AppTheme.accentText.opacity(0.7) : Color.primary.opacity(0.08), lineWidth: selected ? 1.5 : 1)
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: StudyAppearance.radiusSmallCard))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel([choice.label, choice.text].compactMap { $0 }.joined(separator: ". "))
-                .accessibilityAddTraits(choice.id == answer.wrappedValue ? [.isSelected] : [])
-                .disabled(used[choice.id] != nil)
+                .accessibilityAddTraits(selected ? [.isSelected] : [])
+                .disabled(unavailable)
             }
         }
+    }
+
+    private func fillColor(selected: Bool, unavailable: Bool) -> Color {
+        if unavailable { return Color.primary.opacity(0.03) }
+        return selected ? AppTheme.accentSurface : Color.primary.opacity(0.035)
     }
 
     @ViewBuilder
@@ -660,25 +693,26 @@ struct EnglishPaperView: View {
         let answer = response(question.id)
         let count = EnglishWordCount.count(answer.wrappedValue)
         NavigationStack {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
                 ScrollView {
                     EnglishMarkdown(text: prompt(question))
                         .font(.body)
                 }
-                .frame(maxHeight: 150)
-                .padding(12)
-                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                .frame(maxHeight: 110)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: StudyAppearance.radiusSmallCard, style: .continuous))
                 TextEditor(text: answer)
                     .font(.body)
                     .scrollContentBackground(.hidden)
                     .padding(8)
-                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                    .studyInputSurface()
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .accessibilityLabel("英文作答")
                 HStack {
                     if let min = question.item.minWords, let max = question.item.maxWords {
-                        Text("\(count) 词 · 要求 \(min)–\(max) 词")
+                        Text("\(count) 词（要求 \(min)–\(max) 词）")
                     } else {
                         Text("\(count) 词")
                     }
@@ -689,7 +723,7 @@ struct EnglishPaperView: View {
                 .foregroundStyle(.secondary)
             }
             .padding()
-            .navigationTitle("第 \(question.number) 题 · \(question.item.kind.title)")
+            .navigationTitle("第 \(question.number) 题（\(question.item.kind.title)）")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -729,12 +763,12 @@ struct EnglishPaperView: View {
                 ProgressView(isReading ? "正在批改这篇阅读的作答" : "正在批改")
             }
             if let grade = attempt.grades[question.id]?.last {
-                Label("AI 练习批改 · \(grade.points) / \(question.item.points) 分", systemImage: "sparkles").font(.headline)
+                Label("AI 练习批改 \(grade.points) / \(question.item.points) 分", systemImage: "sparkles").font(.headline)
                 Text("评分依据与改法").font(.caption).foregroundStyle(.secondary)
                 ForEach(grade.dimensions, id: \.id) { rating in
                     let label = question.item.rubric?.first(where: { $0.id == rating.id })?.label ?? rating.id
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("\(label) · \(rating.score) 分").font(.subheadline.bold())
+                        Text("\(label)：\(rating.score) 分").font(.subheadline.bold())
                         if let quote = rating.quote { Text("“" + quote + "”").italic().textSelection(.enabled) }
                         EnglishMarkdown(text: rating.feedback)
                     }
@@ -758,7 +792,7 @@ struct EnglishPaperView: View {
         } else if let result, let earned = result.earned {
             let correct = result.status == .correct
             Label("\(earned) / \(result.possible) 分", systemImage: correct ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(correct ? Color.green : .secondary)
+                .foregroundStyle(correct ? AppTheme.accentText : .secondary)
         }
         if let reference = question.item.correctChoiceID.flatMap({ attempt.displayChoiceTitle($0, for: question) }) ?? question.reference {
             Text(question.item.kind.extended ? "参考示例" : "正确答案").font(.headline)
@@ -768,24 +802,52 @@ struct EnglishPaperView: View {
     }
 
     private func questionBar(_ attempt: EnglishAttempt, question: EnglishPaper.Question) -> some View {
-        HStack(spacing: 8) {
-            Button("上一题", systemImage: "chevron.left") { selectQuestion(selection - 1) }
-                .labelStyle(.iconOnly).disabled(selection == 0)
-            Button("\(question.number)/\(attempt.paper.questions.count)") { browse = true }
-                .font(.subheadline.monospacedDigit())
-                .lineLimit(1)
-                .fixedSize()
-            Button("下一题", systemImage: "chevron.right") { selectQuestion(selection + 1) }
-                .labelStyle(.iconOnly).disabled(selection + 1 >= attempt.paper.questions.count)
+        HStack(spacing: 4) {
+            Button { selectQuestion(selection - 1) } label: {
+                Image(systemName: "chevron.left")
+                    .font(.body.weight(.medium))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(selection == 0 ? Color.secondary.opacity(0.4) : Color.primary)
+            .disabled(selection == 0)
+            .accessibilityLabel("上一题")
+            Button { browse = true } label: {
+                Text("\(question.number) / \(attempt.paper.questions.count)")
+                    .font(.subheadline.monospacedDigit().weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(minWidth: 56, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.primary)
+            .accessibilityLabel("第 \(question.number) 题，共 \(attempt.paper.questions.count) 题，打开答题卡")
+            Button { selectQuestion(selection + 1) } label: {
+                Image(systemName: "chevron.right")
+                    .font(.body.weight(.medium))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(selection + 1 >= attempt.paper.questions.count ? Color.secondary.opacity(0.4) : Color.primary)
+            .disabled(selection + 1 >= attempt.paper.questions.count)
+            .accessibilityLabel("下一题")
             Spacer(minLength: 4)
             if !attempt.isComplete {
                 let remaining = attempt.unansweredQuestions
                 if let next = remaining.first {
                     Button { selectQuestion(next.number - 1) } label: {
-                        Text("余 \(remaining.count) 题")
+                        Text("未答 \(remaining.count)")
+                            .font(.subheadline.weight(.medium))
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.primary)
                     .accessibilityLabel("还有 \(remaining.count) 题未答，跳到第 \(next.number) 题")
                 }
                 if let part = attempt.paper.part(for: question), !attempt.paper.audioClips(for: part).isEmpty,
@@ -793,12 +855,12 @@ struct EnglishPaperView: View {
                     Button { submission = .listening(part.id) } label: {
                         Text(attempt.runMode == .exam ? "结束听力" : "交本部分").lineLimit(1).minimumScaleFactor(0.85)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(CompactPrimaryButtonStyle())
                 } else {
                     Button { submission = .all } label: {
                         Text("提交全部").lineLimit(1).minimumScaleFactor(0.85)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(CompactPrimaryButtonStyle())
                     .disabled(!remaining.isEmpty && attempt.runMode == .exam)
                 }
             } else {
@@ -808,11 +870,9 @@ struct EnglishPaperView: View {
                 .buttonStyle(.bordered)
             }
         }
-        .buttonStyle(.bordered)
-        .controlSize(.regular)
         .lineLimit(1)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
         .background(.regularMaterial)
     }
 
@@ -847,10 +907,11 @@ struct EnglishPaperView: View {
                                 }
                             }
                         }
-                        HStack(spacing: 16) {
-                            indexLegend("已答", color: AppTheme.accent.opacity(0.16))
-                            indexLegend("猜的", color: .orange.opacity(0.18))
-                            indexLegend("未答", color: Color(uiColor: .secondarySystemBackground))
+                        HStack(spacing: 14) {
+                            indexLegend("已答", style: .answered)
+                            indexLegend("猜的", style: .guessed)
+                            indexLegend("未答", style: .unanswered)
+                            indexLegend("当前", style: .current)
                         }
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -880,27 +941,39 @@ struct EnglishPaperView: View {
         let answered = attempt.responses[question.id] != nil
         let guess = attempt.guesses.contains(question.id)
         let current = attempt.paper.questions.indices.contains(selection) && attempt.paper.questions[selection].id == question.id
-        let fill = guess ? Color.orange.opacity(0.18)
-            : answered ? AppTheme.accent.opacity(0.16)
-            : Color(uiColor: .secondarySystemBackground)
+        let fill = guess ? AppTheme.warningSurface : answered ? AppTheme.accentSurface : Color.primary.opacity(0.035)
+        let border: Color = current ? AppTheme.accentText : guess ? AppTheme.warningText : answered ? Color.clear : Color.primary.opacity(0.12)
         return Button {
             selectQuestion(question.number - 1)
             browse = false
         } label: {
-            Text("\(question.number)")
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(answered || guess ? .primary : .secondary)
-                .frame(maxWidth: .infinity, minHeight: 42)
-                .background(fill, in: RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9).stroke(current ? AppTheme.accent : .clear, lineWidth: 1.5))
+            HStack(spacing: 2) {
+                Text("\(question.number)")
+                    .font(.subheadline.monospacedDigit().weight(current ? .bold : .regular))
+                if guess {
+                    Text("猜").font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(AppTheme.warningText)
+                }
+            }
+            .foregroundStyle(answered || guess ? Color.primary : Color.secondary)
+            .frame(maxWidth: .infinity, minHeight: 42)
+            .background(fill, in: RoundedRectangle(cornerRadius: StudyAppearance.radiusControl))
+            .overlay(RoundedRectangle(cornerRadius: StudyAppearance.radiusControl).strokeBorder(border, lineWidth: current ? 2 : 1))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("第 \(question.number) 题，\(guess ? "猜的" : answered ? "已答" : "未答")")
+        .accessibilityLabel("第 \(question.number) 题，\(guess ? "猜的" : answered ? "已答" : "未答")\(current ? "，当前" : "")")
     }
 
-    private func indexLegend(_ title: String, color: Color) -> some View {
+    private enum IndexLegendStyle { case answered, guessed, unanswered, current }
+
+    private func indexLegend(_ title: String, style: IndexLegendStyle) -> some View {
         HStack(spacing: 5) {
-            RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 14, height: 14)
+            let fill: Color = style == .guessed ? AppTheme.warningSurface : style == .answered || style == .current ? AppTheme.accentSurface : Color.primary.opacity(0.035)
+            let border: Color = style == .current ? AppTheme.accentText : style == .guessed ? AppTheme.warningText : style == .unanswered ? Color.primary.opacity(0.12) : .clear
+            RoundedRectangle(cornerRadius: 3)
+                .fill(fill)
+                .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(border, lineWidth: style == .current ? 1.5 : 1))
+                .frame(width: 14, height: 14)
             Text(title)
         }
     }

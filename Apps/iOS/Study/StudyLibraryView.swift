@@ -73,7 +73,7 @@ struct StudyLibraryView:View {
                             if let data=library.backup(){document=StudyDataDocument(data:data);exporting=true}
                         }
                         Button("导入讲解备份",systemImage:"square.and.arrow.down"){importing=true}
-                        if !selection.isEmpty {Button("删除所选讲解（\(selection.count)）",role:.destructive){library.delete(selection);selection=[]}}
+                        if !selection.isEmpty {Button("删除所选讲解（\(selection.count)）",systemImage:"trash",role:.destructive){library.delete(selection);selection=[]}}
                     }label:{Image(systemName:"ellipsis.circle").appMenuIcon()}
                 }
             }
@@ -140,7 +140,7 @@ struct SavedStudyView:View {
             if record.versions.count>1 {
                 Picker("回答版本",selection:$versionID) {
                     Text("最新回答").tag(Optional<UUID>.none)
-                    ForEach(Array(record.versions.enumerated()),id:\.element.id){index,item in Text("回答 \(index+1) · \(item.model)").tag(Optional(item.id))}
+                    ForEach(Array(record.versions.enumerated()),id:\.element.id){index,item in Text("回答 \(index+1)（\(item.model)）").tag(Optional(item.id))}
                 }.pickerStyle(.menu)
             }
             StudyComparisonView(question:record.question,image:record.initial.image) {
@@ -154,32 +154,40 @@ struct SavedStudyView:View {
         }
         .navigationTitle(record.title).navigationBarTitleDisplayMode(.inline)
         .toolbar{ToolbarItem(placement:.primaryAction){Menu {
-            Button("继续追问",systemImage:"bubble.left.and.bubble.right"){services=true}.disabled(version?.status == .generating)
-            if let source=record.source,!source.courseID.isEmpty {Button("返回原题",systemImage:"arrow.uturn.backward"){onSource(source)}}
-            if let source=record.source,source.kind=="web" {
-                Button("返回原网页",systemImage:"globe") {
-                    do {website=StudyWebsite(url:try WebAddress.parse(source.path))}
-                    catch {library.issue="原本地网页可能已移除，请从课程仓库重新打开或导入；保存的内容仍可阅读。"}
+            Section {
+                Button("继续追问",systemImage:"bubble.left.and.bubble.right"){services=true}.disabled(version?.status == .generating)
+                if let source=record.source,!source.courseID.isEmpty {Button("返回原题",systemImage:"arrow.uturn.backward"){onSource(source)}}
+                if let source=record.source,source.kind=="web" {
+                    Button("返回原网页",systemImage:"globe") {
+                        do {website=StudyWebsite(url:try WebAddress.parse(source.path))}
+                        catch {library.issue="原本地网页可能已移除，请从课程仓库重新打开或导入；保存的内容仍可阅读。"}
+                    }
                 }
             }
-            Button(library.hiddenAnnotations.contains(record.id.uuidString) ? "恢复原文高亮":"取消原文高亮"){library.toggleAnnotation(record.id)}
-            Button("修改讲解内容",systemImage:"pencil"){editedAnswer=version?.answer ?? "";editingAnswer=true}
-            Button("复制讲解",systemImage:QuestionActionIcon.copy.symbol){
-                guard let version else { return }
-                UIPasteboard.general.string = version.transcript
-                toast.show("已复制讲解", icon: QuestionActionIcon.copy.symbol)
-            }.disabled(version == nil)
-            Button("导出 Markdown",systemImage:"square.and.arrow.up"){
-                var markdown="# "+record.title+"\n\n## 题目\n\n"+record.question+"\n\n## 讲解\n\n"+(version?.transcript ?? "")
-                if let image=record.initial.image {markdown="![题图](data:"+image.mimeType+";base64,"+image.data.base64EncodedString()+")\n\n"+markdown}
-                document=StudyDataDocument(data:Data(markdown.utf8));contentType = UTType(importedAs:"net.daringfireball.markdown");exporting=true
+            Section {
+                Button(library.hiddenAnnotations.contains(record.id.uuidString) ? "恢复原文高亮":"取消原文高亮", systemImage: library.hiddenAnnotations.contains(record.id.uuidString) ? "eye":"eye.slash"){library.toggleAnnotation(record.id)}
+                Button("修改讲解内容",systemImage:"pencil"){editedAnswer=version?.answer ?? "";editingAnswer=true}
+                Button("复制讲解",systemImage:QuestionActionIcon.copy.symbol){
+                    guard let version else { return }
+                    UIPasteboard.general.string = version.transcript
+                    toast.show("已复制讲解", icon: QuestionActionIcon.copy.symbol)
+                }.disabled(version == nil)
             }
-            Button("导出完整条目（含题图）") {
-                do {if let version {document=StudyDataDocument(data:try StudyArchive.package(record,version:version));contentType = .zip;exporting=true}}
-                catch{library.issue=error.localizedDescription}
+            Section {
+                Button("导出 Markdown",systemImage:"square.and.arrow.up"){
+                    var markdown="# "+record.title+"\n\n## 题目\n\n"+record.question+"\n\n## 讲解\n\n"+(version?.transcript ?? "")
+                    if let image=record.initial.image {markdown="![题图](data:"+image.mimeType+";base64,"+image.data.base64EncodedString()+")\n\n"+markdown}
+                    document=StudyDataDocument(data:Data(markdown.utf8));contentType = UTType(importedAs:"net.daringfireball.markdown");exporting=true
+                }
+                Button("导出完整条目（含题图）", systemImage: "archivebox") {
+                    do {if let version {document=StudyDataDocument(data:try StudyArchive.package(record,version:version));contentType = .zip;exporting=true}}
+                    catch{library.issue=error.localizedDescription}
+                }
             }
-            Button("删除当前回答版本",role:.destructive){if let version {library.deleteVersion(record.id,version:version.id);versionID=nil;if !library.records.contains(where:{$0.id==record.id}) {dismiss()}}}
-            Button("删除此条讲解",role:.destructive){library.delete([record.id]);dismiss()}
+            Section {
+                Button("删除当前回答版本",systemImage:"trash",role:.destructive){if let version {library.deleteVersion(record.id,version:version.id);versionID=nil;if !library.records.contains(where:{$0.id==record.id}) {dismiss()}}}
+                Button("删除此条讲解",systemImage:"trash",role:.destructive){library.delete([record.id]);dismiss()}
+            }
         }label:{Image(systemName:"ellipsis.circle").appMenuIcon()}}}
         .sheet(isPresented:$editingAnswer){
             NavigationStack {

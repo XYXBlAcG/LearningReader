@@ -102,6 +102,7 @@ struct KeyboardLayoutView: View {
                 Toggle("显示导航行", isOn: $layout.showsNavigationRow)
             }
         }
+        .appSettingsChrome()
         .navigationTitle("数学键盘")
         .toolbar { EditButton() }
         .sheet(isPresented: $adding) {
@@ -130,7 +131,7 @@ private struct ShortcutPicker: View {
     let onSelect: (MathKeyboardShortcut) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var custom = ""
-    private let symbols = ["x", "y", "t", "a", "b", "c", "1", "2", "3", "+", "-", "=", "×", "/", "π", "√"]
+    private let symbols = ["x", "y", "t", "a", "b", "c", "1", "2", "3", "+", "-", "=", "<", ">", "×", "/", "π", "√"]
 
     var body: some View {
         NavigationStack {
@@ -167,6 +168,7 @@ private struct ShortcutPicker: View {
                     }
                 }
             }
+            .appSettingsChrome()
             .navigationTitle("添加常用键")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

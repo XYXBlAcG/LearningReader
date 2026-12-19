@@ -19,6 +19,7 @@ public struct ReaderWebState: Decodable, Equatable {
     public let pinnedKeys:[String]?
     public let canUndoHistory:Bool?
     public let outlineItems:[Heading]?
+    public let activeOutlineID:String?
     public let searchStatus:String?
     public let title: String
     public let path: String

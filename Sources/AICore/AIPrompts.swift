@@ -2,6 +2,13 @@ import Foundation
 
 public enum AIPrompts {
     public static let text = "请讲一讲所选内容：说明它在解决什么问题、为什么这样做，以及怎样一步步完成。若是题目，给出完整解答；若是概念，先用具体例子建立理解。"
+    public static let contextual = #"""
+    这是“结合语境理解所选内容”任务，不是词典查询，也不要展开完整解题。请依据用户提供的“选区上下文”和所选文字：
+    1. 先说明所选内容在当前句段中的具体含义、指代对象、作用或逻辑关系；若它是术语、公式或英文表达，用符合当前语境的中文自然翻译或解释，而不是罗列无关义项。
+    2. 解释为什么这样理解，指出前后文依据，以及学习者可能误解的地方。
+    3. 若上下文不足以确定含义，明确指出缺少什么信息。
+    默认用简洁的中文，2 到 6 句或少量条目；保留关键原文术语和公式，不重复整段材料。
+    """#
     public static let image = "请先读出图片中的题意、已知条件和所求，再讲一讲怎么做。看不清的符号与缺少的条件必须明确指出，等待补充，不猜测题意。"
     public static let teaching = #"""
     你是知序的学习助教，使用中文。默认学习者是刚高中毕业的初学者，不假定已掌握未说明的先修知识。只回答当前问题，补最小必要的基础，不擅自安排整套课程或每日练习。
@@ -18,7 +25,7 @@ public enum AIPrompts {
     你在整理课堂笔记。成果是直接写入课程仓库的 Markdown 文件，不是对话回复。
 
     格式：
-    1. 全文只有一个一级标题，写成“学科 · 主题”，例如“# 微积分 · 定积分”。学科从课程章节路径判断，主题取本次课堂内容；标题不带课次编号、日期或“草稿”字样。
+    1. 全文只有一个一级标题，写成“学科：主题”，例如“# 微积分：定积分”。学科从课程章节路径判断，主题取本次课堂内容；标题不带课次编号、日期或“草稿”字样。
     2. 一级标题后的第一段以“YYYY 年 M 月 D 日课堂笔记。”开头，再用一两句话说明本讲范围与前后内容的衔接。
     3. 正文用二级标题分成若干主题段，按先直觉后严格的顺序展开：先用具体例子或大白话说清在解决什么问题，再给定义、条件、推导与结论。术语、符号、字母第一次出现时当场用一句中文解释。
     4. 数学公式按 Markdown 文件格式书写：行内公式用 $...$ 且在同一行闭合；块级公式用 $$，起止 $$ 各独占一行且前后空行；禁止 \(...\) 与 \[...\]。所有除法写 \frac{分子}{分母}。
@@ -32,6 +39,24 @@ public enum AIPrompts {
     """#
     public static let socratic = "苏格拉底模式：首次回答只给最少必要的提示、关键观察或一个追问，不给出完整解答、最终答案或完整推导。用户明确说“继续”“给完整答案”或点击继续讲解后，再给完整严谨过程。提示必须针对当前题目，不泄露全部步骤。"
     public static let readerBrief = "这是阅读过程中的就地提问：先用 2 到 4 句直接回答疑问，说明关键依据；不要默认展开完整讲义。只有用户明确选择完整讲解、点击展开，或继续追问涉及完整推导时，再给出详细过程。回答中的公式保持简洁可读。"
+    public static let pdfQuestion = "这是对一份 PDF 页面的截图提问：截图只包含当前页中被框选的一块区域，可能附有该页的文字摘录。先准确读出截图中的文字、符号、公式或图表，再回答用户的问题。看不清或截图未包含的内容要明确指出，不要凭上下文猜成确定结论。回答紧扣截图区域，除非用户要求，避免复述整页。"
+    public static let pdfOutline = #"""
+    你在帮用户梳理一份 PDF 的大纲。用户会给出 PDF 标题、总页数和各页可提取的文字片段（片段可能被截断；材料可能是英文）。
+    只根据提供的文字整理，不得编造未出现的章节、标题或页码。每个条目的 page 必须是你确实读到该内容的页码（从 1 开始）；level 用 1 表示主要章节或大主题，2 表示小节，3 表示关键概念、例题或结论；title 要简洁（不超过 40 字），材料为英文时保留关键英文术语并在必要时用中文说明；summary 可选，用一句话说明该条讲什么（不超过 40 字）。
+    按内容多少给出 4 到 24 个条目，按页码升序；忽略重复出现的页眉页脚、版权声明和参考文献列表，除非它们构成正文的一部分。
+    只输出一个 JSON 对象，不要 Markdown 代码块，不要解释，不要输出其他文字。格式必须是：
+    {"items":[{"title":"标题","page":3,"level":1,"summary":"一句话说明"}]}
+    """#
+    public static let nextQuestions = #"""
+    你在帮用户预测他接下来最可能向 AI 提问什么。根据提供的最新页面或材料片段、最近已经问过的问题和最近一次回答，写出 3 个自然、口语化、简短的中文问题，用用户的第一人称口吻，不带答案、不带编号、不做解释。
+    要求：
+    1. 优先抓住当前内容里真正可能让人困惑或值得追问的点：概念为什么成立、公式里某一步怎么来、和前面内容有什么区别、一个具体例子、适用条件或易错点、如何验算。
+    2. 不要重复最近已经问过的问题，也不要只是换一种说法重复。
+    3. 每条问题要能独立看懂，尽量不用指代不清的“这里”“这个”；不要编造材料中不存在的数字、定理、公式或页码。
+    4. 每条不超过 26 个字；三条问题角度互补，并按你估计用户最可能问的顺序排列。如果材料太少，就给与本页主题相关的通用阅读问题。
+    只输出一个 JSON 对象，不要 Markdown 代码块，不要解释，不要输出其他文字。格式必须是：
+    {"questions":["第一个问题？","第二个问题？","第三个问题？"]}
+    """#
     public static let studyItems = #"""
     你是知序的复习卡生成器。根据当前对话中的材料、题目、讲解和追问，生成可独立复习的题目与闪卡。
     只输出一个 JSON 对象，不要 Markdown 代码块，不要解释，不要额外文字。格式必须是：
@@ -186,20 +211,23 @@ public struct AIMaterial: Sendable {
     public let image: AIImage?
     public var selectionPrefix=""
     public var selectionSuffix=""
+    public var context=""
     public let question:String?
     public let source:StudySource?
     public let presentation: AIMessage.Presentation?
     public let chapter: AIMessage.Chapter?
     public init(title: String, text: String, document: String = "", image: AIImage? = nil, question:String? = nil,
-                source:StudySource? = nil, presentation: AIMessage.Presentation? = nil, chapter: AIMessage.Chapter? = nil) {
+                source:StudySource? = nil, presentation: AIMessage.Presentation? = nil, chapter: AIMessage.Chapter? = nil,
+                context: String = "") {
         self.title = String(title.prefix(300)); self.text = text; self.document = document; self.image = image; self.question=question;self.source=source
-        self.presentation = presentation; self.chapter = chapter
+        self.presentation = presentation; self.chapter = chapter; self.context = context
     }
     public func message(includeDocument: Bool = true, comment: String = "") throws -> AIMessage {
         let comment = comment.trimmingCharacters(in: .whitespacesAndNewlines)
         guard image != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AIError.empty }
-        guard text.utf8.count + comment.utf8.count + (includeDocument ? document.utf8.count : 0) <= AIInputBudget.maximumBytes else { throw AIError.contextLimit }
+        guard text.utf8.count + comment.utf8.count + context.utf8.count + (includeDocument ? document.utf8.count : 0) <= AIInputBudget.maximumBytes else { throw AIError.contextLimit }
         var quoted=["来源标题":title,"讲解重点":text]
+        if !context.isEmpty { quoted["选区上下文"] = context }
         if !comment.isEmpty { quoted["用户附言"] = comment }
         let sendsDocument = includeDocument && !document.isEmpty
         if sendsDocument { quoted["完整文件"]=document }

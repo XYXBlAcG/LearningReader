@@ -39,10 +39,10 @@ import LearningCore
                         HStack {
                             Menu("筛选",systemImage:"line.3.horizontal.decrease") {
                                 Picker("学科",selection:$subject){Text("全部学科").tag("");ForEach(Array(Set(catalog.cards.map(\.subject))).sorted(),id:\.self){Text($0).tag($0)}}
-                                Picker("档位",selection:$tier){Text("全部档位").tag("");Text("A · 必背核心").tag("A");Text("B · 扩展").tag("B")}
-                                Picker("工具家族",selection:$family){Text("全部家族").tag("");ForEach(Array(Set(catalog.cards.map(\.family))).sorted(),id:\.self){family in Text(family+" · "+(catalog.cards.first{$0.family==family}?.name ?? "")).tag(family)}}
-                                Toggle("显示未学预置卡",isOn:$presets)
-                                Toggle("只看收藏",isOn:$favoritesOnly)
+                                Picker("档位",selection:$tier){Text("全部档位").tag("");Text("A 必背核心").tag("A");Text("B 扩展").tag("B")}
+                                Picker("工具家族",selection:$family){Text("全部家族").tag("");ForEach(Array(Set(catalog.cards.map(\.family))).sorted(),id:\.self){family in Text(family+"："+(catalog.cards.first{$0.family==family}?.name ?? "")).tag(family)}}
+                                Toggle("显示未学预置卡",systemImage:presets ? "rectangle.stack.fill":"rectangle.stack",isOn:$presets)
+                                Toggle("只看收藏",systemImage:favoritesOnly ? "star.fill":"star",isOn:$favoritesOnly)
                             }
                             Spacer();Text("\(visible.count) 张卡片").font(.caption).foregroundStyle(.secondary)
                         }
@@ -50,20 +50,20 @@ import LearningCore
                             ForEach(visible){card in
                                 Button{selection.append(card.id)}label:{
                                     VStack(alignment:.leading,spacing:12){
-                                        HStack{Text(card.subject).foregroundStyle(card.subject=="微积分" ? Color.blue:Color.teal);Spacer();if favorites.contains(card.id){Image(systemName:"star.fill").foregroundStyle(.orange)}}.font(.caption)
+                                        HStack{Text(card.subject).foregroundStyle(card.subject=="微积分" ? AppTheme.accentText : AppTheme.classroom);Spacer();if favorites.contains(card.id){Image(systemName:"star.fill").foregroundStyle(AppTheme.favorite)}}.font(.caption)
                                         FormulaSummary(source:card.name).font(.title3.weight(.semibold)).foregroundStyle(.primary)
-                                        Text(card.id+" · "+(card.status=="preset" ? "未学预置":card.tier=="A" ? "必背核心":"扩展")).font(.caption).foregroundStyle(.secondary)
+                                        Text(card.id+" "+(card.status=="preset" ? "未学预置":card.tier=="A" ? "必背核心":"扩展")).font(.caption).foregroundStyle(.secondary)
                                         FormulaSummary(source:card.summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(4)
-                                    }.frame(maxWidth:.infinity,minHeight:145,alignment:.topLeading).padding(18).background(.background,in:RoundedRectangle(cornerRadius:20))
+                                    }.frame(maxWidth:.infinity,minHeight:145,alignment:.topLeading).padding(18).background(AppTheme.surface,in:RoundedRectangle(cornerRadius:StudyAppearance.radiusSecondaryCard,style:.continuous))
                                 }.buttonStyle(.plain)
                             }
                         }
                         if visible.isEmpty{ContentUnavailableView("没有匹配的工具卡",systemImage:"rectangle.stack",description:Text("检查搜索或筛选条件；没有工具库的课程可继续正常阅读。"))}
                     }.padding()
-                }else if let issue{ContentUnavailableView("工具库无法读取",systemImage:"exclamationmark.triangle",description:Text(issue))}else{VStack(spacing:16){HStack{Label("筛选",systemImage:"line.3.horizontal.decrease");Spacer();Text("正在读取")}.foregroundStyle(.secondary).frame(height:36);LazyVGrid(columns:[GridItem(.adaptive(minimum:290),spacing:16)],spacing:16){ForEach(0..<6,id:\.self){_ in RoundedRectangle(cornerRadius:20).fill(.quaternary).frame(height:181)}}}.padding()}
-            }.background(Color(uiColor:.systemGroupedBackground))
-            .overlay{if catalog==nil && issue==nil{ProgressView("正在读取工具卡…").padding(24).background(.regularMaterial,in:RoundedRectangle(cornerRadius:18))}}
-            .presentationBackground(Color(uiColor:.systemGroupedBackground))
+                }else if let issue{ContentUnavailableView("工具库无法读取",systemImage:"exclamationmark.triangle",description:Text(issue))}else{VStack(spacing:16){HStack{Label("筛选",systemImage:"line.3.horizontal.decrease");Spacer();Text("正在读取")}.foregroundStyle(.secondary).frame(height:36);LazyVGrid(columns:[GridItem(.adaptive(minimum:290),spacing:16)],spacing:16){ForEach(0..<6,id:\.self){_ in RoundedRectangle(cornerRadius:StudyAppearance.radiusSecondaryCard).fill(.quaternary).frame(height:181)}}}.padding()}
+            }.background(AppTheme.pageBackground)
+            .overlay{if catalog==nil && issue==nil{ProgressView("正在读取工具卡…").padding(24).background(.regularMaterial,in:RoundedRectangle(cornerRadius:StudyAppearance.radiusNested))}}
+            .presentationBackground(AppTheme.pageBackground)
             .navigationTitle("解题工具箱")
             .searchable(text:$query,prompt:"搜索名称、工具 ID 或内容")
             .navigationDestination(for:String.self){id in
@@ -100,7 +100,7 @@ struct ToolboxDetail:View {
     private var key:String{"toolbox:"+courseID+":"+card.id+":position"}
     var body:some View {
         VStack(alignment:.leading,spacing:0){
-            HStack{Text(card.id+" · "+card.subject).font(.caption).foregroundStyle(.secondary);Spacer();Button(favorite ? "取消收藏":"收藏",systemImage:favorite ? "star.fill":"star",action:onFavorite).labelStyle(.iconOnly).accessibilityValue(favorite ? "已收藏":"未收藏")}.padding()
+            HStack{Text(card.id+" "+card.subject).font(.caption).foregroundStyle(.secondary);Spacer();Button(favorite ? "取消收藏":"收藏",systemImage:favorite ? "star.fill":"star",action:onFavorite).labelStyle(.iconOnly).accessibilityValue(favorite ? "已收藏":"未收藏")}.padding()
             MarkdownContentView(markdown:card.body,initialPosition:UserDefaults.standard.double(forKey:key),onPosition:{UserDefaults.standard.set($0,forKey:key)},onIssue:{issue=$0},onLink:{url in
                 let raw=url.absoluteString.replacingOccurrences(of:"zhixu-tool-link:",with:"")
                 guard let resolved=CourseToolbox.resolve(raw,from:card.card) else{return}
@@ -110,30 +110,30 @@ struct ToolboxDetail:View {
                 else if let kind=catalog.documentKinds[pieces[0]]{onOpen(.init(kind:kind,path:pieces[0],anchor:anchor))}else{issue="链接目标未纳入当前课程"}
             },linkBase:card.card,scrollHeading:heading)
             HStack {
-                if card.status=="ready"{Button("回忆训练",systemImage:"rectangle.on.rectangle"){training=true}.buttonStyle(.borderedProminent)}
+                if card.status=="ready"{Button("回忆训练",systemImage:"rectangle.on.rectangle"){training=true}.buttonStyle(CompactPrimaryButtonStyle())}
                 Spacer(minLength:16)
                 Button("关联练习（\(catalog.bindings.filter{$0.tools.contains(card.id)}.count)）",systemImage:"list.bullet.rectangle"){exercises=true}.buttonStyle(.bordered)
             }.controlSize(.regular).padding(.horizontal).padding(.vertical,10)
-            if let issue{Text(issue).foregroundStyle(.red).font(.caption).padding()}
+            if let issue{Text(issue).foregroundStyle(AppTheme.dangerText).font(.caption).padding()}
         }
         .modifier(FormulaNavigationTitle(source:card.name))
         .toolbar{ToolbarItem(placement:.primaryAction){Menu("关联与导航",systemImage:"ellipsis.circle"){
-            Menu("本卡目录"){
+            Menu("本卡目录",systemImage:"list.bullet"){
                 ForEach(card.body.components(separatedBy:"\n").filter{$0.hasPrefix("### ") || $0.hasPrefix("**")}.compactMap{line->String? in
                     if line.hasPrefix("### "){return String(line.dropFirst(4))}
                     return line.components(separatedBy:"**").dropFirst().first
-                },id:\.self){title in Button(title){heading=MarkdownScrollTarget(title:title)}}
+                },id:\.self){title in Button(title,systemImage:"text.alignleft"){heading=MarkdownScrollTarget(title:title)}}
             }
-            Button("查看原文"){onOpen(.init(kind:.note,path:card.card,anchor:card.anchor))}
+            Button("查看原文",systemImage:"doc.text.magnifyingglass"){onOpen(.init(kind:.note,path:card.card,anchor:card.anchor))}
             if let index=catalog.cards.firstIndex(where:{$0.id==card.id}) {
-                if index>0{Button("上一张"){onCard(catalog.cards[index-1].id)}}
-                if index+1<catalog.cards.count{Button("下一张"){onCard(catalog.cards[index+1].id)}}
+                if index>0{Button("上一张",systemImage:"chevron.left"){onCard(catalog.cards[index-1].id)}}
+                if index+1<catalog.cards.count{Button("下一张",systemImage:"chevron.right"){onCard(catalog.cards[index+1].id)}}
             }
-            ForEach(catalog.cards.filter{$0.id != card.id && card.body.range(of:"(?<![A-Z0-9-])"+NSRegularExpression.escapedPattern(for:$0.id)+"(?![A-Z0-9-])",options:.regularExpression) != nil}){related in Button{onCard(related.id)}label:{FormulaSummary(source:related.id+" "+related.name)}}
-            ForEach(Array(catalog.bindings.filter{$0.tools.contains(card.id)}.enumerated()),id:\.offset){_,row in Button((row.primary==card.id ? "主工具 · ":"次工具 · ")+row.title){onOpen(.init(kind:.exercise,path:row.file,anchor:row.link))}}
+            ForEach(catalog.cards.filter{$0.id != card.id && card.body.range(of:"(?<![A-Z0-9-])"+NSRegularExpression.escapedPattern(for:$0.id)+"(?![A-Z0-9-])",options:.regularExpression) != nil}){related in Button{onCard(related.id)}label:{Label{FormulaSummary(source:related.id+" "+related.name)}icon:{Image(systemName:"link")}}}
+            ForEach(Array(catalog.bindings.filter{$0.tools.contains(card.id)}.enumerated()),id:\.offset){_,row in Button((row.primary==card.id ? "主工具：":"次工具：")+row.title,systemImage:"list.bullet.rectangle"){onOpen(.init(kind:.exercise,path:row.file,anchor:row.link))}}
         }}}
         .sheet(isPresented:$training){ToolboxTrainingView(card:card,courseID:courseID)}
-        .sheet(isPresented:$exercises){NavigationStack{List{ForEach(Array(catalog.bindings.filter{$0.tools.contains(card.id)}.enumerated()),id:\.offset){_,row in Button((row.primary==card.id ? "主工具 · ":"次工具 · ")+row.title){exercises=false;onOpen(.init(kind:.exercise,path:row.file,anchor:row.link))}}}.navigationTitle("关联练习").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){exercises=false}}}}}
+        .sheet(isPresented:$exercises){NavigationStack{List{ForEach(Array(catalog.bindings.filter{$0.tools.contains(card.id)}.enumerated()),id:\.offset){_,row in Button((row.primary==card.id ? "主工具：":"次工具：")+row.title){exercises=false;onOpen(.init(kind:.exercise,path:row.file,anchor:row.link))}}}.navigationTitle("关联练习").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){exercises=false}}}}}
         .id(card.id)
     }
 }

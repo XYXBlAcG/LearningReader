@@ -49,6 +49,7 @@ struct OpenCodeProfileEditor: View {
                 Text("只保存 API Key；模型地址、协议、上下文和价格从 OpenCode 目录读取。").font(.caption).foregroundStyle(.secondary)
             }
         }
+        .appSettingsChrome()
         .navigationTitle("OpenCode Go")
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { task?.cancel(); dismiss() } } }
         .onDisappear { task?.cancel() }

@@ -28,10 +28,16 @@ struct LongTextEditor: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         guard view.text != text else { return }
+        let previous = view.text ?? ""
         let selection = view.selectedRange
         view.text = text
         let limit = (text as NSString).length
-        view.selectedRange = NSRange(location: min(selection.location, limit), length: min(selection.length, max(0, limit - min(selection.location, limit))))
+        if text.hasPrefix(previous) {
+            // 外部追加（如笔记辅助条）后把光标放到末尾，便于继续输入
+            view.selectedRange = NSRange(location: limit, length: 0)
+        } else {
+            view.selectedRange = NSRange(location: min(selection.location, limit), length: min(selection.length, max(0, limit - min(selection.location, limit))))
+        }
         if view.isFirstResponder { view.scrollRangeToVisible(view.selectedRange) }
     }
 
@@ -58,7 +64,7 @@ struct ClassroomNotesEditor: View {
             LongTextEditor(text: $text)
                 .safeAreaInset(edge: .top) {
                     if showSaveIssue, let issue = workspace.issue {
-                        Text(issue).font(.footnote).foregroundStyle(.red)
+                        Text(issue).font(.footnote).foregroundStyle(AppTheme.dangerText)
                             .frame(maxWidth: .infinity).padding(10)
                     }
                 }

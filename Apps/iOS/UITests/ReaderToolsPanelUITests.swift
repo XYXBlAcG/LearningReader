@@ -7,6 +7,8 @@ final class ReaderToolsPanelUITests: XCTestCase {
         app.launch()
         let consent = app.buttons["同意并继续"].firstMatch
         if consent.waitForExistence(timeout: 3) { consent.tap() }
+        let skipProfile = app.buttons["跳过"].firstMatch
+        if skipProfile.waitForExistence(timeout: 2) { skipProfile.tap() }
         XCTAssertTrue(app.staticTexts["本页"].waitForExistence(timeout: 12), "本页面板没有出现")
         Thread.sleep(forTimeInterval: 0.8)
         let shot = XCTAttachment(screenshot: app.screenshot())
@@ -15,11 +17,10 @@ final class ReaderToolsPanelUITests: XCTestCase {
         add(shot)
 
         let title = app.staticTexts["本页"].frame
-        let library = app.buttons["本地讲解"].frame
         let close = app.buttons["关闭本页工具"].frame
         let screen = app.windows.firstMatch.frame
+        XCTAssertFalse(app.buttons["本地讲解"].exists, "本页头部不应再显示本地讲解按钮")
         XCTAssertEqual(title.midX, screen.midX, accuracy: 2, "标题未居中")
-        XCTAssertEqual(library.midY, close.midY, accuracy: 1.5, "两个按钮未垂直居中对齐")
-        XCTAssertGreaterThan(close.minX, library.minX, "完成应在本地讲解右侧")
+        XCTAssertGreaterThan(close.minX, title.midX, "关闭按钮应位于标题右侧")
     }
 }

@@ -19,7 +19,7 @@ struct AgentWorkspaceView:View {
                 } description: {
                     Text(sessions.issue ?? "新建一个会话后开始。")
                 } actions: {
-                    Button("新建会话"){sessions.create()}.buttonStyle(.borderedProminent)
+                    Button("新建会话"){sessions.create()}.buttonStyle(CompactPrimaryButtonStyle())
                 }
                 .toolbar(.hidden, for: .navigationBar)
                 .overlay(alignment: .topTrailing) {
@@ -63,10 +63,10 @@ struct AgentConversationsView:View {
                     }
                     .swipeActions(edge:.trailing,allowsFullSwipe:false){
                         Button("删除",role:.destructive){deleting=conversation.id}
-                        Button(archived ? "恢复":"归档"){store.archive(conversation.id,!archived)}.tint(.orange).disabled(store.runningID==conversation.id)
+                        Button(archived ? "恢复":"归档"){store.archive(conversation.id,!archived)}.tint(AppTheme.warningText).disabled(store.runningID==conversation.id)
                     }
                 }
-                if let issue=store.issue{Text(issue).foregroundStyle(.red)}
+                if let issue=store.issue{Text(issue).foregroundStyle(AppTheme.dangerText)}
             }
             .navigationTitle("Agent 会话")
             .toolbar {

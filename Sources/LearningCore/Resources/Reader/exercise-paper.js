@@ -231,6 +231,7 @@
    for(const block of entries){
     const section=document.createElement('section');
     if(block.keepTogether)section.className='paper-question';
+    if(block.isMaterial)section.classList.add('paper-material');
     if(block.heading){
      const heading=document.createElement(block.isQuestion?'h3':'h2');
      heading.textContent=block.heading;
@@ -294,7 +295,6 @@
   await document.fonts.ready;
   await MathJax.startup.promise;
   await MathJax.typesetPromise([article]);
-  ReaderMathSelection?.decorate(article);
   if(article.querySelector('[data-mjx-error],mjx-merror,[data-mml-node="merror"]'))throw new Error('存在无法排版的公式，请核对原文。');
   await Promise.all([...article.querySelectorAll('img')].map(image=>image.decode()));
   for(const container of article.querySelectorAll('mjx-container[display="true"]')){
@@ -322,7 +322,7 @@
   }).filter(item=>item.label&&(item.kind==='choice'?item.options.length>0:item.lines>0));
   const paper=document.createElement('article'),section=document.createElement('section');
   paper.className='paper';section.className='paper-sheet';
-  const heading=document.createElement('h1');heading.textContent=(title||'练习试卷')+' · 答题卡';
+  const heading=document.createElement('h1');heading.textContent=(title||'练习试卷')+' 答题卡';
   const meta=document.createElement('p');meta.className='paper-sheet-meta';
   meta.textContent='姓名 ____________　　日期 ____________　　得分 ____________';
   section.append(heading,meta);
@@ -382,7 +382,7 @@
    const block=document.createElement('section');block.className='paper-sheet-response';
    if(item.lines>=14)block.classList.add('paper-sheet-response--long');
    const heading=document.createElement('h3');
-   heading.textContent=(/^\d+$/.test(item.label)?'第 '+item.label+' 题':item.label)+(item.hint?' · '+item.hint:'');
+   heading.textContent=(/^\d+$/.test(item.label)?'第 '+item.label+' 题':item.label)+(item.hint?'：'+item.hint:'');
    block.append(heading);
    for(let line=0;line<item.lines;line++){
     const rule=document.createElement('div');rule.className='paper-writing-line paper-sheet-line';block.append(rule);

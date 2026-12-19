@@ -68,7 +68,7 @@ public struct EnglishQuizReview: Codable, Equatable, Sendable, Identifiable {
             do {
                 guard let review = try read(markdown: document.source) else { continue }
                 result[document.path] = review
-            } catch { throw ReaderError.course(document.path + " · " + error.localizedDescription) }
+            } catch { throw ReaderError.course(document.path + "：" + error.localizedDescription) }
         }
         try validateCatalog(result, reserved: reserved)
         return result
@@ -85,16 +85,16 @@ public struct EnglishQuizReview: Codable, Equatable, Sendable, Identifiable {
         var quizIDs = reserved
         var terms: [String: Entry] = [:]
         for (path, review) in reviews.sorted(by: { $0.key < $1.key }) {
-            guard courseIDs.insert(review.id).inserted else { throw ReaderError.course(path + " · 课文 ID 重复：" + review.id) }
+            guard courseIDs.insert(review.id).inserted else { throw ReaderError.course(path + "：课文 ID 重复：" + review.id) }
             for entry in review.entries {
                 if let prior = terms[entry.id],
                    prior.term.caseInsensitiveCompare(entry.term) != .orderedSame || prior.kind != entry.kind {
-                    throw ReaderError.course(path + " · 同一词条 ID 对应不同的词语：" + entry.id)
+                    throw ReaderError.course(path + "：同一词条 ID 对应不同的词语：" + entry.id)
                 }
                 terms[entry.id] = entry
             }
             for quiz in review.quizzes where !quizIDs.insert(quiz.id).inserted {
-                throw ReaderError.course(path + " · 试卷 ID 重复：" + quiz.id)
+                throw ReaderError.course(path + "：试卷 ID 重复：" + quiz.id)
             }
         }
     }

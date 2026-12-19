@@ -53,6 +53,7 @@ final class MacCourseSyncService: ObservableObject {
     private let processBox = MacProcessBox()
     private var scopedRoot: URL?
     private var scoped = false
+    private var runToken = 0
 
     deinit {
         if scoped { scopedRoot?.stopAccessingSecurityScopedResource() }
@@ -62,6 +63,7 @@ final class MacCourseSyncService: ObservableObject {
 
     func prepare(source: CourseSource) async {
         reset()
+        let token = runToken
         phase = .preparing
         do {
             let root = try resolveRoot(source)
@@ -71,24 +73,32 @@ final class MacCourseSyncService: ObservableObject {
             guard let info = try await MacCourseGit.inspect(root: root) else {
                 throw MacCourseSyncError.notGitRepository
             }
+            try checkActive(token)
             changes = try await MacCourseGit.changedFiles(root: root)
+            try checkActive(token)
             usesScript = info.usesScript
             if let script = info.scriptURL {
                 append("已找到 \(script.lastPathComponent)，先执行 --preview。")
                 preview = try await MacCourseGit.scriptPreview(
                     root: root,
                     script: script,
-                    onLine: { [weak self] line in
-                        Task { @MainActor [weak self] in self?.append(line) }
-                    },
+                    onLine: lineSink(token: token),
                     processBox: processBox
                 )
+                try checkActive(token)
             } else {
                 append("未找到 结束学习.py，将使用内置 Git 流程。")
             }
             proposal = Proposal(source: source, info: info, changes: changes, preview: preview)
             phase = .ready
+        } catch is CancellationError {
+            guard token == runToken else { return }
+            running = false
+            phase = .stopped
+            error = "已停止"
+            endAccess()
         } catch {
+            guard token == runToken else { return }
             fail(error)
         }
     }
@@ -98,18 +108,22 @@ final class MacCourseSyncService: ObservableObject {
         running = true
         error = nil
         task?.cancel()
+        let token = runToken
         task = Task { [weak self] in
             guard let self else { return }
             do {
+                try self.checkActive(token)
                 if let script = proposal.info.scriptURL {
                     self.phase = .pulling
                     self.append("开始运行 \(script.lastPathComponent)…")
                     _ = try await MacCourseGit.runScript(root: proposal.info.root, script: script,
-                                                         onLine: self.lineSink(),
+                                                         onLine: self.lineSink(token: token),
                                                          processBox: self.processBox)
+                    try self.checkActive(token)
                 } else {
                     self.phase = .validating
                     let latest = try await MacCourseGit.changedFiles(root: proposal.info.root)
+                    try self.checkActive(token)
                     guard latest == proposal.changes else {
                         throw MacCourseSyncError.command("待提交文件在确认前发生变化，请关闭窗口后重新同步。")
                     }
@@ -117,22 +131,26 @@ final class MacCourseSyncService: ObservableObject {
                         root: proposal.info.root,
                         branch: proposal.info.branch,
                         configuration: proposal.source.configuration,
-                        log: self.lineSink(),
+                        log: self.lineSink(token: token),
                         processBox: self.processBox
                     )
+                    try self.checkActive(token)
                     self.append("同步完成：\(String(sha.prefix(8)))")
                 }
+                try self.checkActive(token)
                 self.phase = .finished
                 self.running = false
                 self.task = nil
                 self.endAccess()
             } catch is CancellationError {
+                guard token == self.runToken else { return }
                 self.phase = .stopped
                 self.running = false
                 self.error = "已停止"
                 self.task = nil
                 self.endAccess()
             } catch {
+                guard token == self.runToken else { return }
                 if Task.isCancelled || self.phase == .stopped {
                     self.phase = .stopped
                     self.running = false
@@ -147,6 +165,8 @@ final class MacCourseSyncService: ObservableObject {
     }
 
     func stop() {
+        guard running || phase == .preparing else { return }
+        runToken += 1
         task?.cancel()
         task = nil
         processBox.terminate()
@@ -157,6 +177,7 @@ final class MacCourseSyncService: ObservableObject {
     }
 
     func reset() {
+        runToken += 1
         task?.cancel()
         task = nil
         processBox.terminate()
@@ -171,9 +192,16 @@ final class MacCourseSyncService: ObservableObject {
         preview = ""
     }
 
-    private func lineSink() -> @Sendable (String) -> Void {
+    private func checkActive(_ token: Int) throws {
+        guard token == runToken, !Task.isCancelled else { throw CancellationError() }
+    }
+
+    private func lineSink(token: Int) -> @Sendable (String) -> Void {
         { [weak self] line in
-            Task { @MainActor [weak self] in self?.append(line) }
+            Task { @MainActor [weak self] in
+                guard let self, token == self.runToken else { return }
+                self.append(line)
+            }
         }
     }
 
@@ -220,6 +248,12 @@ final class MacProcessBox: @unchecked Sendable {
     func set(_ process: Process?) {
         lock.lock(); defer { lock.unlock() }
         self.process = process
+    }
+
+    func clear(_ process: Process) {
+        lock.lock()
+        if self.process === process { self.process = nil }
+        lock.unlock()
     }
 
     func terminate() {

@@ -132,7 +132,7 @@ struct EnglishReadingTranslation: View {
                 ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
-                        Toggle("只看译文", isOn: $translationOnly)
+                        Toggle("只看译文", systemImage: translationOnly ? "eye.fill" : "eye", isOn: $translationOnly)
                         Button("复制译文", systemImage: "doc.on.doc", action: copy).disabled(translations.isEmpty)
                         Button("重新翻译", systemImage: "arrow.clockwise") { requestID = UUID() }.disabled(running)
                     } label: {

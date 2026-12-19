@@ -54,7 +54,7 @@ final class StudyRecommendationTests: XCTestCase {
         try store.update(id) { $0.mistake = true }
         let result = StudyRecommendationEngine.make(.init(items: store.items, documents: [document("讲义")], now: now))
         XCTAssertEqual(result.first?.action, .review(id))
-        XCTAssertTrue(result.first?.reason.contains("错题") == true || result.first?.reason.contains("不会") == true)
+        XCTAssertTrue(result.first?.reason.contains("没做对") == true)
     }
 
     func testTimeFilterDropsLongTasksAndFallsBack() throws {
@@ -252,5 +252,50 @@ final class StudyRecommendationTests: XCTestCase {
                        .openDocument(first))
         XCTAssertEqual(StudyRecommendationEngine.make(.init(chaptersDue: [first, second], now: Date(), rotation: 1), limit: 1).first?.action,
                        .openDocument(second))
+    }
+
+    func testRecommendationsIncludeCourseDocumentAndQuestionContextWithoutRepeatingDueTotal() throws {
+        let store = try store()
+        let now = Date()
+        var source = StudySource(courseID: "course", kind: "exercise",
+                                 path: "exercises/ch1/01-函数极限.md", anchor: "q12", courseKey: "course")
+        source.questionNumber = 12
+        let first = try store.capture(title: "第 12 题",
+                                      question: "12. 设函数 $f(x)$ 在区间 $[a,b]$ 上连续，证明存在一点 ξ 来源编号 N3",
+                                      answer: "答", source: source)
+        var secondSource = source
+        secondSource.anchor = "q13"
+        secondSource.questionNumber = 13
+        let second = try store.capture(title: "第 13 题", question: "13. 求极限", answer: "答", source: secondSource)
+        for id in [first, second] {
+            try store.update(id) { item in
+                item.scheduled = true
+                item.card.due = now.addingTimeInterval(-3600)
+            }
+        }
+        let titled = try store.capture(title: "函数极限计算", question: "求函数的极限", answer: "答", source: source)
+        try store.update(titled) { $0.mistake = true }
+        let context = StudyRecommendationContext(
+            items: store.items,
+            courseTitles: ["course": "大学数学"],
+            documentTitles: ["course:exercise:exercises/ch1/01-函数极限.md": "函数极限"],
+            now: now)
+        let result = StudyRecommendationEngine.make(context, limit: 4)
+        let due = try XCTUnwrap(result.first { $0.action == .review(first) })
+        XCTAssertFalse(due.title.contains("大学数学"))
+        XCTAssertTrue(due.title.contains("第 12 题"))
+        XCTAssertTrue(due.title.contains("设函数"))
+        XCTAssertFalse(due.title.contains("来源编号"))
+        XCTAssertFalse(due.title.contains("$"))
+        XCTAssertFalse(due.title.contains("f(x)"))
+        XCTAssertTrue(due.reason.contains("大学数学"))
+        XCTAssertTrue(due.reason.contains("函数极限"))
+        XCTAssertFalse(due.reason.contains("第 12 题"))
+        XCTAssertFalse(due.reason.contains("今天有"))
+        let weak = try XCTUnwrap(result.first { $0.action == .review(titled) })
+        XCTAssertFalse(weak.title.contains("大学数学"))
+        XCTAssertTrue(weak.title.contains("函数极限计算"))
+        XCTAssertTrue(weak.reason.contains("大学数学"))
+        XCTAssertTrue(weak.reason.contains("函数极限"))
     }
 }

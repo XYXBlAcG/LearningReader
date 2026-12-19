@@ -34,6 +34,7 @@ struct ClassroomLesson:Codable,Identifiable,Sendable {
     var date=Date()
     var updatedAt:Date?
     var keywords=""
+    var noteMarkdown:String? = nil
     var attachments:[ClassroomAttachment]=[]
     var drafts:[ClassroomDraft]=[]
     var course: ClassroomInboxCourse? = nil
@@ -43,6 +44,13 @@ struct ClassroomLesson:Codable,Identifiable,Sendable {
     var combinedKeywords: String {
         ([keywords] + (notes ?? []).sorted { $0.date < $1.date }.map(\.text))
             .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n\n")
+    }
+    var confirmedDraft: ClassroomDraft? {
+        drafts.filter(\.confirmed).max { $0.date < $1.date }
+    }
+    /// 正式笔记正文（Markdown）。旧课堂未显式保存过正文时，回退显示最新一份已确认整理稿。
+    var resolvedNoteMarkdown: String {
+        noteMarkdown ?? confirmedDraft?.text ?? ""
     }
 }
 extension ClassroomLesson {
@@ -61,6 +69,7 @@ extension ClassroomLesson {
         if !notesByID.isEmpty { result.notes = notesByID.values.sorted { $0.date < $1.date } }
         let received = (receivedCaptures ?? []).union(other.receivedCaptures ?? [])
         if !received.isEmpty { result.receivedCaptures = received }
+        if result.noteMarkdown == nil { result.noteMarkdown = selfIsNewer ? other.noteMarkdown : self.noteMarkdown }
         return result
     }
 }

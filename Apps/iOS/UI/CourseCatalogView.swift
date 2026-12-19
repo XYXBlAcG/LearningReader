@@ -91,7 +91,7 @@ struct CourseCatalogView: View {
         .sheet(isPresented: $managing) { CatalogVisibilityView(snapshot: snapshot, courseID: courseID, store: visibility) }
         .sheet(item: $chapterPresentation) { presentation in
             ChapterDetailView(courseID: courseID, courseKey: courseKey, snapshot: snapshot,
-                              scope: presentation.scope, readerTarget: currentTarget,
+                              scope: presentation.scope, focus: presentation.focus, readerTarget: currentTarget,
                               study: ai.study, annotations: ai.annotations, practice: ai.practice,
                               assessments: ai.assessments, weekly: ai.weeklyPapers,
                               journal: journal, classroom: classroom, homeChats: ai.homeHistory,
@@ -149,7 +149,7 @@ struct CourseCatalogView: View {
                     ForEach(pinned) { item in
                         CatalogDocumentRow(item: item, reader: reader, visibility: visibility, courseID: courseID, onOpen: onOpen,
                                            chapterStatus: chapterStatus(for: item.target, snapshot: statuses),
-                                           onShowChapter: { showChapter(for: item.target) })
+                                           onShowChapter: { showChapter(for: item.target, focus: $0) })
                     }
                 }
             }
@@ -173,7 +173,7 @@ struct CourseCatalogView: View {
                                 CourseDirectoryRows(nodes: nodes, expansion: $expansion, reader: reader, visibility: visibility,
                                                     courseID: courseID, sectionKind: section.kind, sectionRoot: section.path, onOpen: onOpen,
                                                     chapterStatus: { chapterStatus(for: $0, snapshot: statuses) },
-                                                    onShowChapter: { showChapter(for: $0) })
+                                                    onShowChapter: { target, focus in showChapter(for: target, focus: focus) })
                             } label: {
                                 Label {
                                     HStack(spacing: 6) {
@@ -255,14 +255,17 @@ struct CourseCatalogView: View {
         }
         var latest: [String: QuestionAssessment] = [:]
         for record in ai.assessments.archive.records where matches(record.reference.source.courseID, record.reference.source.courseKey) {
-            let key = record.reference.basis?.questionKey ?? record.reference.questionKey
+            let key = ChapterRecordIdentity.questionKey(for: record)
             if let current = latest[key] {
                 if record.date > current.date || (record.date == current.date && record.updatedAt > current.updatedAt) { latest[key] = record }
             } else { latest[key] = record }
         }
         for (key, record) in latest where record.mastery != .independent {
-            let path = record.reference.basis?.path ?? record.reference.source.path
-            snapshot.weak[path, default: []].insert(key)
+            let source = record.reference.source
+            let path = record.reference.basis?.path ?? source.path
+            let identity = ChapterRecordIdentity.identity(kind: source.kind, path: path,
+                                                          anchor: source.anchor, fallback: key)
+            snapshot.weak[path, default: []].insert(identity)
         }
         for annotation in ai.annotations.items where matches(annotation.source.courseID, annotation.source.courseKey) {
             let note = annotation.note.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -278,29 +281,33 @@ struct CourseCatalogView: View {
             }
         }
         for item in ai.practice.items where !item.isRemoved && item.subject == .general {
-            guard let source = item.source, matches(source.courseID, source.courseKey) else { continue }
-            let last = item.reviews.last
-            guard item.mistake || last?.grade == 1 || last?.evidence?.resultCorrect == false else { continue }
-            snapshot.weak[source.path, default: []].insert("practice:" + item.id.uuidString)
+            guard let source = item.source, matches(source.courseID, source.courseKey),
+                  ChapterRecordIdentity.isWeak(item) else { continue }
+            let identity = ChapterRecordIdentity.identity(kind: source.kind, path: source.path,
+                                                          anchor: source.anchor,
+                                                          fallback: "practice:" + item.id.uuidString)
+            snapshot.weak[source.path, default: []].insert(identity)
         }
         return snapshot
     }
 
-    private func chapterStatus(for target: ReaderDocumentTarget, snapshot: StatusSnapshot) -> CatalogChapterStatus {
+    private func chapterStatus(for target: ReaderDocumentTarget, snapshot statuses: StatusSnapshot) -> CatalogChapterStatus {
         let key = target.kind.rawValue + ":" + target.path
         let state: ChapterLearningMap.ReadingState
         if currentTarget == target { state = .reading }
-        else if snapshot.read.contains(key) { state = .read }
+        else if statuses.read.contains(key) { state = .read }
         else { state = .unread }
-        return .init(state: state,
-                     doubtCount: snapshot.doubts[target.path]?.count ?? 0,
-                     weakCount: snapshot.weak[target.path]?.count ?? 0)
+        let scope = index.flatMap { CourseChapterScope(manifest: self.snapshot.course.manifest, items: $0.items, target: target) }
+        let paths = scope?.documents.map(\.path) ?? [target.path]
+        let doubts = Set(paths.flatMap { statuses.doubts[$0] ?? [] })
+        let weak = Set(paths.flatMap { statuses.weak[$0] ?? [] })
+        return .init(state: state, doubtCount: doubts.count, weakCount: weak.count)
     }
 
-    private func showChapter(for target: ReaderDocumentTarget) {
+    private func showChapter(for target: ReaderDocumentTarget, focus: ChapterDetailFocus = .all) {
         guard let index,
               let scope = CourseChapterScope(manifest: snapshot.course.manifest, items: index.items, target: target) else { return }
-        chapterPresentation = .init(scope: scope)
+        chapterPresentation = .init(scope: scope, focus: focus)
     }
 
     private func revealCurrent() {
@@ -314,6 +321,7 @@ struct CourseCatalogView: View {
 private struct ChapterCatalogPresentation: Identifiable {
     let id = UUID()
     let scope: CourseChapterScope
+    let focus: ChapterDetailFocus
 }
 
 struct CourseCatalogEmptyView: View {
@@ -361,7 +369,7 @@ struct CourseDirectoryRows: View {
     let sectionRoot: String
     let onOpen: (ReaderDocumentTarget) -> Void
     var chapterStatus: (ReaderDocumentTarget) -> CatalogChapterStatus = { _ in .init(state: .unread, doubtCount: 0, weakCount: 0) }
-    var onShowChapter: (ReaderDocumentTarget) -> Void = { _ in }
+    var onShowChapter: (ReaderDocumentTarget, ChapterDetailFocus) -> Void = { _, _ in }
 
     var body: some View {
         ForEach(expansion.rows(nodes)) { row in
@@ -394,14 +402,14 @@ struct CourseDirectoryEntry: View {
     let onToggle: () -> Void
     let onOpen: (ReaderDocumentTarget) -> Void
     var chapterStatus: (ReaderDocumentTarget) -> CatalogChapterStatus = { _ in .init(state: .unread, doubtCount: 0, weakCount: 0) }
-    var onShowChapter: (ReaderDocumentTarget) -> Void = { _ in }
+    var onShowChapter: (ReaderDocumentTarget, ChapterDetailFocus) -> Void = { _, _ in }
     private var isSectionRoot: Bool { !sectionRoot.isEmpty && sectionRoot != "." && node.path == sectionRoot }
 
     var body: some View {
         if let item = node.item {
             CatalogDocumentRow(item: item, reader: reader, visibility: visibility, courseID: courseID, onOpen: onOpen,
                                chapterStatus: chapterStatus(item.target),
-                               onShowChapter: { onShowChapter(item.target) })
+                               onShowChapter: { onShowChapter(item.target, $0) })
         } else {
             Button {
                 withAnimation(.snappy(duration: 0.25)) { onToggle() }
@@ -444,49 +452,26 @@ struct CatalogDocumentRow: View {
     let courseID: String
     let onOpen: (ReaderDocumentTarget) -> Void
     var chapterStatus: CatalogChapterStatus? = nil
-    var onShowChapter: (() -> Void)? = nil
+    var onShowChapter: ((ChapterDetailFocus) -> Void)? = nil
     private var selected: Bool { reader.state?.path == item.target.path && reader.state?.documentKind == item.target.kind.rawValue }
+    private var hasStats: Bool {
+        (chapterStatus?.doubtCount ?? 0) > 0 || (chapterStatus?.weakCount ?? 0) > 0
+    }
 
     var body: some View {
-        Button { onOpen(item.target) } label: {
-            HStack(spacing: 8) {
-                Label(item.label, systemImage: item.target.kind == .note ? "doc.text" : "pencil.and.list.clipboard")
-                    .lineLimit(2)
-                    .foregroundStyle(selected ? AppTheme.accent : Color.primary)
-                if let chapterStatus {
-                    if chapterStatus.state == .read {
-                        Image(systemName: "checkmark.circle")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel("已读")
-                    } else if chapterStatus.state == .reading {
-                        Image(systemName: "book.fill")
-                            .font(.caption2)
-                            .foregroundStyle(AppTheme.accent)
-                            .accessibilityLabel("在读")
-                    }
-                    if chapterStatus.doubtCount > 0 || chapterStatus.weakCount > 0 {
-                        Text([chapterStatus.doubtCount > 0 ? "疑\(chapterStatus.doubtCount)" : nil,
-                              chapterStatus.weakCount > 0 ? "弱\(chapterStatus.weakCount)" : nil]
-                            .compactMap { $0 }.joined(separator: " · "))
-                            .font(.caption2)
-                            .foregroundStyle(AppTheme.review)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 8)
-                if selected {
-                    Image(systemName: "checkmark")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppTheme.accent)
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 8) {
+                titleButton
+                if hasStats { statsButtons }
             }
-            .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 5) {
+                titleButton
+                if hasStats { statsButtons.padding(.leading, 26) }
+            }
         }
-        .buttonStyle(.plain)
         .contextMenu {
             if let onShowChapter {
-                Button("查看本章关联", systemImage: "info.circle") { onShowChapter() }
+                Button("查看本章关联", systemImage: "info.circle") { onShowChapter(.all) }
             }
             Button(pins.keys(for: courseID).contains(item.id) ? "取消置顶" : "置顶", systemImage: "pin") {
                 do { try pins.toggle(item.id, courseID: courseID) }
@@ -495,6 +480,61 @@ struct CatalogDocumentRow: View {
             Button("不显示此内容", systemImage: "eye.slash") {
                 visibility.setDocument(kind: item.target.kind.rawValue, path: item.target.path, hidden: true, courseID: courseID)
             }
+        }
+    }
+
+    private var titleButton: some View {
+        Button { onOpen(item.target) } label: {
+            HStack(spacing: 8) {
+                Label(item.label, systemImage: item.target.kind == .note ? "doc.text" : "pencil.and.list.clipboard")
+                    .lineLimit(2)
+                    .foregroundStyle(selected ? AppTheme.accentText : Color.primary)
+                Spacer(minLength: 8)
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppTheme.accentText)
+                        .accessibilityLabel("当前文档")
+                } else if chapterStatus?.state == .reading {
+                    Image(systemName: "book.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("在读")
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(item.label)
+    }
+
+    @ViewBuilder private var statsButtons: some View {
+        HStack(spacing: 6) {
+            if let doubt = chapterStatus?.doubtCount, doubt > 0 {
+                statButton("疑问 \(doubt) 题", focus: .doubt,
+                           accessibility: "疑问 \(doubt) 题，查看疑问记录")
+            }
+            if let weak = chapterStatus?.weakCount, weak > 0 {
+                statButton("待巩固 \(weak) 题", focus: .weak,
+                           accessibility: "待巩固 \(weak) 题，查看待巩固记录")
+            }
+        }
+    }
+
+    @ViewBuilder private func statButton(_ title: String, focus: ChapterDetailFocus, accessibility: String) -> some View {
+        let label = Text(title)
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(focus == .weak ? AppTheme.warningText : Color.secondary)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(focus == .weak ? AppTheme.warningSurface : Color.primary.opacity(0.05), in: Capsule())
+            .fixedSize(horizontal: true, vertical: false)
+        if let onShowChapter {
+            Button { onShowChapter(focus) } label: { label }
+                .buttonStyle(.plain)
+                .accessibilityLabel(accessibility)
+        } else {
+            label
         }
     }
 }

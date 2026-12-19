@@ -460,7 +460,7 @@ public struct EnglishPaper: Codable, Equatable, Sendable, Identifiable {
                     guard ids.insert(candidate.id).inserted else { throw ReaderError.course("试卷 ID 重复：\(candidate.id)") }
                     result[document.path] = candidate
                 }
-            } catch { throw ReaderError.course(document.path + " · " + error.localizedDescription) }
+            } catch { throw ReaderError.course(document.path + "：" + error.localizedDescription) }
         }
         return result
     }

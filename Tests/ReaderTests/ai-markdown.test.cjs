@@ -215,3 +215,39 @@ test('a completed chat choice hides the answer until the local submission', asyn
     assert.equal(quiz.querySelector('.choice-full'), null);
   } finally { dom.window.close(); }
 });
+
+test('inline math stays attached to trailing punctuation and copies back as markdown', async () => {
+  const dom = await reader();
+  try {
+    const w = dom.window, article = w.document.getElementById('article');
+    article.innerHTML = w.ReaderMarkdown.render(String.raw`并证明 $AB=BA$。再看 $x$，$y$。`);
+    const bound = [...article.querySelectorAll('.math-punctuation')];
+    assert.equal(bound.length, 3);
+    assert.ok(bound.every(span => span.querySelector('.math-source[data-math-block="false"]')));
+    assert.equal(bound[0].textContent.endsWith('。'), true);
+    assert.equal(bound[1].textContent.endsWith('，'), true);
+    assert.equal(bound[2].textContent.endsWith('。'), true);
+    await w.MathJax.typesetPromise([article]);
+    assert.equal(article.querySelectorAll('.math-punctuation').length, 3);
+    const range = w.document.createRange(); range.selectNodeContents(article);
+    w.getSelection().addRange(range);
+    const markdown = w.ReaderSelectionCopy.selectionMarkdown(article);
+    assert.match(markdown, /\$AB=BA\$。/);
+    assert.match(markdown, /\$x\$，\$y\$。/);
+  } finally { dom.window.close(); }
+});
+
+test('prose declares CJK line breaking rules and nowrap math punctuation', () => {
+  const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
+  assert.match(css, /\.prose \{[^}]*line-break: strict;/s);
+  assert.match(css, /\.prose \{[^}]*text-wrap: pretty;/s);
+  assert.match(css, /\.math-punctuation \{ white-space:nowrap; \}/);
+});
+
+test('reading scroll container avoids repaint-heavy containment and progress transitions', () => {
+  const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
+  assert.doesNotMatch(css, /#article \{[^}]*scroll-behavior:\s*smooth/s);
+  assert.doesNotMatch(css, /#readingProgress span \{[^}]*transition:/s);
+  assert.doesNotMatch(css, /\.prose \{[^}]*container-type:/s);
+  assert.match(css, /\.prose:has\(\.answer-preview\) \{[^}]*container-type:\s*inline-size/s);
+});

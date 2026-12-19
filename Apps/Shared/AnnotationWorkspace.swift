@@ -38,6 +38,15 @@ final class AnnotationWorkspace:ObservableObject {
             _=save(item)
         }
     }
+    /// Applies deletions propagated from another device without replacing the
+    /// local user's single-step undo record.
+    func removeForSync(_ ids:Set<UUID>){
+        guard let store else {return}
+        do {
+            for id in ids { try store.delete(id) }
+            items=visible(store.items);issue=nil
+        } catch {issue=error.localizedDescription}
+    }
     func undo(){if let deleted,save(deleted){self.deleted=nil}}
     var canUndo:Bool {deleted != nil}
     func marks(courseID:String)->[[String:String]] {
@@ -98,7 +107,7 @@ struct AnnotationEditor:View {
                     if annotations.unresolved.contains(item.id.uuidString) {
                         Text("原文位置尚未匹配。可将当前原文的准确文字粘贴到上方重新关联；原笔记仍保留。")
                             .font(.caption)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(StudyAppearance.warningText)
                     }
                 }
                 Section("笔记") {
@@ -112,18 +121,18 @@ struct AnnotationEditor:View {
                         Button(role:.destructive){removeHighlight()}label:{
                             Label("取消高亮",systemImage:"highlighter")
                         }
-                        .foregroundStyle(.red)
+                        .foregroundStyle(StudyAppearance.dangerText)
                     }
                 }
                 if let issue=annotations.issue {
-                    Text(issue).foregroundStyle(.red)
+                    Text(issue).foregroundStyle(StudyAppearance.dangerText)
                 }
                 if annotations.items.contains(where:{$0.id==item.id}) {
                     Section {
                         Button(role:.destructive){confirmedDelete=true}label:{
                             Label("删除笔记与标记",systemImage:"trash")
                         }
-                        .foregroundStyle(.red)
+                        .foregroundStyle(StudyAppearance.dangerText)
                     }
                 }
             }
@@ -135,7 +144,7 @@ struct AnnotationEditor:View {
                     .keyboardShortcut(.cancelAction)
                 Button("保存"){save()}
                     .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(CompactPrimaryButtonStyle())
             }
             .padding(.horizontal,16)
             .padding(.vertical,12)
@@ -152,8 +161,7 @@ struct AnnotationEditor:View {
             .scrollContentBackground(.hidden)
             .padding(6)
             .frame(height:height)
-            .background(RoundedRectangle(cornerRadius:6).fill(Color(nsColor:.textBackgroundColor)))
-            .overlay(RoundedRectangle(cornerRadius:6).strokeBorder(.quaternary))
+            .macInputSurface()
             .accessibilityLabel(label)
     }
     #endif
@@ -164,7 +172,7 @@ struct AnnotationEditor:View {
                 Section("关联选文") {
                     TextEditor(text:$item.quote).frame(minHeight:80).accessibilityLabel("关联的原文文字")
                         .onChange(of:item.quote){ item.prefix="";item.suffix=""}
-                    if annotations.unresolved.contains(item.id.uuidString){Text("原文位置尚未匹配。可将当前原文的准确文字粘贴到上方重新关联；原笔记仍保留。").font(.caption).foregroundStyle(.orange)}
+                    if annotations.unresolved.contains(item.id.uuidString){Text("原文位置尚未匹配。可将当前原文的准确文字粘贴到上方重新关联；原笔记仍保留。").font(.caption).foregroundStyle(StudyAppearance.warningText)}
                 }
                 Section("笔记"){TextEditor(text:$item.note).frame(minHeight:180).accessibilityLabel("笔记正文")}
                 Section("高亮") {
@@ -174,7 +182,7 @@ struct AnnotationEditor:View {
                         Button("取消高亮",role:.destructive){removeHighlight()}
                     }
                 }
-                if let issue=annotations.issue {Text(issue).foregroundStyle(.red)}
+                if let issue=annotations.issue {Text(issue).foregroundStyle(StudyAppearance.dangerText)}
                 if annotations.items.contains(where:{$0.id==item.id}) {Button("删除笔记与标记",role:.destructive){confirmedDelete=true}}
             }.navigationTitle("笔记与高亮")
             #if os(iOS)
@@ -217,6 +225,7 @@ struct AnnotationLibraryView:View {
     @EnvironmentObject private var annotations:AnnotationWorkspace
     @Environment(\.dismiss) private var dismiss
     @State private var selected:CourseAnnotation?
+    @State private var pendingDelete:CourseAnnotation?
     private var visible:[CourseAnnotation] {
         annotations.items.filter { item in
             (kind == nil || item.source.kind == kind) && (path == nil || item.source.path == path)
@@ -225,12 +234,48 @@ struct AnnotationLibraryView:View {
     var body:some View {
         NavigationStack {
             List {
-                if annotations.canUndo {Button("撤销删除"){annotations.undo()}}
-                ForEach(visible){item in
-                    Button{selected=item}label:{VStack(alignment:.leading,spacing:6){Text(item.quote).lineLimit(2).foregroundStyle(.primary);Text(item.note.isEmpty ? "高亮":item.note).font(.caption).foregroundStyle(.secondary).lineLimit(2);Text(item.source.path).font(.caption2).foregroundStyle(.secondary);if annotations.unresolved.contains(item.id.uuidString){Label("需要重新关联",systemImage:"exclamationmark.circle").font(.caption).foregroundStyle(.orange)}}}
+                if annotations.canUndo {
+                    Button("撤销删除",systemImage:"arrow.uturn.backward"){annotations.undo()}
                 }
-            }.navigationTitle("笔记与高亮").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}
+                ForEach(visible){item in
+                    Button{selected=item}label:{
+                        VStack(alignment:.leading,spacing:6){
+                            Text(item.quote).lineLimit(2).foregroundStyle(.primary)
+                            Text(item.note.isEmpty ? "高亮":item.note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                            Text(item.source.path).font(.caption2).foregroundStyle(.secondary)
+                            if annotations.unresolved.contains(item.id.uuidString){
+                                Label("需要重新关联",systemImage:"exclamationmark.circle").font(.caption).foregroundStyle(StudyAppearance.warningText)
+                            }
+                        }
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .swipeActions(edge:.trailing,allowsFullSwipe:false){
+                        Button(role:.destructive){pendingDelete=item}label:{Label("删除",systemImage:"trash")}
+                    }
+                    .contextMenu{
+                        Button("编辑…"){selected=item}
+                        Divider()
+                        Button("删除",role:.destructive){pendingDelete=item}
+                    }
+                }
+            }
+            .navigationTitle("笔记与高亮")
+            .toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}
             .sheet(item:$selected){AnnotationEditor(item:$0)}
+            .confirmationDialog("删除这条笔记与标记？",isPresented:Binding(
+                get:{pendingDelete != nil},
+                set:{if !$0 {pendingDelete=nil}}
+            ),titleVisibility:.visible,presenting:pendingDelete){item in
+                Button("删除",role:.destructive){
+                    _ = annotations.delete(item)
+                    pendingDelete=nil
+                }
+                Button("取消",role:.cancel){pendingDelete=nil}
+            } message:{_ in
+                Text("删除后可在列表顶部点「撤销删除」恢复。")
+            }
         }
     }
 }

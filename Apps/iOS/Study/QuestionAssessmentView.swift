@@ -93,7 +93,7 @@ struct QuestionAssessmentView: View {
                     if let latest {
                         LabeledContent("最近自评", value: latest.mastery.title)
                     }
-                    if let message = issue ?? workspace.loadIssue { Text(message).foregroundStyle(.red) }
+                    if let message = issue ?? workspace.loadIssue { Text(message).foregroundStyle(AppTheme.dangerText) }
                 }
                 Section(editing == nil ? "本次作答" : "修改作答") {
                     Picker("掌握情况", selection: $form.mastery) {
@@ -129,11 +129,15 @@ struct QuestionAssessmentView: View {
                     }
                 }
                 Section("我的作答复盘") {
-                    TextEditor(text: $form.reflection).frame(minHeight: 150)
+                    TextEditor(text: $form.reflection)
+                        .scrollContentBackground(.hidden)
+                        .padding(8)
+                        .frame(minHeight: 150)
+                        .studyInputSurface()
                         .accessibilityLabel("我的作答复盘")
                     Menu("插入复盘提示", systemImage: "text.badge.plus") {
                         ForEach(["试过的方法", "卡在哪里", "想通的关键", "下次怎么做"], id: \.self) { prompt in
-                            Button(prompt) {
+                            Button(prompt, systemImage: "questionmark.circle") {
                                 form.reflection += (form.reflection.isEmpty ? "" : "\n\n") + prompt + "："
                             }
                         }
@@ -243,7 +247,9 @@ struct QuickAssessmentBar: View {
     var revealed = false
     var baseline: QuestionAssessment? = nil
     var onSelect: ((QuestionAssessment.Mastery) -> Void)? = nil
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var undo: QuestionAssessmentWorkspace.Change?
+    @State private var detail = false
 
     private var latest: QuestionAssessment? { workspace.latest(for: reference) }
     private let choices: [(String, QuestionAssessment.Mastery, QuestionAssessment.FirstStep)] = [
@@ -263,7 +269,7 @@ struct QuickAssessmentBar: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(latest.map { "已标记 · \(latestLabel(for: $0))" } ?? "做完后标记")
+                    Text(latest.map { "已标记：\(latestLabel(for: $0))" } ?? "做完后标记")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     if let baseline, let latest, baseline.id != latest.id {
@@ -278,8 +284,15 @@ struct QuickAssessmentBar: View {
                     Button("撤销") { revert() }
                         .font(.caption)
                 }
+                Button("详细自评") { detail = true }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(AppTheme.accentText)
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 32)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)],
+            LazyVGrid(columns: dynamicTypeSize.isAccessibilitySize
+                      ? [GridItem(.flexible(), spacing: 8)]
+                      : Array(repeating: GridItem(.flexible(), spacing: 8), count: 3),
                       alignment: .leading, spacing: 8) {
                 ForEach(Array(choices.enumerated()), id: \.offset) { _, choice in
                     choiceButton(choice.0, mastery: choice.1, firstStep: choice.2)
@@ -307,11 +320,12 @@ struct QuickAssessmentBar: View {
             }
         }
         .padding(12)
-        .background(AppTheme.homeSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(AppTheme.homeBorder)
+            RoundedRectangle(cornerRadius: StudyAppearance.radiusNested, style: .continuous)
+                .strokeBorder(StudyAppearance.separator)
         }
+        .sheet(isPresented: $detail) { QuestionAssessmentView(reference: reference, workspace: workspace) }
         .onChange(of: latest?.id) { _, _ in clearStaleUndo() }
         .onChange(of: latest?.date) { _, _ in clearStaleUndo() }
         .onChange(of: latest?.updatedAt) { _, _ in clearStaleUndo() }
@@ -325,12 +339,19 @@ struct QuickAssessmentBar: View {
             save(mastery: mastery, firstStep: firstStep, obstacle: nil)
         } label: {
             Text(title)
-                .font(.caption.weight(.medium))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(selected ? AppTheme.accent.opacity(0.16) : Color.primary.opacity(0.05),
-                            in: Capsule())
-                .foregroundStyle(selected ? AppTheme.accent : Color.primary)
+                .font(.footnote.weight(.medium))
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .padding(.horizontal, 4)
+                .background(selected ? AppTheme.accentSurface : Color.primary.opacity(0.04),
+                            in: RoundedRectangle(cornerRadius: StudyAppearance.radiusControl, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: StudyAppearance.radiusControl, style: .continuous)
+                        .strokeBorder(selected ? AppTheme.accentText.opacity(0.6) : Color.primary.opacity(0.08), lineWidth: 1)
+                }
+                .foregroundStyle(selected ? AppTheme.accentText : Color.primary)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -344,12 +365,12 @@ struct QuickAssessmentBar: View {
                  obstacle: selected ? nil : obstacle)
         } label: {
             Text(title)
-                .font(.caption2.weight(.medium))
+                .font(.caption.weight(.medium))
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 7)
-                .background(selected ? AppTheme.accent.opacity(0.16) : Color.primary.opacity(0.04),
+                .padding(.vertical, 8)
+                .background(selected ? AppTheme.accentSurface : Color.primary.opacity(0.04),
                             in: Capsule())
-                .foregroundStyle(selected ? AppTheme.accent : Color.secondary)
+                .foregroundStyle(selected ? AppTheme.accentText : Color.secondary)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])

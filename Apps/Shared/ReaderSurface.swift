@@ -13,18 +13,86 @@ import LearningCore
 
 @MainActor
 struct ReaderTypography: Equatable {
+    static let fontScaleRange: ClosedRange<Double> = 0.8...1.4
+    static let lineHeightRange: ClosedRange<Double> = 1.5...2.2
+    static let widthRange: ClosedRange<Double> = 24...60
+    static let macWidthRange: ClosedRange<Double> = 24...42
+    static let defaults = ReaderTypography(scale: 1, lineHeight: 1.8, width: 46)
+    static let macDefaults = ReaderTypography(scale: 1, lineHeight: 1.9, width: 30)
+    static var platformDefaults: ReaderTypography {
+        #if os(macOS)
+        macDefaults
+        #else
+        defaults
+        #endif
+    }
+
+    static func widthTitle(_ width: Double) -> String {
+        let name: String
+        switch width {
+        case ..<41: name = "较窄"
+        case 41..<51: name = "适中"
+        default: name = "较宽"
+        }
+        return "\(name) \(Int(width.rounded())) rem"
+    }
+
     let scale: Double
     let lineHeight: Double
     let width: Double
 
+    private static func clamp(_ value: Double, to range: ClosedRange<Double>) -> Double {
+        min(max(value, range.lowerBound), range.upperBound)
+    }
+
+    var normalized: ReaderTypography {
+        ReaderTypography(
+            scale: Self.clamp(scale, to: Self.fontScaleRange),
+            lineHeight: Self.clamp(lineHeight, to: Self.lineHeightRange),
+            width: Self.clamp(width, to: Self.widthRange)
+        )
+    }
+
     func apply(to web: WKWebView) {
+        let values = normalized
         web.callAsyncJavaScript("""
           let style = document.getElementById('reader-appearance');
           if (!style) { style = document.createElement('style'); style.id = 'reader-appearance'; document.head.appendChild(style); }
-          style.textContent = ':root{--font-scale:' + scale + '}.prose{max-width:' + width + 'rem;line-height:' + spacing + '}';
-          window.dispatchEvent(new Event('reader-typography'));
-          """, arguments: ["scale": scale, "width": width, "spacing": lineHeight],
+          const next = ':root{--font-scale:' + scale + '}.prose{max-width:' + width + 'rem;line-height:' + spacing + '}';
+          if (style.textContent !== next) style.textContent = next;
+          if (window.__readerAppliedScale !== scale) {
+            window.__readerAppliedScale = scale;
+            window.dispatchEvent(new Event('reader-typography'));
+          }
+          """, arguments: ["scale": values.scale, "width": values.width, "spacing": values.lineHeight],
           in: nil, in: .page, completionHandler: nil)
+    }
+}
+
+@MainActor
+enum ReaderTypographySettings {
+    static let fontScaleKey = "readerFontScale"
+    static let lineHeightKey = "readerLineHeight"
+    static let widthKey = "readerWidth"
+    static let didChangeNotification = Notification.Name("readerTypographyDidChange")
+
+    static func load(from defaults: UserDefaults = .standard) -> ReaderTypography {
+        ReaderTypography(
+            scale: defaults.object(forKey: fontScaleKey) as? Double ?? ReaderTypography.platformDefaults.scale,
+            lineHeight: defaults.object(forKey: lineHeightKey) as? Double ?? ReaderTypography.platformDefaults.lineHeight,
+            width: defaults.object(forKey: widthKey) as? Double ?? ReaderTypography.platformDefaults.width
+        ).normalized
+    }
+
+    static func save(_ typography: ReaderTypography, to defaults: UserDefaults = .standard) {
+        let values = typography.normalized
+        defaults.set(values.scale, forKey: fontScaleKey)
+        defaults.set(values.lineHeight, forKey: lineHeightKey)
+        defaults.set(values.width, forKey: widthKey)
+    }
+
+    static func postDidChange() {
+        NotificationCenter.default.post(name: didChangeNotification, object: nil)
     }
 }
 
@@ -48,6 +116,9 @@ final class ReaderController: ObservableObject {
     weak var webView: WKWebView?
     var loadedSourceID:String?
     var pendingOpen:(String,ReaderDocumentTarget)?
+    #if os(macOS)
+    let readingProgress = ReadingProgressStore()
+    #endif
 
     func reload() {
         ready = false
@@ -56,17 +127,14 @@ final class ReaderController: ObservableObject {
     #if os(macOS)
     var loadedSnapshotID: String?
     var onExplainSelection:(()->Void)?
+    var onContextualSelection:(()->Void)?
     var onAnnotateSelection:(()->Void)?
     var onHighlightSelection:(()->Void)?
     var onSearch:(()->Void)?
-    var typography = ReaderTypography(scale: 1, lineHeight: 1.8, width: 46)
+    var typography = ReaderTypography.platformDefaults
 
     func reloadTypography() {
-        let defaults = UserDefaults.standard
-        let scale = defaults.object(forKey: "readerFontScale") as? Double ?? 1
-        let lineHeight = defaults.object(forKey: "readerLineHeight") as? Double ?? 1.8
-        let width = defaults.object(forKey: "readerWidth") as? Double ?? 46
-        typography = ReaderTypography(scale: scale, lineHeight: lineHeight, width: width)
+        typography = ReaderTypographySettings.load()
         guard let webView else { return }
         typography.apply(to: webView)
     }
@@ -76,6 +144,9 @@ final class ReaderController: ObservableObject {
         ready = false
         pendingOpen = nil
         loadedSnapshotID = nil
+        #if os(macOS)
+        readingProgress.reset()
+        #endif
     }
 
     func selectionContext() async throws -> (anchor: String, text: String) {
@@ -83,15 +154,15 @@ final class ReaderController: ObservableObject {
         return (detail.anchor, detail.text)
     }
 
-    func selectionDetail() async throws -> (anchor:String, text:String, prefix:String, suffix:String) {
+    func selectionDetail() async throws -> (anchor:String, text:String, prefix:String, suffix:String, context:String) {
         guard let webView else { throw AISelectionError.bridgeUnavailable }
         let value = try await webView.callAsyncJavaScript(
             "return window.MathReaderBridge?.selectionDetail?.() ?? null",
             arguments: [:], in: nil, contentWorld: .page)
         guard let payload = value as? [String: String] else {
-            return ("", "", "", "")
+            return ("", "", "", "", "")
         }
-        return (payload["anchor"] ?? "", payload["text"] ?? "", payload["prefix"] ?? "", payload["suffix"] ?? "")
+        return (payload["anchor"] ?? "", payload["text"] ?? "", payload["prefix"] ?? "", payload["suffix"] ?? "", payload["context"] ?? "")
     }
 
     func articleText() async throws -> String {
@@ -106,23 +177,21 @@ final class ReaderController: ObservableObject {
     var annotationData:(()->[[String:String]])?
     var onAnnotationStatus:(([String])->Void)?
     var onAnnotation:(([String])->Void)?
+    var onGlossary:(([String])->Void)?
+    var onVocabulary:(([String])->Void)?
     func refreshAnnotations(){
         webView?.callAsyncJavaScript("window.ReaderSavedAnnotations=records;return window.refreshAnnotations?.() ?? []",arguments:["records":annotationData?() ?? []],in:nil,in:.page){[weak self] result in if case .success(let value)=result,let missing=value as? [String] {self?.onAnnotationStatus?(missing)}}
     }
+    var glossaryMode:String = "once"
     #if os(iOS)
     var onCheckpointMistake:((CheckpointLocation,String)->Void)?
     var onChoiceRecords:((String,String,Data)->Void)?
     var onChoiceReview:(([String:Any])->Void)?
     var onEmbedFullscreen:((Bool)->Void)?
-    var onGlossary:(([String])->Void)?
-    var glossaryMode:String = "once"
     func applyAppearance(){
-        let defaults=UserDefaults.standard
-        let scale=defaults.object(forKey:"readerFontScale") as? Double ?? 1
-        let lineHeight=defaults.object(forKey:"readerLineHeight") as? Double ?? 1.8
-        let width=defaults.object(forKey:"readerWidth") as? Double ?? 46
         guard let web = webView else { return }
-        ReaderTypography(scale: scale, lineHeight: lineHeight, width: width).apply(to: web)
+        ReaderTypographySettings.load().apply(to: web)
+        let defaults = UserDefaults.standard
         web.callAsyncJavaScript("""
           window.READER_SHOW_QUESTION_TOOLS = showTools;
           document.querySelectorAll('.question-tools').forEach(button => button.hidden = !showTools);
@@ -164,12 +233,49 @@ final class ReaderController: ObservableObject {
         if state?.sidebar != true { send("sidebar") }
         webView?.evaluateJavaScript("document.getElementById('searchInput').focus()")
     }
-    func open(_ target:ReaderDocumentTarget) {
-        send("openDocument",payload:["kind":target.kind.rawValue,"path":target.path,"anchor":target.anchor])
+    func open(_ target:ReaderDocumentTarget, completion: ((Bool)->Void)? = nil) {
+        let payload = ["kind":target.kind.rawValue,"path":target.path,"anchor":target.anchor]
+        guard let completion else {
+            webView?.callAsyncJavaScript("window.MathReaderBridge?.dispatch(command, payload)", arguments: ["command": "openDocument", "payload": payload], in: nil, in: .page, completionHandler: nil)
+            return
+        }
+        guard let webView else { completion(false); return }
+        webView.callAsyncJavaScript("return await window.MathReaderBridge?.dispatch(command, payload)",
+                                    arguments: ["command": "openDocument", "payload": payload], in: nil, in: .page) { result in
+            Task { @MainActor in
+                switch result {
+                case .success(let value): completion(value as? Bool ?? false)
+                case .failure: completion(false)
+                }
+            }
+        }
     }
 }
 
 #if os(macOS)
+@MainActor
+final class ReadingProgressStore: ObservableObject {
+    @Published private(set) var progress: Double?
+    private var path = ""
+
+    func update(value: Double, path: String) {
+        let clamped = min(1, max(0, value))
+        let changedDocument = self.path != path
+        self.path = path
+        if changedDocument || progress != clamped { progress = clamped }
+    }
+
+    func reset() {
+        path = ""
+        if progress != nil { progress = nil }
+    }
+
+    func reset(except path: String) {
+        guard self.path != path else { return }
+        reset()
+    }
+}
+
 @MainActor
 final class MacReaderWebView: WKWebView {
     weak var controller: ReaderController?
@@ -181,6 +287,7 @@ final class MacReaderWebView: WKWebView {
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         // 旧版 AppKit 外壳没有接入这些动作，保留 WebKit 默认菜单。
         let customized = controller?.onExplainSelection != nil
+            || controller?.onContextualSelection != nil
             || controller?.onAnnotateSelection != nil
             || controller?.onHighlightSelection != nil
             || controller?.onSearch != nil
@@ -196,6 +303,9 @@ final class MacReaderWebView: WKWebView {
             return
         }
         if hasSelection {
+            if controller?.onContextualSelection != nil {
+                menu.addItem(item("语境理解（⌥⌘T）", #selector(contextualSelection)))
+            }
             if controller?.onExplainSelection != nil {
                 menu.addItem(item("讲一讲", #selector(explainSelection)))
             }
@@ -240,6 +350,7 @@ final class MacReaderWebView: WKWebView {
         return item
     }
 
+    @objc private func contextualSelection() { controller?.onContextualSelection?() }
     @objc private func explainSelection() { controller?.onExplainSelection?() }
     @objc private func annotateSelection() { controller?.onAnnotateSelection?() }
     @objc private func highlightSelection() { controller?.onHighlightSelection?() }
@@ -278,7 +389,7 @@ struct ReaderSurface: PlatformReaderView {
         let name: NSAppearance.Name = colorScheme == .dark ? .darkAqua : .aqua
         if view.appearance?.name != name {
             view.appearance = NSAppearance(named: name)
-            view.underPageBackgroundColor = .textBackgroundColor
+            view.underPageBackgroundColor = NSColor(StudyAppearance.macPaper)
         }
     }
     static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) { dismantle(view) }
@@ -301,8 +412,8 @@ struct ReaderSurface: PlatformReaderView {
         #if os(iOS)
         identity += "window.READER_QUESTION_ICONS="+QuestionActionIcon.browserJSON+";"
         identity += "window.READER_SHOW_QUESTION_TOOLS="+(UserDefaults.standard.bool(forKey:"showQuestionTools") ? "true":"false")+";"
-        identity += "window.READER_GLOSSARY_MODE=" + String(decoding: try! JSONEncoder().encode(controller.glossaryMode), as: UTF8.self) + ";"
         #endif
+        identity += "window.READER_GLOSSARY_MODE=" + String(decoding: try! JSONEncoder().encode(controller.glossaryMode), as: UTF8.self) + ";"
         let seed = "window.READER_LEGACY_STATE=" + String(decoding: try! JSONEncoder().encode(legacy ? legacyState : [:]), as: UTF8.self) + ";"
         configuration.userContentController.addUserScript(WKUserScript(source: identity + seed, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         #if os(iOS)
@@ -319,7 +430,10 @@ struct ReaderSurface: PlatformReaderView {
         configuration.userContentController.addUserScript(WKUserScript(source:"window.READER_NATIVE_PANELS=true;",injectionTime:.atDocumentStart,forMainFrameOnly:true))
         #else
         configuration.userContentController.addUserScript(WKUserScript(
-            source: "document.body.classList.add('native-host', 'native-desktop')",
+            source: "window.READER_NATIVE_TERM_PANELS=true;",
+            injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: "document.body.classList.add('native-host', 'native-desktop', 'native-panels')",
             injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         configuration.userContentController.addUserScript(WKUserScript(
             source: """
@@ -357,13 +471,13 @@ struct ReaderSurface: PlatformReaderView {
         web.navigationDelegate = context.coordinator
         #if os(iOS)
         web.overrideUserInterfaceStyle = colorScheme == .dark ? .dark : .light
-        web.isOpaque = false
+        web.isOpaque = true
         web.backgroundColor = .systemBackground
         web.scrollView.backgroundColor = .systemBackground
         web.scrollView.contentInsetAdjustmentBehavior = .automatic
         #else
         web.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
-        web.underPageBackgroundColor = .textBackgroundColor
+        web.underPageBackgroundColor = NSColor(StudyAppearance.macPaper)
         #endif
         web.allowsBackForwardNavigationGestures = false
         controller.webView = web
@@ -389,6 +503,7 @@ struct ReaderSurface: PlatformReaderView {
         let controller: ReaderController
         let onError: (String) -> Void
         var checkpointService:CheckpointService?
+        private var activeSchemeTasks = Set<ObjectIdentifier>()
 
         init(snapshot: CourseSnapshot, sourceID:String, controller: ReaderController, onError: @escaping (String) -> Void) {
             self.sourceID=sourceID
@@ -398,19 +513,42 @@ struct ReaderSurface: PlatformReaderView {
         }
 
         func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
-            do {
-                guard let url = urlSchemeTask.request.url, url.host == "local" else { throw ReaderError.invalidPath }
-                let file = try snapshot.resource(path: URLComponents(url: url, resolvingAgainstBaseURL: false)!.percentEncodedPath)
-                let data = try Data(contentsOf: file)
-                let mime = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-                let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": mime, "Access-Control-Allow-Origin": "*", "Content-Length": String(data.count)])!
-                urlSchemeTask.didReceive(response)
-                urlSchemeTask.didReceive(data)
-                urlSchemeTask.didFinish()
-            } catch { urlSchemeTask.didFailWithError(error) }
+            guard let url = urlSchemeTask.request.url, url.host == "local",
+                  let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath else {
+                urlSchemeTask.didFailWithError(ReaderError.invalidPath)
+                return
+            }
+            let identifier = ObjectIdentifier(urlSchemeTask as AnyObject)
+            activeSchemeTasks.insert(identifier)
+            let snapshot = self.snapshot
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let result: Result<(Data, String), Error>
+                do {
+                    let file = try snapshot.resource(path: path)
+                    let data = try Data(contentsOf: file, options: .mappedIfSafe)
+                    let mime = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+                    result = .success((data, mime))
+                } catch {
+                    result = .failure(error)
+                }
+                DispatchQueue.main.async {
+                    guard let self, self.activeSchemeTasks.remove(identifier) != nil else { return }
+                    switch result {
+                    case .success(let (data, mime)):
+                        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": mime, "Access-Control-Allow-Origin": "*", "Content-Length": String(data.count)])!
+                        urlSchemeTask.didReceive(response)
+                        urlSchemeTask.didReceive(data)
+                        urlSchemeTask.didFinish()
+                    case .failure(let error):
+                        urlSchemeTask.didFailWithError(error)
+                    }
+                }
+            }
         }
 
-        func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) { }
+        func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
+            activeSchemeTasks.remove(ObjectIdentifier(urlSchemeTask as AnyObject))
+        }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
             #if os(iOS)
@@ -433,17 +571,35 @@ struct ReaderSurface: PlatformReaderView {
             do {
                 guard message.webView === controller.webView, message.frameInfo.isMainFrame, message.frameInfo.request.url?.scheme == "mathreader", message.frameInfo.request.url?.host == "local", message.frameInfo.request.url?.path == "/reader/index.html",
                       let body = message.body as? [String: String], let raw = body["url"], let url = URL(string: raw),
-                      url.scheme == "mathreader", url.host == "local" else { throw ReaderError.invalidPath }
-                let file = try snapshot.resource(path: URLComponents(url: url, resolvingAgainstBaseURL: false)!.percentEncodedPath)
-                let data = try Data(contentsOf: file)
-                let mime = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-                replyHandler(["status": 200, "mime": mime, "body": data.base64EncodedString()], nil)
+                      url.scheme == "mathreader", url.host == "local",
+                      let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath else { throw ReaderError.invalidPath }
+                let snapshot = self.snapshot
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let payload: [String: Any]
+                    do {
+                        let file = try snapshot.resource(path: path)
+                        let data = try Data(contentsOf: file, options: .mappedIfSafe)
+                        let mime = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+                        payload = ["status": 200, "mime": mime, "body": data.base64EncodedString()]
+                    } catch {
+                        payload = ["status": 404, "mime": "text/plain", "body": ""]
+                    }
+                    DispatchQueue.main.async { replyHandler(payload, nil) }
+                }
             } catch {
                 replyHandler(["status": 404, "mime": "text/plain", "body": ""], nil)
             }
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            if message.webView === controller.webView, message.frameInfo.isMainFrame,
+               message.frameInfo.request.url?.scheme == "mathreader", message.frameInfo.request.url?.host == "local",
+               message.frameInfo.request.url?.path == "/reader/index.html",
+               let body = message.body as? [String: Any], let type = body["type"] as? String,
+               type == "glossary" || type == "vocabulary", let ids = body["ids"] as? [String] {
+                if type == "glossary" { controller.onGlossary?(ids) } else { controller.onVocabulary?(ids) }
+                return
+            }
             #if os(iOS)
             if message.webView === controller.webView, message.frameInfo.isMainFrame,
                message.frameInfo.request.url?.scheme == "mathreader", message.frameInfo.request.url?.host == "local",
@@ -473,7 +629,6 @@ struct ReaderSurface: PlatformReaderView {
                 }
             }
             if message.webView === controller.webView,message.frameInfo.isMainFrame,message.frameInfo.request.url?.scheme=="mathreader",message.frameInfo.request.url?.host=="local",let body=message.body as? [String:Any],body["type"] as? String=="toolbox",let number=body["number"] as? Int,number>0,let path=controller.state?.path {controller.onToolbox?(path,number);return}
-            if message.webView === controller.webView,message.frameInfo.isMainFrame,message.frameInfo.request.url?.path=="/reader/index.html",message.frameInfo.request.url?.scheme=="mathreader",let body=message.body as? [String:Any],body["type"] as? String=="glossary",let ids=body["ids"] as? [String] {controller.onGlossary?(ids);return}
             if message.webView === controller.webView,message.frameInfo.isMainFrame,message.frameInfo.request.url?.scheme=="mathreader",message.frameInfo.request.url?.host=="local",let body=message.body as? [String:Any],body["type"] as? String=="annotation",let ids=body["ids"] as? [String] {controller.onAnnotation?(ids);return}
             if message.webView === controller.webView,message.frameInfo.isMainFrame,
                message.frameInfo.request.url?.scheme=="mathreader",message.frameInfo.request.url?.host=="local",
@@ -491,6 +646,13 @@ struct ReaderSurface: PlatformReaderView {
             }
             #endif
             #if os(macOS)
+            if message.webView === controller.webView, message.frameInfo.isMainFrame,
+               message.frameInfo.request.url?.scheme == "mathreader", message.frameInfo.request.url?.host == "local",
+               let body = message.body as? [String: Any], body["type"] as? String == "readingProgress",
+               let value = (body["value"] as? NSNumber)?.doubleValue {
+                controller.readingProgress.update(value: value, path: body["path"] as? String ?? "")
+                return
+            }
             if message.webView === controller.webView, message.frameInfo.isMainFrame,
                message.frameInfo.request.url?.scheme == "mathreader", message.frameInfo.request.url?.host == "local",
                let body = message.body as? [String: Any], body["type"] as? String == "context" {
@@ -522,7 +684,12 @@ struct ReaderSurface: PlatformReaderView {
                     || controller.state?.documentKind != state.documentKind
                     || controller.state?.hasDocument != state.hasDocument
                 controller.state = state
-                if documentChanged { controller.refreshAnnotations() }
+                if documentChanged {
+                    controller.refreshAnnotations()
+                    #if os(macOS)
+                    controller.readingProgress.reset(except: state.path)
+                    #endif
+                }
             }
             if !controller.ready && state.hasDocument { controller.ready = true }
             #if os(iOS)

@@ -175,7 +175,11 @@ public final class PracticeStore {
     public func saveChoices(_ records: [ChoicePracticeRecord], source: StudySource, includeNewMistakes: Bool = true) throws -> Bool {
         var next = archive
         for var record in records {
-            guard !record.id.isEmpty, !record.question.isEmpty, !record.correct.isEmpty, !record.attempts.isEmpty else { continue }
+            let structured = !(record.options ?? []).isEmpty
+            let isCapturedMistake = structured && record.attempts.isEmpty
+            guard !record.id.isEmpty, !record.question.isEmpty, !record.correct.isEmpty else { continue }
+            // 选择题来自 Reader/自测的结构化错题捕获可以没有作答记录；其余来源仍要求至少一次作答。
+            guard !record.attempts.isEmpty || structured else { continue }
             var location = source
             location.anchor = record.id
             let index = next.items.firstIndex {
@@ -185,14 +189,28 @@ public final class PracticeStore {
             }
             if let index {
                 let history = next.items[index].choice
-                record.attempts = Set((history?.attempts ?? []) + record.attempts).sorted { $0.at < $1.at }
+                var merged = history?.attempts ?? []
+                for attempt in record.attempts {
+                    if let position = merged.firstIndex(where: { $0.at == attempt.at && $0.selected == attempt.selected && $0.correct == attempt.correct }) {
+                        if merged[position].errorTag == nil, let tag = attempt.errorTag {
+                            merged[position].errorTag = tag
+                        }
+                    } else {
+                        merged.append(attempt)
+                    }
+                }
+                record.attempts = merged.sorted { $0.at < $1.at }
                 var lastDiscussedAt = history?.lastDiscussedAt
                 if let reviewed = lastDiscussedAt, let latest = record.attempts.last, !latest.correct, latest.at / 1000 > reviewed {
                     lastDiscussedAt = nil
                 }
-                next.items[index].choice = .init(correct: record.correct, attempts: record.attempts, lastDiscussedAt: lastDiscussedAt)
+                next.items[index].choice = .init(correct: record.correct, attempts: record.attempts, lastDiscussedAt: lastDiscussedAt,
+                                                 options: record.options ?? history?.options,
+                                                 explanation: record.explanation ?? history?.explanation,
+                                                 concept: record.concept ?? history?.concept,
+                                                 kind: record.kind ?? history?.kind)
                 next.items[index].answer = record.answer
-                if includeNewMistakes && record.attempts.contains(where: { !$0.correct }) {
+                if includeNewMistakes && (record.attempts.contains(where: { !$0.correct }) || isCapturedMistake) {
                     next.items[index].mistake = true
                 }
             } else {
@@ -200,8 +218,11 @@ public final class PracticeStore {
                 let title = record.label.isEmpty ? "选择题" : record.label
                 var item = PracticeItem(title: title, question: record.question, answer: record.answer,
                                         source: location, kind: "choice", card: Card(due: Date()))
-                item.choice = .init(correct: record.correct, attempts: record.attempts)
-                item.mistake = includeNewMistakes && record.attempts.contains { !$0.correct }
+                item.choice = .init(correct: record.correct, attempts: record.attempts,
+                                    options: record.options, explanation: record.explanation,
+                                    concept: record.concept, kind: record.kind)
+                item.mistake = includeNewMistakes && (record.attempts.contains { !$0.correct } || isCapturedMistake)
+                // 选择题不进入普通 FSRS 复习队列（scheduled 保持 false），由选择题错题复习单独承接。
                 next.items.append(item)
             }
         }
@@ -211,6 +232,39 @@ public final class PracticeStore {
         if changed { try save(next) }
         return changed
     }
+
+    /// 记录一次选择题复习作答。`at` 采用与 Reader 选择题记录一致的毫秒时间戳。
+    @discardableResult
+    public func recordChoiceAttempt(_ id: UUID, selected: [String], correct: Bool,
+                                    at: Double = Date().timeIntervalSince1970 * 1000,
+                                    errorTag: String? = nil) throws -> Bool {
+        var next = archive
+        guard let index = next.items.firstIndex(where: { $0.id == id }), var history = next.items[index].choice else { return false }
+        let attempt = ChoicePracticeAttempt(selected: selected, correct: correct, at: at, errorTag: errorTag)
+        history.attempts.append(attempt)
+        if let reviewed = history.lastDiscussedAt, !correct, at / 1000 > reviewed {
+            history.lastDiscussedAt = nil
+        }
+        next.items[index].choice = history
+        if !correct { next.items[index].mistake = true }
+        try save(next)
+        return true
+    }
+
+    /// 为最近一次选择题作答补充或修改错因标签（传 nil 清除）。
+    @discardableResult
+    public func updateLastChoiceErrorTag(_ id: UUID, tag: String?) throws -> Bool {
+        var next = archive
+        guard let index = next.items.firstIndex(where: { $0.id == id }),
+              var history = next.items[index].choice,
+              let last = history.attempts.indices.last else { return false }
+        guard history.attempts[last].errorTag != tag else { return false }
+        history.attempts[last].errorTag = tag
+        next.items[index].choice = history
+        try save(next)
+        return true
+    }
+
 
     public func markChoicesDiscussed(_ ids: Set<UUID>, at now: Date = .now) throws {
         guard !ids.isEmpty else { return }

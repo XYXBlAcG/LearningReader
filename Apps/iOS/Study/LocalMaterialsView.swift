@@ -48,7 +48,7 @@ struct LocalMaterialsView: View {
                     var failures: [String] = []
                     for url in urls {
                         do { try library.importFile(url); imported += 1 }
-                        catch { failures.append(url.lastPathComponent + " · " + error.localizedDescription) }
+                        catch { failures.append(url.lastPathComponent + "：" + error.localizedDescription) }
                     }
                     if imported > 0 { toast.show("已导入 \(imported) 份 PDF") }
                     if !failures.isEmpty { issue = failures.joined(separator: "\n") }

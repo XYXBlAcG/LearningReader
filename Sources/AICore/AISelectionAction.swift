@@ -59,7 +59,9 @@ public struct AISelectionAction: Codable, Equatable, Identifiable, Sendable {
     public var enabled: Bool
     public init(id: UUID = UUID(), title: String = "", prompt: String = "", enabled: Bool = true) { self.id=id; self.title=title; self.prompt=prompt; self.enabled=enabled }
     public static let explainID = UUID(uuidString:"B5A87E9B-305D-4E48-9241-7B47B4D8EA01")!
+    public static let contextualID = UUID(uuidString:"B5A87E9B-305D-4E48-9241-7B47B4D8EA21")!
     public static var explain: Self { .init(id:explainID,title:"讲一讲",prompt:AIPrompts.text) }
+    public static var contextual: Self { .init(id:contextualID,title:"语境理解",prompt:AIPrompts.contextual) }
     public static var variation: Self { .init(title:"出一道变式",prompt:"结合提供的材料，为所选题目出一道条件完整、方法相关的变式；先只给题目，暂不展示答案。") }
     public static var home: Self { .init(title:"问 AI",prompt:"回答用户的问题。若提供了章节上下文，结合上下文回答；不要假装读过未提供的材料。") }
     public static var paper: Self { .init(title:"问 AI",prompt:"这是数学试卷中的一道题。结合题面和已提供的参考解答回答用户的问题；未提供参考解答时，不要假装看过答案。若提供了重点段落，优先解释该段落的含义、依据和推导来源，不要只复述答案。") }

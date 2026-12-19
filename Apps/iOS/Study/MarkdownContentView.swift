@@ -49,19 +49,6 @@ struct SelectableTextView: UIViewRepresentable {
     }
 }
 
-class HorizontalPagingWebView: WKWebView {
-    var allowsHorizontalPaging = false
-
-    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        if allowsHorizontalPaging, gestureRecognizer === scrollView.panGestureRecognizer,
-           let pan = gestureRecognizer as? UIPanGestureRecognizer {
-            let velocity = pan.velocity(in: self)
-            if abs(velocity.x) > abs(velocity.y) * 1.2 { return false }
-        }
-        return super.gestureRecognizerShouldBegin(gestureRecognizer)
-    }
-}
-
 struct MarkdownContentView: UIViewRepresentable {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.courseGlossary) private var glossary
@@ -82,10 +69,10 @@ struct MarkdownContentView: UIViewRepresentable {
     var onQuote: ((String) -> Void)?
     var quoteMenuTitle = "引用追问"
     var acceptsQuiz = false
-    var horizontalPaging = false
     var quizResponseComplete = true
     var quizHistory: [String: [ChoicePracticeAttempt]] = [:]
     var onQuizAnswer: ((ChoicePracticeRecord) -> Void)?
+    var transparentBackground = false
     func makeCoordinator() -> Coordinator { Coordinator(followsOutput:followsOutput,initialPosition:initialPosition,onPosition:onPosition,glossary:followsOutput ? nil : glossary) }
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
@@ -101,9 +88,8 @@ struct MarkdownContentView: UIViewRepresentable {
             quoting.quoteMenuTitle = quoteMenuTitle
             web = quoting
         } else {
-            web = HorizontalPagingWebView(frame: .zero, configuration: configuration)
+            web = WKWebView(frame: .zero, configuration: configuration)
         }
-        (web as? HorizontalPagingWebView)?.allowsHorizontalPaging = horizontalPaging
         web.scrollView.alwaysBounceHorizontal = false
         web.scrollView.showsHorizontalScrollIndicator = false
         web.scrollView.isDirectionalLockEnabled = true
@@ -116,10 +102,10 @@ struct MarkdownContentView: UIViewRepresentable {
         context.coordinator.onPresentTerm=onPresentTerm
         web.scrollView.isScrollEnabled=onHeight==nil
         context.coordinator.onIssue = onIssue
-        web.isOpaque = true
+        web.isOpaque = !transparentBackground
         web.overrideUserInterfaceStyle = colorScheme == .dark ? .dark : .light
-        web.backgroundColor = .systemBackground
-        web.scrollView.backgroundColor = .systemBackground
+        web.backgroundColor = transparentBackground ? .clear : .systemBackground
+        web.scrollView.backgroundColor = transparentBackground ? .clear : .systemBackground
         web.scrollView.contentInsetAdjustmentBehavior = .never
         context.coordinator.onLink=onLink
         context.coordinator.localLinkHost = localLinkHost
@@ -150,6 +136,10 @@ struct MarkdownContentView: UIViewRepresentable {
         context.coordinator.onLink=onLink
         context.coordinator.localLinkHost = localLinkHost
         context.coordinator.linkBase=linkBase
+        context.coordinator.transparentBackground = transparentBackground
+        web.isOpaque = !transparentBackground
+        web.backgroundColor = transparentBackground ? .clear : .systemBackground
+        web.scrollView.backgroundColor = transparentBackground ? .clear : .systemBackground
         guard context.coordinator.markdown != markdown || context.coordinator.turns != turns ||
                 context.coordinator.streaming != streaming else { return }
         context.coordinator.markdown = markdown
@@ -199,7 +189,6 @@ struct MarkdownContentView: UIViewRepresentable {
         }
         var markdown = ""
         var acceptsQuiz = false
-    var horizontalPaging = false
         var quizResponseComplete = true
         var quizHistory: [String: [ChoicePracticeAttempt]] = [:]
         var onQuizAnswer: ((ChoicePracticeRecord) -> Void)?
@@ -210,6 +199,7 @@ struct MarkdownContentView: UIViewRepresentable {
         var onHeight:((Double)->Void)?
         var onPresentTerm:(([String])->Void)?
         var onIssue: ((String?) -> Void)?
+        var transparentBackground = false
         private var renderTask: Task<Void, Never>?
         private var rendering = false
         private var requested = false
@@ -266,10 +256,11 @@ struct MarkdownContentView: UIViewRepresentable {
                 } as Any
             } ?? NSNull()
             web.callAsyncJavaScript(
-                "await window.AIAnswer.update(source, follow, position, glossary, mode, streaming, messages); return measure ? document.getElementById('article').getBoundingClientRect().height + 32 : 0",
+                "await window.AIAnswer.update(source, follow, position, glossary, mode, streaming, messages, transparent); return measure ? document.getElementById('article').getBoundingClientRect().height + 32 : 0",
                 arguments: ["source": markdown, "follow": followsOutput, "position": initialPosition,
                             "glossary": glossary?.json ?? "", "mode": glossary?.mode ?? "off",
-                            "streaming": streaming, "messages": messages, "measure": onHeight != nil], in: nil, in: .page
+                            "streaming": streaming, "messages": messages, "transparent": transparentBackground,
+                            "measure": onHeight != nil], in: nil, in: .page
             ) { [weak self, weak web] result in
                 guard let self, let web, self.ready else { return }
                 self.rendering = false

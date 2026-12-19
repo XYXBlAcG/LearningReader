@@ -143,14 +143,14 @@ private final class ToastPresenter: ObservableObject {
                 if let message = shown ?? last {
                     HStack(spacing: 8) {
                         Image(systemName: message.icon)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(StudyAppearance.accentText)
                         Text(message.text)
                             .font(.subheadline.weight(.medium))
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
                     .background(.regularMaterial, in: Capsule())
-                    .overlay { Capsule().strokeBorder(Color.primary.opacity(0.06)) }
+                    .overlay { Capsule().strokeBorder(StudyAppearance.separator) }
                     .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
                     .padding(.top, 8)
                     .opacity(shown == nil ? 0 : 1)
@@ -178,14 +178,14 @@ private struct ToastWindowView: View {
             if let message = presenter.message {
                 HStack(spacing: 8) {
                     Image(systemName: message.icon)
-                        .foregroundStyle(AppTheme.accent)
+                        .foregroundStyle(AppTheme.accentText)
                     Text(message.text)
                         .font(.subheadline.weight(.medium))
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .background(.regularMaterial, in: Capsule())
-                .overlay { Capsule().strokeBorder(Color.primary.opacity(0.06)) }
+                .overlay { Capsule().strokeBorder(StudyAppearance.separator) }
                 .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
                 .padding(.top, 8)
                 .transition(.move(edge: .top).combined(with: .opacity))

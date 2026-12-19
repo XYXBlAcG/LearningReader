@@ -101,3 +101,36 @@ test('web selection snapshot expires with its source nodes or page identity', ()
     replaced.dispose();
   } finally { dom.window.close(); }
 });
+
+test('selection changes defer markdown materialization until requested', () => {
+  const dom=page('<main id="article"><p id="selected">选区中的条件</p></main>');
+  try {
+    const w=dom.window, article=w.document.getElementById('article');
+    const original=w.ReaderSelectionCopy.selectionMarkdown;
+    let conversions=0;
+    w.ReaderSelectionCopy.selectionMarkdown=(target,range)=>{conversions++;return original(target,range);};
+    let current={kind:'note',path:'a.md',source:'完整文件'};
+    const capture=w.ReaderExplanation.bindCourse(()=>current,article,()=> '标题');
+    w.document.dispatchEvent(new w.Event('selectionchange'));
+    assert.equal(conversions,0);
+    w.getSelection().removeAllRanges();
+    w.document.dispatchEvent(new w.Event('selectionchange'));
+    assert.equal(conversions,0);
+    assert.equal(capture.material().text,'选区中的条件');
+    assert.equal(conversions,1);
+    assert.equal(capture.material().text,'选区中的条件');
+    assert.equal(conversions,1);
+    capture.dispose();
+  } finally { dom.window.close(); }
+});
+
+test('markdown conversion accepts an explicit saved range after live selection collapses', () => {
+  const dom=page('<main id="article"><p id="selected">保留的公式 $x^2$</p></main>');
+  try {
+    const w=dom.window, article=w.document.getElementById('article');
+    const range=w.getSelection().getRangeAt(0).cloneRange();
+    w.getSelection().removeAllRanges();
+    assert.equal(w.ReaderSelectionCopy.selectionMarkdown(article),null);
+    assert.match(w.ReaderSelectionCopy.selectionMarkdown(article,range),/保留的公式/);
+  } finally { dom.window.close(); }
+});

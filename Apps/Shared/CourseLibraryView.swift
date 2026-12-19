@@ -14,56 +14,44 @@ struct CourseLibraryView: View {
     var onUpdate: (() -> Void)?
     #endif
     var body: some View {
-        NavigationStack {
-            List {
-                #if os(macOS)
-                Section("外观") { AppearancePicker() }
-                #endif
-                ForEach(model.library.sources) { source in
-                    HStack {
-                        Button {
-                            Task { await model.select(source); dismiss() }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(source.title)
-                                Text(source.repository?.fullName ?? source.localPath ?? "本地课程").font(.caption).foregroundStyle(.secondary)
-                            }
-                        }.buttonStyle(.plain)
-                        Spacer()
-                        if model.library.selectedID == source.id { Image(systemName: "checkmark").foregroundStyle(.tint) }
-                        Menu {
-                            #if os(iOS)
-                            Button("本地文件与提交",systemImage:"folder.badge.gearshape"){localFilesSource=source}
-                            Button("移除课程及本机文件",role:.destructive){removingSource=source}.disabled(model.syncing)
-                            #else
-                            Button("移除课程及离线副本",role:.destructive){removingSource=source}.disabled(model.syncing)
-                            #endif
-                        } label: { Image(systemName: "ellipsis") }
-                    }.padding(.vertical, 4)
-                }
-                Button("添加课程", systemImage: "plus") { adding = true }
-                #if os(iOS)
-                if let onUpdate, let source = model.selected {
-                    Button(source.repository == nil ? "刷新当前课程" : "更新当前课程", systemImage: "arrow.clockwise") {
-                        onUpdate()
+        Group {
+            #if os(macOS)
+            VStack(spacing: 0) {
+                HStack {
+                    Text("课程仓库")
+                        .font(.headline)
+                    Spacer()
+                    Button {
                         dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
                     }
-                    .disabled(model.syncing)
+                    .buttonStyle(.borderless)
+                    .help("关闭")
+                    .accessibilityLabel("关闭")
                 }
-                #endif
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                Divider()
+                libraryList
             }
-            .navigationTitle("课程仓库")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
-            .sheet(isPresented: $adding, onDismiss: {
-                guard let source = openAfterAdd else { return }
-                openAfterAdd = nil
-                onOpenCourse?(source)
-                if onOpenCourse != nil { dismiss() }
-            }) {
-                AddCourseView(model: model, onAccepted: { openAfterAdd = $0 })
+            #else
+            NavigationStack {
+                libraryList
+                    .navigationTitle("课程仓库")
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             }
-            .alert("课程仓库", isPresented: Binding(get: { model.issue != nil }, set: { if !$0 { model.issue = nil } })) { Button("知道了") { model.issue = nil } } message: { Text(model.issue ?? "") }
+            #endif
         }
+        .sheet(isPresented: $adding, onDismiss: {
+            guard let source = openAfterAdd else { return }
+            openAfterAdd = nil
+            onOpenCourse?(source)
+            if onOpenCourse != nil { dismiss() }
+        }) {
+            AddCourseView(model: model, onAccepted: { openAfterAdd = $0 })
+        }
+        .alert("课程仓库", isPresented: Binding(get: { model.issue != nil }, set: { if !$0 { model.issue = nil } })) { Button("知道了") { model.issue = nil } } message: { Text(model.issue ?? "") }
         #if os(iOS)
         .sheet(item:$localFilesSource){source in CourseLocalFilesView(model:model,source:source)}
         #endif
@@ -71,6 +59,43 @@ struct CourseLibraryView: View {
             Button("移除",role:.destructive){if let source=removingSource{Task{await model.remove(source)}};removingSource=nil}
         }message:{Text(removeMessage) }
         .frame(minWidth: 320, minHeight: 420)
+    }
+
+    private var libraryList: some View {
+        List {
+            ForEach(model.library.sources) { source in
+                HStack {
+                    Button {
+                        Task { await model.select(source); dismiss() }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(source.title)
+                            Text(source.repository?.fullName ?? source.localPath ?? "本地课程").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.buttonStyle(.plain)
+                    Spacer()
+                    if model.library.selectedID == source.id { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                    Menu {
+                        #if os(iOS)
+                        Button("本地文件与提交",systemImage:"folder.badge.gearshape"){localFilesSource=source}
+                        Button("移除课程及本机文件",role:.destructive){removingSource=source}.disabled(model.syncing)
+                        #else
+                        Button("移除课程及离线副本",role:.destructive){removingSource=source}.disabled(model.syncing)
+                        #endif
+                    } label: { Image(systemName: "ellipsis") }
+                }.padding(.vertical, 4)
+            }
+            Button("添加课程", systemImage: "plus") { adding = true }
+            #if os(iOS)
+            if let onUpdate, let source = model.selected {
+                Button(source.repository == nil ? "刷新当前课程" : "更新当前课程", systemImage: "arrow.clockwise") {
+                    onUpdate()
+                    dismiss()
+                }
+                .disabled(model.syncing)
+            }
+            #endif
+        }
     }
 
     private var removeTitle: String {
@@ -132,7 +157,7 @@ struct AddCourseView: View {
                             onAccepted?(source)
                             dismiss()
                         }
-                    }.buttonStyle(.borderedProminent)
+                    }.buttonStyle(CompactPrimaryButtonStyle())
                     Button("返回修改") { model.discardDraft() }
                 } else {
                     Section("GitHub 仓库") {

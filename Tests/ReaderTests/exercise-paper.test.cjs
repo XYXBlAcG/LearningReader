@@ -140,7 +140,7 @@ test('answer sheet types choices, blanks and writing areas by section',()=>{
   {label:'1',options:['A','B','C','D'],kind:'choice',section:'Reading'},
   {label:'2',options:['A','B','C','D','E','F','G','H','I','J','K','L'],kind:'choice',section:'Reading'},
   {label:'3',options:[],kind:'text',lines:1,section:'Blank Filling'},
-  {label:'4',options:[],kind:'written',lines:3,section:'Translation',hint:'翻译 · 10 分'}
+  {label:'4',options:[],kind:'written',lines:3,section:'Translation',hint:'翻译（10 分）'}
  ]);
  const article=w.document.createElement('div');article.innerHTML=sheet.html;
  assert.equal(sheet.questionCount,4);
@@ -148,7 +148,7 @@ test('answer sheet types choices, blanks and writing areas by section',()=>{
  assert.equal(article.querySelectorAll('.paper-sheet-bubble').length,16);
  assert.equal(article.querySelectorAll('.paper-sheet-written').length,1);
  assert.equal(article.querySelectorAll('.paper-sheet-line').length,3);
- assert.match(article.querySelector('.paper-sheet-response h3').textContent,/第 4 题 · 翻译 · 10 分/);
+ assert.match(article.querySelector('.paper-sheet-response h3').textContent,/第 4 题：翻译（10 分）/);
  assert.match(article.textContent,/选择题请按题号涂选/);
  const written=w.ReaderPaper.answerSheet('翻译',[
   {label:'7',options:[],kind:'written',lines:2,section:'Translation'}

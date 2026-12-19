@@ -64,7 +64,7 @@ test('paired alphanumeric labels work with per-section answer headings',()=>{
 看行阶梯形。`);
  try{
   assert.equal(items.length,2);
-  assert.deepEqual(Array.from(items,x=>String(x.label)),['微积分 · C1','线性代数 · L1']);
+  assert.deepEqual(Array.from(items,x=>String(x.label)),['微积分 C1','线性代数 L1']);
   assert.ok(items.every(x=>x.answer.length>0));
   assert.deepEqual(Array.from(items,x=>x.number),[null,null]);
  }finally{dom.window.close();}
@@ -107,7 +107,7 @@ test('native self-assessment can open a question that has no answer section',()=
 });
 
 test('binds daily details answers by summary label without exposing the summary',()=>{
- const {dom,items}=read(`# 每日练习 · 2026-12-07
+ const {dom,items}=read(`# 每日练习 2026-12-07
 
 ## 微积分
 
@@ -183,5 +183,15 @@ test('pairs repeated details labels by their appearance order when sections diff
  try{
   assert.match(items[0].answer,/甲答案/);
   assert.match(items[1].answer,/乙答案/);
+ }finally{dom.window.close();}
+});
+
+test('detects indefinite integrals without treating definite integrals as the more-actions case',()=>{
+ const dom=new JSDOM('<main id="article"></main>',{runScripts:'outside-only'});
+ dom.window.eval(fs.readFileSync(path.join(root,'study-questions.js'),'utf8'));
+ try{
+  const api=dom.window.ReaderStudyQuestions;
+  for(const value of ['求 $\\int x^2\\,dx$','计算 $\\int \\sin xdx$','求 $\\int\\limits \\frac{1}{x}dx$','求不定积分','计算 $$\\int_0^1 x\\,dx$$ 和 $\\int x\\,dx$'])assert.equal(api.isIndefiniteIntegral(value),true,value);
+  for(const value of ['求 $\\int_0^R x\\,dx$','求 $\\int^2_0 x\\,dx$','计算 $\\int_{0}^{\\pi} \\sin xdx$','求 $\\int\\limits_0^1 x\\,dx$','求 $\\int\\nolimits_1^2 x\\,dx$','普通题目',''] )assert.equal(api.isIndefiniteIntegral(value),false,value);
  }finally{dom.window.close();}
 });

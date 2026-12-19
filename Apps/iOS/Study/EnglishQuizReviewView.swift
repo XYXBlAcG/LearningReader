@@ -53,11 +53,11 @@ struct EnglishQuizReviewLibrary: View {
                                        description: Text("可导入 ChatGPT 生成的 Markdown 复习包。"))
             }
             if !loading, !reviews.isEmpty {
-                Section("词卡") {
+                Section("英语词卡") {
                     VocabularyPlanCard(recalls: vocabularyRecalls, onStart: onStartVocabulary)
                 }
             }
-            if let issue { Text(issue).foregroundStyle(.red).textSelection(.enabled) }
+            if let issue { Text(issue).foregroundStyle(AppTheme.dangerText).textSelection(.enabled) }
             if !sharedEntries.isEmpty {
                 Section("分享待导入") {
                     ForEach(sharedEntries) { entry in
@@ -91,7 +91,7 @@ struct EnglishQuizReviewLibrary: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(review.title).foregroundStyle(.primary)
-                                Text("\(review.entries.count) 个词与搭配 · \(review.quizzes.count) 套 Quiz")
+                                Text("\(review.entries.count) 个词与搭配，\(review.quizzes.count) 套 Quiz")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -149,9 +149,9 @@ struct EnglishQuizReviewLibrary: View {
                         Text("保存会修订已有课文。已完成的 Quiz 和词汇复习记录会保留。")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    if let issue { Text(issue).foregroundStyle(.red) }
+                    if let issue { Text(issue).foregroundStyle(AppTheme.dangerText) }
                     Section("复习内容") {
-                        ForEach(input.review.entries) { Text($0.term + " · " + $0.meaning) }
+                        ForEach(input.review.entries) { Text($0.term + "：" + $0.meaning) }
                     }
                 }
                 .navigationTitle("预览复习包")
@@ -308,24 +308,32 @@ struct EnglishQuizLesson: View {
 
     var body: some View {
         List {
-            VocabularyPlanCard(recalls: review.entries.map { $0.recall(path: path, source: source) },
-                               onStart: onStartVocabulary)
+            Section("英语词卡") {
+                VocabularyPlanCard(recalls: review.entries.map { $0.recall(path: path, source: source) },
+                                   onStart: onStartVocabulary)
+            }
             Section("做 Quiz") {
                 ForEach(review.quizzes) { quiz in
                     HStack {
                         Button { open(quiz.paper, false) } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(quiz.paper.title)
-                                Text("\(quiz.paper.questions.count) 题 · 无计时")
+                                Text("\(quiz.paper.questions.count) 题，无计时")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.plain)
                         Menu {
-                            Button("重新做一份") { open(quiz.paper, true) }
-                        } label: { Image(systemName: "ellipsis.circle").appMenuIcon() }
-                        .buttonStyle(.borderless)
+                            Button("重新做一份", systemImage: "arrow.counterclockwise") { open(quiz.paper, true) }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .appMenuIcon()
+                                .foregroundStyle(.secondary)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                         .accessibilityLabel("Quiz 操作")
                     }
                 }

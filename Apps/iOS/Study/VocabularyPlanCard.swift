@@ -6,6 +6,7 @@ struct VocabularyPlanCard: View {
     enum Plan { case review, fresh, all }
 
     let recalls: [RecallExercise]
+    var showsHeader = false
     var onEmpty: (() -> Void)?
     var onStart: (([RecallExercise]) -> Void)?
 
@@ -23,15 +24,22 @@ struct VocabularyPlanCard: View {
         let deck = deck
         let suspended = practice.englishSession.flatMap { $0.current == nil ? nil : $0 }
         VStack(alignment: .leading, spacing: 12) {
-            header(deck)
+            if showsHeader {
+                header(deck)
+            } else {
+                Text(deckStats(deck))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if recalls.isEmpty {
                 empty
             } else if let suspended {
                 suspendedRow(suspended)
             } else if selections(deck).allSatisfy({ $0.value.isEmpty }) {
-                Label("今天已完成，明天见", systemImage: "checkmark.circle.fill")
+                Label("今天已完成，明天见", systemImage: "checkmark.circle")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(AppTheme.accent)
+                    .foregroundStyle(AppTheme.accentText)
             } else {
                 Picker("本轮范围", selection: $plan) {
                     ForEach([Plan.review, .fresh, .all], id: \.self) { option in
@@ -43,12 +51,9 @@ struct VocabularyPlanCard: View {
                 Button {
                     begin(selection(plan, deck: deck))
                 } label: {
-                    Text("开始 · \(selection(plan, deck: deck).count) 词")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                    Text("开始（\(selection(plan, deck: deck).count) 词）")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(AppTheme.accent)
+                .buttonStyle(PrimaryFillButtonStyle())
             }
             if let issue = practice.issue { Text(issue).font(.footnote).foregroundStyle(.secondary) }
         }
@@ -66,18 +71,14 @@ struct VocabularyPlanCard: View {
     }
 
     private func header(_ deck: EnglishVocabularyDeck) -> some View {
-        HStack(spacing: 12) {
-            CatalogIcon(symbol: "rectangle.stack.fill", tint: AppTheme.accent, size: 34)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("英语词卡").font(.subheadline.weight(.semibold))
-                Text(statsLine(deck))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.9)
-            }
-            Spacer(minLength: 0)
-        }
+        Text(deckStats(deck))
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func deckStats(_ deck: EnglishVocabularyDeck) -> String {
+        statsLine(deck)
     }
 
     private var empty: some View {
@@ -91,20 +92,18 @@ struct VocabularyPlanCard: View {
 
     private func suspendedRow(_ session: ReviewSession) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                Text("还剩 \(session.remainingCount) 词").font(.subheadline)
-                Spacer(minLength: 0)
-                Button("继续本轮") { studying = true }
-                    .buttonStyle(.borderedProminent)
-                    .tint(AppTheme.accent)
+            Button {
+                studying = true
+            } label: {
+                Text("继续本轮，还剩 \(session.remainingCount) 词")
             }
+            .buttonStyle(PrimaryFillButtonStyle())
             Button("重新选择范围") {
                 let deck = deck
                 pending = selection(plan, deck: deck)
                 if !pending.isEmpty { confirmsReplacement = true }
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .buttonStyle(SecondaryTextButtonStyle())
         }
     }
 
@@ -115,7 +114,7 @@ struct VocabularyPlanCard: View {
         if studied > 0 { parts.append("今日已学 \(studied)") }
         let streak = EnglishReviewPolicy.dailyStreak(items: deck.cards, now: now)
         if streak > 1 { parts.append("连续 \(streak) 天") }
-        return parts.joined(separator: " · ")
+        return parts.joined(separator: "，")
     }
 
     private func selections(_ deck: EnglishVocabularyDeck) -> [Plan: [RecallExercise]] {

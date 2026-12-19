@@ -52,10 +52,18 @@ public struct FormulaSlot: Codable, Equatable, Identifiable, Sendable {
     }
 
     func matrix(containing target: UUID) -> MatrixConfiguration? {
+        matrixDetails(containing: target)?.configuration
+    }
+
+    func matrixDetails(containing target: UUID) -> (configuration: MatrixConfiguration, children: [FormulaSlot], activeIndex: Int)? {
         for node in nodes {
             if case .structure(let pattern, let children) = node {
-                for child in children { if let found = child.matrix(containing: target) { return found } }
-                if let matrix = pattern.matrix, children.contains(where: { $0.find(target) != nil }) { return matrix }
+                for child in children {
+                    if let found = child.matrixDetails(containing: target) { return found }
+                }
+                if let matrix = pattern.matrix, let index = children.firstIndex(where: { $0.find(target) != nil }) {
+                    return (matrix, children, index)
+                }
             }
         }
         return nil

@@ -62,7 +62,7 @@ enum LearningEvidenceBuilder {
         if !recent.isEmpty {
             lines.append("近三天评分：" + recent.map { item, review in
                 let grade = ReviewConfidence(rawValue: review.grade)?.title ?? String(review.grade)
-                return item.title + " · " + grade
+                return item.title + "：" + grade
             }.joined(separator: "；"))
         }
         let favorites = general.filter(\.favorite).prefix(4)

@@ -106,7 +106,7 @@ private struct IntegralVerificationForm: View {
         return Section("核验基准") {
             Text(draft.context.title).font(.headline)
             if workspace.previousDraft(for: id) != nil {
-                Button("题干已更新 · 查看旧草稿", systemImage: "clock.arrow.circlepath") { previous = true }
+                Button("题干已更新，查看旧草稿", systemImage: "clock.arrow.circlepath") { previous = true }
             }
             if draft.context.problems.count > 1 {
                 Picker("小问", selection: Binding(get: { draft.selection }, set: { workspace.select($0, in: id) })) {
@@ -127,9 +127,9 @@ private struct IntegralVerificationForm: View {
             TextField(draft.entry.input.mode.title + "的 LaTeX", text: input(\.target, in: id), axis: .vertical)
                 .autocorrectionDisabled().textInputAutocapitalization(.never)
             if !draft.context.referenceCandidates.isEmpty {
-                Menu("从参考答案提取原函数") {
+                Menu("从参考答案提取原函数", systemImage: "function") {
                     ForEach(draft.context.referenceCandidates, id: \.self) { formula in
-                        Button(formula) { useReference(formula, in: id) }
+                        Button(formula, systemImage: "function") { useReference(formula, in: id) }
                     }
                 }
             }
@@ -168,7 +168,7 @@ private struct IntegralVerificationForm: View {
             if !candidates.isEmpty {
                 Menu("应用识别候选", systemImage: "text.viewfinder") {
                     ForEach(candidates, id: \.self) { formula in
-                        Button(formula) { workspace.update(id) { $0.input.candidate = formula } }
+                        Button(formula, systemImage: "function") { workspace.update(id) { $0.input.candidate = formula } }
                     }
                 }
             }

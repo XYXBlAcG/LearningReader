@@ -13,8 +13,7 @@ struct AboutView: View {
                         Image("AboutIcon")
                             .resizable()
                             .frame(width: 88, height: 88)
-                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .shadow(color: AppTheme.accent.opacity(0.18), radius: 16, y: 8)
+                            .clipShape(RoundedRectangle(cornerRadius: StudyAppearance.radiusSecondaryCard, style: .continuous))
                         Text("知序")
                             .font(.largeTitle.bold())
                         Text("把课程、练习与复习放在一个安静的地方")
@@ -83,7 +82,7 @@ struct AboutView: View {
                 }
 
                 Section {
-                    Text("© 2026 知序 · Build \(build)")
+                    Text("© 2026 知序（Build \(build)）")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .frame(maxWidth: .infinity)
@@ -91,8 +90,7 @@ struct AboutView: View {
                 .listRowBackground(Color.clear)
             }
             .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(AppTheme.pageBackground)
+            .appSettingsChrome()
             .navigationTitle("关于")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }

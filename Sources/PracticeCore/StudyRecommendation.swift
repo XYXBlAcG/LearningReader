@@ -55,6 +55,8 @@ public struct StudyRecommendation: Identifiable, Equatable, Sendable {
 public struct StudyRecommendationContext: Sendable {
     public var items: [PracticeItem]
     public var documents: [StudyDocumentRef]
+    public var courseTitles: [String: String]
+    public var documentTitles: [String: String]
     public var recentDocumentKeys: Set<String>
     public var chaptersDue: [StudyDocumentRef]
     public var englishDue: Int
@@ -67,12 +69,15 @@ public struct StudyRecommendationContext: Sendable {
     public var followUp: StudyFollowUpPrompt?
 
     public init(items: [PracticeItem] = [], documents: [StudyDocumentRef] = [],
+                courseTitles: [String: String] = [:], documentTitles: [String: String] = [:],
                 recentDocumentKeys: Set<String> = [], chaptersDue: [StudyDocumentRef] = [],
                 englishDue: Int = 0, classroomDrafts: Int = 0, availableMinutes: Int? = nil,
                 seed: UInt64 = 0, now: Date = Date(), rotation: Int = 0,
                 currentDocumentKey: String? = nil, followUp: StudyFollowUpPrompt? = nil) {
         self.items = items
         self.documents = documents
+        self.courseTitles = courseTitles
+        self.documentTitles = documentTitles
         self.recentDocumentKeys = recentDocumentKeys
         self.chaptersDue = chaptersDue
         self.englishDue = englishDue
@@ -99,10 +104,10 @@ public enum StudyRecommendationEngine {
         for (offset, item) in rotated(duePool, by: rotation).prefix(2).enumerated() {
             let overdueDays = max(0, Calendar.current.dateComponents([.day], from: item.card.due, to: context.now).day ?? 0)
             let cue = item.reviews.last?.evidence?.error?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let detail = cue.map { "上次卡在：\($0)" } ?? "今天到期，趁记忆还在"
+            let detail = cue.map { "上次卡在：\($0)" } ?? "今天到期"
             candidates.append((.init(id: "review:" + item.id.uuidString,
-                                     title: "复习：\(item.title)",
-                                     reason: due.count > 1 ? "今天有 \(due.count) 道到期题，可以做这一道；\(detail)" : detail,
+                                     title: "复习：" + titledItem(item),
+                                     reason: joinedReason([sourceContext(for: item, context: context), detail]),
                                      minutes: estimatedMinutes(for: item), action: .review(item.id)),
                                100 - offset * 10 + min(10, overdueDays)))
         }
@@ -114,17 +119,16 @@ public enum StudyRecommendationEngine {
         let weakPool = weak.filter { fits($0, context.availableMinutes) }
         for (offset, item) in rotated(weakPool, by: rotation).prefix(2).enumerated() {
             let cue = item.reviews.last?.evidence?.error?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let reason = cue.map { "最近一次评为不会或有错题，上次卡在：\($0)" }
-                ?? "最近一次评为不会或有错题，先把它弄懂"
+            let detail = cue.map { "上次卡在：\($0)" } ?? "上次没做对，再练一遍"
             candidates.append((.init(id: "weak:" + item.id.uuidString,
-                                     title: "重做：\(item.title)",
-                                     reason: reason,
+                                     title: "重做：" + titledItem(item),
+                                     reason: joinedReason([sourceContext(for: item, context: context), detail]),
                                      minutes: estimatedMinutes(for: item), action: .review(item.id)), 70 - offset * 10))
         }
 
         if let followUp = context.followUp {
             candidates.append((.init(id: "followup:" + followUp.id,
-                                     title: "针对卡点再练一题：\(followUp.title)",
+                                     title: "再练一题：\(followUp.title)",
                                      reason: followUp.reason,
                                      minutes: followUp.minutes,
                                      action: .followUp(followUp.id)), 76))
@@ -183,6 +187,119 @@ public enum StudyRecommendationEngine {
         }.prefix(limit).map(\.recommendation)
     }
 
+    private static func titledItem(_ item: PracticeItem) -> String {
+        let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let number = item.source?.questionNumber ?? questionNumber(in: title)
+        let snippet = questionSnippet(item.question)
+        if isGenericTitle(title) {
+            if let number {
+                if snippet.isEmpty { return "第 \(number) 题" }
+                let prefix = "第 \(number) 题"
+                return snippet.hasPrefix(prefix) ? snippet : prefix + "：" + snippet
+            }
+            if !snippet.isEmpty { return snippet }
+            return title.isEmpty ? "未命名题目" : title
+        }
+        return title
+    }
+
+    private static func sourceContext(for item: PracticeItem, context: StudyRecommendationContext) -> String? {
+        guard let source = item.source else { return nil }
+        let location = [courseTitle(for: source, context: context), documentTitle(for: source, context: context)]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "：")
+        return location.isEmpty ? nil : location
+    }
+
+    private static func joinedReason(_ parts: [String?]) -> String {
+        parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "；")
+    }
+
+    private static func courseTitle(for source: StudySource, context: StudyRecommendationContext) -> String? {
+        let value = context.courseTitles[source.courseID]
+            ?? (source.courseKey.isEmpty ? nil : context.courseTitles[source.courseKey])
+        guard let value else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private static func documentTitle(for source: StudySource, context: StudyRecommendationContext) -> String? {
+        let key = [source.courseID, source.kind, source.path].joined(separator: ":")
+        if let title = context.documentTitles[key]?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+            return title
+        }
+        if let title = context.documents.first(where: {
+            $0.courseID == source.courseID && $0.kind == source.kind && $0.path == source.path
+        })?.title.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+            return title
+        }
+        let name = source.path.split(separator: "/").last.map(String.init) ?? source.path
+        guard !name.isEmpty else { return nil }
+        let stem = name.hasSuffix(".md") ? String(name.dropLast(3)) : name
+        let stripped = stem.replacingOccurrences(of: #"^\d+(?:-\d+)*[-.]?"#, with: "", options: .regularExpression)
+        return stripped.isEmpty ? stem : stripped
+    }
+
+    private static func isGenericTitle(_ title: String) -> Bool {
+        let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty || text == "选择题" || text == "题目" || text == "题" { return true }
+        if text.allSatisfy(\.isNumber) { return true }
+        if let number = questionNumber(in: text), text.count <= String(number).count + 4 { return true }
+        return text.hasPrefix("第") && text.contains("题") && text.allSatisfy { $0.isNumber || "第题 ".contains($0) }
+    }
+
+    private static func questionNumber(in raw: String) -> Int? {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("第") {
+            let rest = text.dropFirst().drop(while: \.isWhitespace)
+            let digits = rest.prefix(while: \.isNumber)
+            guard !digits.isEmpty, let number = Int(digits) else { return nil }
+            let after = rest.dropFirst(digits.count).drop(while: \.isWhitespace)
+            return after.first == "题" ? number : nil
+        }
+        let digits = text.prefix(while: \.isNumber)
+        guard !digits.isEmpty, let number = Int(digits) else { return nil }
+        let after = text.dropFirst(digits.count).drop(while: \.isWhitespace)
+        guard let first = after.first, ".．、:：)）".contains(first) else { return nil }
+        return number
+    }
+
+    private static func questionSnippet(_ raw: String) -> String {
+        var text = raw
+            .replacingOccurrences(of: #"!\[[^\]]*\]\([^)]*\)"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: #"来源编号\s*[:：]?\s*[A-Za-z]?\d+"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\$\$[\s\S]*?\$\$"#, with: "…", options: .regularExpression)
+            .replacingOccurrences(of: #"\$[^$\n]*?\$"#, with: "…", options: .regularExpression)
+            .replacingOccurrences(of: #"\\\([\s\S]*?\\\)"#, with: "…", options: .regularExpression)
+            .replacingOccurrences(of: #"\\\[[\s\S]*?\\\]"#, with: "…", options: .regularExpression)
+            .replacingOccurrences(of: #"[*_`#>]+"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\\[a-zA-Z]+"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"[$\\{}^]+"#, with: "", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if let number = questionNumber(in: text) {
+            if text.hasPrefix("第") {
+                let digits = text.dropFirst().drop(while: \.isWhitespace).prefix(while: \.isNumber)
+                let afterDigits = text.dropFirst().drop(while: \.isWhitespace).dropFirst(digits.count)
+                    .drop(while: \.isWhitespace)
+                if afterDigits.hasPrefix("题") {
+                    text = String(afterDigits.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            } else {
+                let prefix = "\(number)."
+                if let range = text.range(of: prefix) { text.removeSubrange(range) }
+            }
+        }
+        text = text
+            .replacingOccurrences(of: #"…+"#, with: "…", options: .regularExpression)
+            .replacingOccurrences(of: #"\s*…\s*"#, with: "…", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ·•-—:：;；,，、"))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.contains(where: { $0.isLetter || $0.isNumber }) else { return "" }
+        let limit = 26
+        return text.count > limit ? String(text.prefix(limit)) + "…" : text
+    }
+
     private static func nextDocument(in documents: [StudyDocumentRef], currentKey: String?,
                                      recent: Set<String>) -> StudyDocumentRef? {
         guard !documents.isEmpty else { return nil }
@@ -218,8 +335,8 @@ public enum StudyRecommendationEngine {
         if let item = active.filter({ fits($0, context.availableMinutes) })
             .min(by: { estimatedMinutes(for: $0) < estimatedMinutes(for: $1) }) {
             return [(.init(id: "fallback:" + item.id.uuidString,
-                           title: "做一道旧题：\(item.title)",
-                           reason: "时间不多，先做一道小题热热身",
+                           title: "做一道旧题：" + titledItem(item),
+                           reason: joinedReason([sourceContext(for: item, context: context), "时间不多，先做一道小题热热身"]),
                            minutes: estimatedMinutes(for: item), action: .review(item.id)), 5)]
         }
         return [(.init(id: "fallback-browse", title: "浏览课程目录",

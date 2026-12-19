@@ -12,6 +12,9 @@ public final class AIClient: Sendable {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 120
         configuration.timeoutIntervalForResource = 300
+        #if DEBUG
+        if AIDebugStub.isEnabled { configuration.protocolClasses = [AIDebugStub.self] }
+        #endif
         self.session = session ?? URLSession(configuration: configuration, delegate: AIRedirectPolicy(), delegateQueue: nil)
         ownsSession = session == nil
     }
@@ -54,7 +57,7 @@ public final class AIClient: Sendable {
             .compactMap { name, value in value.map { (name, $0) } }
             .filter { $0.1 > 0 }
             .map { "\($0.0) \($0.1)" }
-            .joined(separator: " · ")
+            .joined(separator: "，")
     }
 
     private func stream(_ request: AIRequest, onThinking: @Sendable (String) async -> Void,

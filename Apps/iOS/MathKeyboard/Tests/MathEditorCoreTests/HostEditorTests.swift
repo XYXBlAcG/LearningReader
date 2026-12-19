@@ -112,6 +112,28 @@ final class HostEditorTests: XCTestCase {
         editor.insert("x")
         XCTAssertEqual(host.text, "\\alpha x")
     }
+
+    func testMatrixCellSelectionTracksCellsAndJumpTargets() throws {
+        let host = MemoryHost(text: "答：")
+        let editor = HostEditor(port: host)
+        let matrix = try MatrixConfiguration(rows: 2, columns: 3, environment: .bmatrix)
+        editor.insert(matrix)
+        XCTAssertEqual(editor.activeSlot, "第 1 行 1 列")
+        XCTAssertEqual(editor.matrixEditingState?.cells, ["", "", "", "", "", ""])
+        editor.insert("1")
+        XCTAssertEqual(editor.matrixEditingState?.cells, ["1", "", "", "", "", ""])
+        XCTAssertTrue(editor.selectMatrixCell(row: 1, column: 2))
+        XCTAssertEqual(editor.activeSlot, "第 2 行 3 列")
+        editor.insert("6")
+        XCTAssertEqual(editor.matrixEditingState?.activeRow, 1)
+        XCTAssertEqual(editor.matrixEditingState?.activeColumn, 2)
+        XCTAssertEqual(editor.matrixEditingState?.cells, ["1", "", "", "", "", "6"])
+        XCTAssertTrue(editor.selectMatrixCell(row: 0, column: 0))
+        editor.insert("0")
+        XCTAssertEqual(editor.matrixEditingState?.cells, ["10", "", "", "", "", "6"])
+        XCTAssertEqual(host.text, "答：\\begin{bmatrix}\n10 &  &  \\\\\n &  & 6\n\\end{bmatrix}")
+        XCTAssertTrue(host.text.hasSuffix("\\end{bmatrix}"))
+    }
 }
 
 final class MemoryHost: HostTextPort {

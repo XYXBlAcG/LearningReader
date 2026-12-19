@@ -24,6 +24,7 @@
         return mode === "static" ? "/content/search-index.json" : "/api/reader/search-index";
       },
       glossaryUrl() { return mode === "static" ? "/content/glossary.json" : "/api/reader/glossary"; },
+      vocabularyUrl() { return mode === "static" ? "/content/vocabulary.json" : "/api/reader/vocabulary"; },
       fileUrl(kind, path) {
         if (mode === "static") return "/content/" + kind + "/" + encodePath(path);
         return "/api/reader/file?kind=" + kind + "&path=" + encodeURIComponent(path);

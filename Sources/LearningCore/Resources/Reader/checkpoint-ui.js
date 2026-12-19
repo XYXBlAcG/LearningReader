@@ -8,14 +8,14 @@
     get mode(){return this.draft?.mode||'editing';}
     status(){
       const first=this.history[0];
-      if(first?.action==='reveal')return '已看解析 · 待独立变式确认';
+      if(first?.action==='reveal')return '已看解析，待独立变式确认';
       if(first?.correct){
         const peers=(this.channel.questions||[]).filter(q=>q.group===this.question.group);
         const confirmed=peers.length>1&&peers.every(q=>this.channel.state.attempts.find(a=>a.questionID===q.id&&a.signature===ReaderCheckpoints.signature(q))?.correct===true);
-        return confirmed?'首次答对 · 本组变式已通过':'首次答对 · 变式待确认';
+        return confirmed?'首次答对，本组变式已通过':'首次答对，变式待确认';
       }
-      if(first)return '需回看 · 首次未通过';
-      if(this.channel.state.attempts.some(a=>a.questionID===this.question.id))return '题目已更新 · 待作答';
+      if(first)return '需回看，首次未通过';
+      if(this.channel.state.attempts.some(a=>a.questionID===this.question.id))return '题目已更新，待作答';
       return this.mode==='skipped'?'稍后再做':'未做';
     }
     async choose(selected){return this.edit(selected,'editing');}
@@ -52,15 +52,15 @@
     const title=document.createElement('summary'),links=document.createElement('div');summary.append(title,links);article.prepend(summary);
     const html=text=>ReaderMarkdown.render(text,value=>value,false);
     function updateSummary(){
-      const attempted=views.filter(v=>v.session.history.some(a=>a.action==='submit')).length;title.textContent='本节自测 · '+attempted+'/'+views.length+' 已作答';
+      const attempted=views.filter(v=>v.session.history.some(a=>a.action==='submit')).length;title.textContent='本节自测：'+attempted+'/'+views.length+' 已作答';
       links.replaceChildren();
       for(const view of views){
-        const a=document.createElement('a');a.href='#'+view.box.id;a.textContent=view.session.question.concept+' · '+view.session.status();links.append(a);
+        const a=document.createElement('a');a.href='#'+view.box.id;a.textContent=view.session.question.concept+'：'+view.session.status();links.append(a);
       }
     }
     for(const [index,box] of boxes.entries()){
       const q=questions[index],session=new Session(q,channel);
-      const label=document.createElement('p');label.className='checkpoint-label';label.textContent='随堂自测 '+(index+1)+' · '+(q.type==='single'?'单选':'多选，选出全部正确项');
+      const label=document.createElement('p');label.className='checkpoint-label';label.textContent='随堂自测 '+(index+1)+'：'+(q.type==='single'?'单选':'多选，选出全部正确项');
       const status=document.createElement('p');status.className='choice-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.dataset.copyIgnore='';
       const stem=box.querySelector('.checkpoint-stem'),fieldset=document.createElement('fieldset');fieldset.className='choice-fieldset';fieldset.setAttribute('aria-label',q.concept);
       const inputs=[],rows=[];
@@ -108,7 +108,7 @@
             else{
               const grade=ReaderCheckpoints.grade(q,session.selected),names=ids=>ids.map(id=>String.fromCharCode(65+q.options.findIndex(o=>o.id===id))).join('、');
               result.classList.add(grade.correct?'is-correct':'is-wrong');
-              result.textContent=grade.correct?'本次选择正确':'本次选择未通过'+(grade.missing.length?' · 漏选 '+names(grade.missing):'')+(grade.extra.length?' · 误选 '+names(grade.extra):'');
+              result.textContent=grade.correct?'本次选择正确':'本次选择未通过'+(grade.missing.length?'，漏选 '+names(grade.missing):'')+(grade.extra.length?'，误选 '+names(grade.extra):'');
             }
             feedback.append(result);
             q.options.forEach((o,i)=>{const part=document.createElement('div');part.innerHTML=html((q.correct.includes(o.id)?'**正确选项 ':'**非正确选项 ')+String.fromCharCode(65+i)+'：** '+o.feedback);feedback.append(part);});

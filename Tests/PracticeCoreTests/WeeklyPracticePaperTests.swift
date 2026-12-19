@@ -307,6 +307,164 @@ final class WeeklyPracticePaperTests: XCTestCase {
         XCTAssertNil(reopened.drafts)
     }
 
+    func testPlanAssignsMathKindsInOrderAndKeepsLegacyInitUnchanged() throws {
+        let basis = WeeklyPracticeQuestion(title: "原题", question: "求函数的导数。", answer: "按定义。", reason: "", source: nil)
+        let legacy = try WeeklyPracticePlan(count: 3, bases: [basis])
+        XCTAssertTrue(legacy.slots.allSatisfy { $0.mathKind == nil })
+
+        let plan = try WeeklyPracticePlan(count: 5, bases: [basis],
+            mathKinds: [.proof, .singleChoice, .fillIn, .multipleChoice, .singleChoice])
+        XCTAssertEqual(plan.slots.map(\.mathKind), [.singleChoice, .singleChoice, .multipleChoice, .fillIn, .proof])
+
+        let emptyKinds = try WeeklyPracticePlan(count: 2, bases: [basis], mathKinds: [])
+        XCTAssertTrue(emptyKinds.slots.allSatisfy { $0.mathKind == nil })
+        XCTAssertThrowsError(try WeeklyPracticePlan(count: 5, bases: [basis], mathKinds: [.singleChoice, .proof]))
+        XCTAssertThrowsError(try WeeklyPracticePlan(count: 3, bases: [], mathKinds: [.singleChoice, .proof, .fillIn]))
+    }
+
+    func testPlanSlotsAndVariantsDecodeOldJSONWithoutMathKind() throws {
+        let plan = try WeeklyPracticePlan(count: 2, bases: [
+            WeeklyPracticeQuestion(title: "原题", question: "求函数的导数。", answer: "按定义。", reason: "", source: nil)
+        ])
+        let encoded = try JSONEncoder().encode(plan)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        var slots = try XCTUnwrap(object["slots"] as? [[String: Any]])
+        for index in slots.indices { slots[index].removeValue(forKey: "mathKind") }
+        object["slots"] = slots
+        let decoded = try JSONDecoder().decode(WeeklyPracticePlan.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertTrue(decoded.slots.allSatisfy { $0.mathKind == nil })
+
+        let variantJSON = """
+        {"slotID":"\(UUID().uuidString)","skill":"导数","change":"改动","question":"新题","answer":"答案","check":"检验"}
+        """
+        let variant = try JSONDecoder().decode(WeeklyPracticeVariant.self, from: Data(variantJSON.utf8))
+        XCTAssertNil(variant.type)
+        XCTAssertNil(variant.options)
+        XCTAssertNil(variant.correct)
+    }
+
+    func testAcceptValidatesAndStoresSingleAndMultipleChoice() throws {
+        let basis = WeeklyPracticeQuestion(title: "原题", question: "求函数的导数。", answer: "按定义。", reason: "", source: nil)
+        let plan = try WeeklyPracticePlan(count: 2, bases: [basis], mathKinds: [.singleChoice, .multipleChoice])
+        let singleSlot = plan.slots[0]
+        let multipleSlot = plan.slots[1]
+
+        let single = try plan.accept(.init(slotID: singleSlot.id, skill: "导数", change: "改为概念辨析",
+            question: "下列函数在 $x=0$ 处可导的是（ ）",
+            answer: "选 B，按导数定义左右导数相等。", check: "分别计算左右导数。",
+            type: .singleChoice,
+            options: ["A. $|x|$", "B. $x^2$", "C. $\\sqrt{|x|}$", "D. $|x|+1$"],
+            correct: ["b"]), excluding: [])
+        XCTAssertEqual(single.mathKind, .singleChoice)
+        XCTAssertEqual(single.options, ["$|x|$", "$x^2$", "$\\sqrt{|x|}$", "$|x|+1$"])
+        XCTAssertEqual(single.correct, ["B"])
+
+        let multiple = try plan.accept(.init(slotID: multipleSlot.id, skill: "导数", change: "多选辨析",
+            question: "下列关于可导函数性质的叙述中，正确的有（ ）",
+            answer: "选 A、C。可导必连续，但连续不一定可导。", check: "举反例验证。",
+            type: .multipleChoice,
+            options: ["可导必连续", "连续必可导", "可导函数的和仍可导", "可导函数必有界"],
+            correct: ["C", "A"]), excluding: [])
+        XCTAssertEqual(multiple.mathKind, .multipleChoice)
+        XCTAssertEqual(multiple.correct, ["A", "C"])
+        XCTAssertTrue(multiple.questionWithOptions.contains("A. 可导必连续"))
+        XCTAssertTrue(multiple.answerWithCorrect.hasPrefix("正确选项：A、C"))
+    }
+
+    func testAcceptRejectsInvalidChoiceStructureAndTypeMismatch() throws {
+        let basis = WeeklyPracticeQuestion(title: "原题", question: "求函数的导数。", answer: "按定义。", reason: "", source: nil)
+        let plan = try WeeklyPracticePlan(count: 2, bases: [basis], mathKinds: [.singleChoice, .multipleChoice])
+        let singleID = plan.slots[0].id
+        let multipleID = plan.slots[1].id
+        func variant(slotID: UUID, type: StudySchedule.MathQuestionKind?, options: [String]?, correct: [String]?,
+                     question: String) -> WeeklyPracticeVariant {
+            .init(slotID: slotID, skill: "导数", change: "改动", question: question,
+                  answer: "写出定义并计算左右导数。", check: "核对左右导数。",
+                  type: type, options: options, correct: correct)
+        }
+        let options = ["1", "2", "3", "4"]
+        XCTAssertThrowsError(try plan.accept(variant(slotID: singleID, type: nil, options: options,
+            correct: ["A"], question: "不含题型的单选题题干"), excluding: []))
+        XCTAssertThrowsError(try plan.accept(variant(slotID: singleID, type: .multipleChoice, options: options,
+            correct: ["A"], question: "题型不匹配的单选题题干"), excluding: []))
+        XCTAssertThrowsError(try plan.accept(variant(slotID: singleID, type: .singleChoice, options: nil,
+            correct: ["A"], question: "缺少选项的单选题题干"), excluding: []))
+        XCTAssertThrowsError(try plan.accept(variant(slotID: singleID, type: .singleChoice, options: ["1", "2", "3"],
+            correct: ["A"], question: "选项不足四个的题干"), excluding: []))
+        XCTAssertThrowsError(try plan.accept(variant(slotID: singleID, type: .singleChoice, options: ["1", "1", "2", "3"],
+            correct: ["A"], question: "选项重复的单选题题干"), excluding: []))
+        XCTAssertThrowsError(try plan.accept(variant(slotID: singleID, type: .singleChoice, options: ["1", "2", "", "3"],
+            correct: ["A"], question: "含空选项的单选题题干"), excluding: []))
+        XCTAssertThrowsError(try plan.accept(variant(slotID: singleID, type: .singleChoice, options: options,
+            correct: ["A", "B"], question: "单选却有多个答案的题干"), excluding: []))
+        XCTAssertThrowsError(try plan.accept(variant(slotID: singleID, type: .singleChoice, options: options,
+            correct: ["E"], question: "单选含非法标签的题干"), excluding: []))
+        XCTAssertThrowsError(try plan.accept(variant(slotID: multipleID, type: .multipleChoice, options: options,
+            correct: ["A"], question: "多选只有一个答案的题干"), excluding: []))
+        XCTAssertThrowsError(try plan.accept(variant(slotID: multipleID, type: .multipleChoice, options: options,
+            correct: ["A", "A"], question: "多选含重复答案的题干"), excluding: []))
+    }
+
+    func testAcceptFillInSolutionProofIgnoresChoiceFieldsAndRequiresTypeForTypedSlots() throws {
+        let basis = WeeklyPracticeQuestion(title: "原题", question: "求函数的导数。", answer: "按定义。", reason: "", source: nil)
+        let plan = try WeeklyPracticePlan(count: 3, bases: [basis], mathKinds: [.fillIn, .solution, .proof])
+        let stems = [
+            "已知 $f(x)=x^2$，则 $f'(1)=$ ______。",
+            "求曲线 $y=x^2$ 在点 $(1,1)$ 处的切线方程，并说明斜率的意义。",
+            "证明函数 $f(x)=x^2$ 在 $[0,1]$ 上一致连续。"
+        ]
+        for (index, slot) in plan.slots.enumerated() {
+            XCTAssertThrowsError(try plan.accept(.init(slotID: slot.id, skill: "导数", change: "变式",
+                question: stems[index], answer: "答案与关键步骤。", check: "代入检验。",
+                type: nil, options: ["x"], correct: ["A"]), excluding: []))
+            let answer = index == 2
+                ? "对任意 $\\epsilon>0$，取 $\\delta=\\epsilon$，由 $|x^2-y^2|\\le 2|x-y|$ 可得。"
+                : "答案与关键步骤。"
+            let accepted = try plan.accept(.init(slotID: slot.id, skill: "导数", change: "变式",
+                question: stems[index], answer: answer, check: "代入特殊值核对。",
+                type: slot.mathKind, options: ["多余"], correct: ["A"]), excluding: [])
+            XCTAssertEqual(accepted.mathKind, slot.mathKind)
+            XCTAssertNil(accepted.options)
+            XCTAssertNil(accepted.correct)
+        }
+
+        let legacy = try WeeklyPracticePlan(count: 1, bases: [basis])
+        let legacySlot = legacy.slots[0]
+        XCTAssertThrowsError(try legacy.accept(.init(slotID: legacySlot.id, skill: "导数", change: "变式",
+            question: "证明函数 $f(x)=x$ 在实数集上连续。", answer: "按定义。", check: "检验。",
+            type: .proof), excluding: []))
+        let accepted = try legacy.accept(.init(slotID: legacySlot.id, skill: "导数", change: "变式",
+            question: "证明函数 $f(x)=x$ 在实数集上连续。", answer: "按定义。", check: "检验。",
+            type: nil), excluding: [])
+        XCTAssertNil(accepted.mathKind)
+        XCTAssertNil(accepted.options)
+        XCTAssertNil(accepted.correct)
+    }
+
+    func testStorePersistsMathCountsAndRejectsInvalidSchedule() throws {
+        let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("weekly.json")
+        let store = try WeeklyPracticeStore(url: url)
+        var schedule = StudySchedule(courseID: "math", kind: .mathPaper, timeZoneID: "UTC")
+        schedule.mathCounts = ["singleChoice": 2, "fillIn": 1, "proof": 1]
+        schedule.count = 4
+        XCTAssertTrue(schedule.isValid)
+        try store.configure(schedule)
+        let reopened = try WeeklyPracticeStore(url: url)
+        XCTAssertEqual(reopened.schedules.first?.mathCounts,
+                       ["singleChoice": 2, "fillIn": 1, "proof": 1] as [String: Int])
+        XCTAssertEqual(reopened.schedules.first?.mathQuestionKinds, [.singleChoice, .singleChoice, .fillIn, .proof])
+        let run = try XCTUnwrap(reopened.begin(schedule: schedule, day: "2026-11-22", automatic: false))
+        XCTAssertEqual(run.schedule?.mathCounts, ["singleChoice": 2, "fillIn": 1, "proof": 1] as [String: Int])
+
+        var invalid = schedule
+        invalid.id = UUID()
+        invalid.mathCounts = ["singleChoice": 2]
+        XCTAssertFalse(invalid.isValid)
+        XCTAssertThrowsError(try reopened.configure(invalid))
+    }
+
     private func writeLegacy(_ task: LegacyWeeklyPracticeTask, run: WeeklyPracticeRun, to url: URL) throws {
         struct Archive: Encodable {
             let task: LegacyWeeklyPracticeTask

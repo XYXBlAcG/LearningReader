@@ -70,7 +70,7 @@ final class WeeklyPracticeIntegrationTests: XCTestCase {
         let latest = try XCTUnwrap(GeneratedStudyResult.latest(runs: archive.runs, activities: [broken, manual], store: store))
         XCTAssertEqual(latest.destination.id, manualID)
         XCTAssertEqual(latest.title, "英语练习已生成")
-        XCTAssertEqual(latest.body, "校园公共服务 · 1 题")
+        XCTAssertEqual(latest.body, "校园公共服务（1 题）")
         let encoded = try JSONEncoder().encode(latest.destination)
         let decoded = try JSONDecoder().decode(AssistantTaskDestination.self, from: encoded)
         XCTAssertEqual(decoded.opensGeneratedPaper, true)
@@ -94,7 +94,7 @@ final class WeeklyPracticeIntegrationTests: XCTestCase {
         let mathLatest = try XCTUnwrap(GeneratedStudyResult.latest(runs: finishedRuns, activities: [manual], store: store))
         XCTAssertEqual(mathLatest.destination.id, mathRun.id)
         XCTAssertEqual(mathLatest.title, "数学练习已生成")
-        XCTAssertEqual(mathLatest.body, "复合函数的一致连续性 · 1 题")
+        XCTAssertEqual(mathLatest.body, "复合函数的一致连续性（1 题）")
     }
 
     func testLatestReadyMathPaperSkipsDraftsAndEnglishPapers() throws {
@@ -234,7 +234,7 @@ final class WeeklyPracticeIntegrationTests: XCTestCase {
         XCTAssertTrue(full.text.contains("> 取 $\\delta=\\varepsilon$ 这一步"))
         XCTAssertTrue(full.text.contains("参考答案"))
         XCTAssertTrue(full.text.contains("由反三角不等式可证"))
-        XCTAssertEqual(full.title, "数学试卷 · 第 2 题")
+        XCTAssertEqual(full.title, "数学试卷 第 2 题")
         let minimal = WeeklyPracticeAsk.material(title: "数学试卷", item: item, index: 2, includeAnswer: false,
                                                  focus: "  ", source: nil)
         XCTAssertFalse(minimal.text.contains("参考答案"))

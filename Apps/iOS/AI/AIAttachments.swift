@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import PDFKit
 import UniformTypeIdentifiers
 import AICore
@@ -62,7 +63,10 @@ struct AIAttachmentFile: Identifiable, Sendable {
 
 struct AIAttachmentDraft {
     static let fileLimit = 3
-    var image: AIImage?
+    var image: AIImage? {
+        didSet { imageRevision &+= 1 }
+    }
+    private(set) var imageRevision = 0
     var files: [AIAttachmentFile] = []
     var loading = false
     var isEmpty: Bool { image == nil && files.isEmpty }
@@ -96,14 +100,22 @@ struct AIQuotePreview: View {
         if let quote {
             HStack(spacing: 8) {
                 Button("查看引用选段", systemImage: "quote.bubble") { preview = true }
-                    .buttonStyle(.plain).foregroundStyle(AppTheme.accent)
+                    .buttonStyle(.plain).foregroundStyle(AppTheme.accentText)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 Spacer()
                 Button("移除引用", systemImage: "xmark.circle") { self.quote = nil }
                     .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .font(.caption)
             .padding(8)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+            .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: StudyAppearance.radiusControl, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: StudyAppearance.radiusControl, style: .continuous)
+                    .strokeBorder(StudyAppearance.separator, lineWidth: 1)
+            }
             .sheet(isPresented: $preview) {
                 NavigationStack {
                     MarkdownContentView(markdown: quote)
@@ -116,44 +128,35 @@ struct AIQuotePreview: View {
     }
 }
 
-struct AIAttachmentPicker: ViewModifier {
+struct AIAttachmentAddMenu: View {
     @Binding var draft: AIAttachmentDraft
     let disabled: Bool
-    var buttonSymbol = "paperclip"
+    var buttonSymbol = "plus"
+    @Binding var issue: String?
     @State private var picking = false
     @State private var media: AIImageSource?
-    @State private var issue: String?
+    @State private var showingOptions = false
 
-    func body(content: Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if !draft.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack {
-                        if draft.image != nil {
-                            chip("图片", icon: "photo") { draft.image = nil }
-                        }
-                        ForEach(draft.files) { file in
-                            chip(file.name, icon: "doc") { draft.files.removeAll { $0.id == file.id } }
-                        }
-                    }
-                }
-                .scrollIndicators(.hidden)
-            }
-            if draft.loading { ProgressView("正在读取文件").font(.caption) }
-            if let issue { Text(issue).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
-            HStack(alignment: .bottom, spacing: 6) {
-                Menu {
-                    Button("选择图片", systemImage: "photo") { media = .library }
-                    Button("拍照", systemImage: "camera") { media = .camera }
-                    Button("添加文件", systemImage: "doc") { picking = true }
-                        .disabled(draft.files.count >= AIAttachmentDraft.fileLimit)
-                } label: {
-                    Image(systemName: buttonSymbol).font(.title3).frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("添加图片或文件")
-                .disabled(disabled || draft.loading)
-                content
-            }
+    var body: some View {
+        Button {
+            showingOptions = true
+        } label: {
+            Image(systemName: buttonSymbol)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(Color.secondary)
+                .frame(width: 34, height: 34)
+                .contentShape(Rectangle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("添加图片或文件")
+        .disabled(disabled || draft.loading)
+        .confirmationDialog("添加图片或文件", isPresented: $showingOptions, titleVisibility: .visible) {
+            Button("选择图片", systemImage: "photo") { media = .library }
+            Button("拍照", systemImage: "camera") { media = .camera }
+            Button("添加文件", systemImage: "doc") { picking = true }
+                .disabled(draft.files.count >= AIAttachmentDraft.fileLimit)
         }
         .sheet(item: $media) { value in
             AIPhotoFlow(source: value, purpose: .attachment) { image in
@@ -181,6 +184,42 @@ struct AIAttachmentPicker: ViewModifier {
             }
         }
     }
+}
+
+struct AIAttachmentTray: View {
+    @Binding var draft: AIAttachmentDraft
+    let issue: String?
+    let disabled: Bool
+    @State private var zoom: ZoomableImageItem?
+
+    var body: some View {
+        Group {
+            if !draft.isEmpty || draft.loading || issue != nil {
+                VStack(alignment: .leading, spacing: 6) {
+                    if !draft.isEmpty {
+                        ScrollView(.horizontal) {
+                            HStack {
+                                if let image = draft.image {
+                                    AIAttachmentImageTile(image: image, revision: draft.imageRevision, disabled: disabled,
+                                                          open: { decoded in zoom = ZoomableImageItem(image: decoded, title: "已选图片") },
+                                                          remove: { draft.image = nil })
+                                }
+                                ForEach(draft.files) { file in
+                                    chip(file.name, icon: "doc") { draft.files.removeAll { $0.id == file.id } }
+                                }
+                            }
+                        }
+                        .scrollIndicators(.hidden)
+                    }
+                    if draft.loading { ProgressView("正在读取文件").font(.caption) }
+                    if let issue { Text(issue).font(.caption).foregroundStyle(AppTheme.dangerText).textSelection(.enabled) }
+                }
+            }
+        }
+        .fullScreenCover(item: $zoom) { item in
+            ZoomableImageViewer(image: item.image, title: item.title)
+        }
+    }
 
     private func chip(_ name: String, icon: String, remove: @escaping () -> Void) -> some View {
         Button(action: remove) {
@@ -191,10 +230,82 @@ struct AIAttachmentPicker: ViewModifier {
             }
             .font(.caption)
             .padding(7)
-            .background(.thinMaterial, in: Capsule())
+            .background(AppTheme.surface, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(StudyAppearance.separator, lineWidth: 1)
+            }
+            .studyHitArea()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("移除" + name)
         .disabled(disabled)
+    }
+}
+
+private struct AIAttachmentImageTile: View {
+    let image: AIImage
+    let revision: Int
+    let disabled: Bool
+    let open: (UIImage) -> Void
+    let remove: () -> Void
+    @State private var decoded: UIImage?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button {
+                if let decoded { open(decoded) }
+            } label: {
+                Group {
+                    if let decoded {
+                        Image(uiImage: decoded).resizable().scaledToFill()
+                    } else {
+                        Image(systemName: "photo").font(.title3).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: 56, height: 56)
+                .background(Color.primary.opacity(0.04))
+                .clipped()
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("查看图片")
+            .accessibilityHint("全屏放大查看")
+            Button(action: remove) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 17))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 56)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(disabled)
+            .accessibilityLabel("移除图片")
+        }
+        .background(AppTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: StudyAppearance.radiusSmallCard, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: StudyAppearance.radiusSmallCard, style: .continuous)
+                .strokeBorder(StudyAppearance.separator, lineWidth: 1)
+        }
+        .task(id: revision) {
+            decoded = UIImage(data: image.data)
+        }
+    }
+}
+
+struct AIAttachmentPicker: ViewModifier {
+    @Binding var draft: AIAttachmentDraft
+    let disabled: Bool
+    var buttonSymbol = "paperclip"
+    @State private var issue: String?
+
+    func body(content: Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            AIAttachmentTray(draft: $draft, issue: issue, disabled: disabled)
+            HStack(alignment: .bottom, spacing: 6) {
+                AIAttachmentAddMenu(draft: $draft, disabled: disabled, buttonSymbol: buttonSymbol, issue: $issue)
+                content
+            }
+        }
     }
 }

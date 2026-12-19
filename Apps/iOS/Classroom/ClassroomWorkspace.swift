@@ -3,6 +3,8 @@ import LearningCore
 import PDFKit
 import AICore
 
+enum ClassroomDraftApplyMode { case replace, append }
+
 @MainActor final class ClassroomWorkspace:ObservableObject {
     @Published private(set) var lessons:[ClassroomLesson]=[]
     @Published var issue:String?
@@ -86,6 +88,41 @@ import AICore
     }
     @discardableResult func save(_ lesson:ClassroomLesson,updateTimestamp:Bool=true)->Bool {var lesson=lesson;if updateTimestamp{lesson.updatedAt=Date()};do{guard let store else{throw CocoaError(.fileReadUnknown)};try store.save(lesson);lessons=store.lessons;issue=nil;return true}catch{issue=error.localizedDescription;return false}}
     func delete(_ id:UUID){do{try store?.delete(id);lessons=store?.lessons ?? []}catch{issue=error.localizedDescription}}
+    @discardableResult func saveNoteMarkdown(_ markdown:String,lessonID:UUID)->Bool {
+        guard var lesson=lessons.first(where:{$0.id==lessonID}) else{return false}
+        lesson.noteMarkdown=markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : markdown
+        return save(lesson)
+    }
+    @discardableResult func applyDraft(_ draftID:UUID,lessonID:UUID,mode:ClassroomDraftApplyMode)->Bool {
+        guard var lesson=lessons.first(where:{$0.id==lessonID}),let draft=lesson.drafts.first(where:{$0.id==draftID}) else{return false}
+        let incoming=draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch mode {
+        case .replace: lesson.noteMarkdown=incoming
+        case .append:
+            let current=lesson.resolvedNoteMarkdown.trimmingCharacters(in: .whitespacesAndNewlines)
+            lesson.noteMarkdown=current.isEmpty ? incoming : current+"\n\n"+incoming
+        }
+        return save(lesson)
+    }
+    @discardableResult func deleteDraft(_ draftID:UUID,from lessonID:UUID)->Bool {
+        guard var lesson=lessons.first(where:{$0.id==lessonID}),let draft=lesson.drafts.first(where:{$0.id==draftID}) else{return false}
+        // 旧课堂的正式笔记可能正回退显示这份已确认草稿，先固化正文再删除。
+        if lesson.noteMarkdown==nil,lesson.confirmedDraft?.id==draft.id {lesson.noteMarkdown=lesson.resolvedNoteMarkdown}
+        lesson.drafts.removeAll{$0.id==draftID}
+        return save(lesson)
+    }
+    @discardableResult func updateNote(_ noteID:UUID,text:String,in lessonID:UUID)->Bool {
+        let trimmed=text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else{issue="随手记内容不能为空。";return false}
+        guard var lesson=lessons.first(where:{$0.id==lessonID}),let index=lesson.notes?.firstIndex(where:{$0.id==noteID}),let note=lesson.notes?[index] else{return false}
+        lesson.notes?[index]=ClassroomNote(id:note.id,date:note.date,text:trimmed)
+        return save(lesson)
+    }
+    @discardableResult func deleteNote(_ noteID:UUID,from lessonID:UUID)->Bool {
+        guard var lesson=lessons.first(where:{$0.id==lessonID}),lesson.notes?.contains(where:{$0.id==noteID})==true else{return false}
+        lesson.notes?.removeAll{$0.id==noteID}
+        return save(lesson)
+    }
     func deleteAttachment(_ item:ClassroomAttachment,from lessonID:UUID){
         guard var lesson=lessons.first(where:{$0.id==lessonID}),lesson.attachments.contains(where:{$0.id==item.id}) else{return}
         lesson.attachments.removeAll{$0.id==item.id}

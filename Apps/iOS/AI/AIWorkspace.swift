@@ -6,6 +6,14 @@ struct LearningMemoryImportResult: Codable, Equatable {
     let noteCount: Int
 }
 
+enum RelayAnswerPlacement: Equatable {
+    case current
+    case stored
+    case rebuilt
+    case busy
+    case fallback
+}
+
 @MainActor
 final class AIWorkspace: ObservableObject {
     static let keyService = "chatgpt.nice114514.MathLearning.ai"
@@ -193,9 +201,9 @@ final class AIWorkspace: ObservableObject {
         }
     }
 
-    func beginHomeConversation(for material: AIMaterial, includeDocument: Bool, reasoning: AIReasoning? = nil) throws {
+    func beginHomeConversation(for material: AIMaterial, includeDocument: Bool, reasoning: AIReasoning? = nil, hintLevel: AIHintTier? = nil) throws {
         if homeIndex == nil { homeIndex = try homeChats.loadIndex() }
-        let session = try conversation(for: material, action: .home, includeDocument: includeDocument, autoSave: false, reasoning: reasoning)
+        let session = try conversation(for: material, action: .home, includeDocument: includeDocument, autoSave: false, reasoning: reasoning, hintLevel: hintLevel)
         homeConversation = session
         homeIndex?.selected = session.id
         track(session, autoSave: false, home: true)
@@ -262,6 +270,120 @@ final class AIWorkspace: ObservableObject {
             homeIndex = index
             homeHistory = index.entries
         } catch { issue = "无法删除对话：" + error.localizedDescription }
+    }
+
+    /// Places a Mac answer into the original iPhone conversation. The current
+    /// home conversation is updated in place; an archived conversation is
+    /// loaded and saved without switching selection; when the original was
+    /// deleted a new conversation is rebuilt from the task history so context
+    /// is not lost. Returns `.busy` if the target conversation is generating.
+    @discardableResult
+    func placeRelayAnswer(task: AssistantRelayTask, result: AssistantRelayResult) -> RelayAnswerPlacement {
+        guard let rawMarkdown = result.markdown else { return .fallback }
+        let markdown = rawMarkdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prompt = task.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !markdown.isEmpty, !prompt.isEmpty else { return .fallback }
+        let targetID = (result.conversationID ?? task.conversationID).flatMap(UUID.init(uuidString:))
+        let hintLevel = (result.hintTier ?? task.hintTier).flatMap(AIHintTier.init(rawValue:))
+        let model = result.cli ?? "Mac"
+
+        if let targetID, let session = homeConversation, session.id == targetID {
+            if session.running { return .busy }
+            return session.appendRelayTurn(prompt: prompt, answer: markdown, taskID: result.taskID,
+                                           completedAt: result.completedAt, model: model,
+                                           hintTier: hintLevel) ? .current : .busy
+        }
+
+        if let targetID {
+            if homeIndex == nil { homeIndex = try? homeChats.loadIndex() }
+            if let draft = try? homeChats.load(targetID),
+               let profile = settings.profiles.first(where: { $0.id == draft.profileID }) ?? settings.profile(forImage: false),
+               let key = try? key(for: profile) {
+                var record = draft.record
+                if let last = record.versions.indices.last, record.versions[last].status == .generating {
+                    record.versions[last].status = .interrupted
+                    record.versions[last].issue = "上次回答已中断。已收到的内容仍可查看，可继续当前回答。"
+                }
+                let session = AIConversation(title: record.title, profile: profile, key: key,
+                                             system: record.system, initial: record.initial,
+                                             restored: record, hintLevel: hintLevel)
+                if session.running { return .busy }
+                track(session, autoSave: false, home: true)
+                guard session.appendRelayTurn(prompt: prompt, answer: markdown, taskID: result.taskID,
+                                              completedAt: result.completedAt, model: model,
+                                              hintTier: hintLevel) else { return .busy }
+                return .stored
+            }
+        }
+
+        guard let profile = settings.profile(forImage: false), let key = try? key(for: profile) else {
+            return .fallback
+        }
+        var rawMessages: [AssistantRelayMessage] = []
+        for item in task.history ?? [] {
+            let text = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { continue }
+            rawMessages.append(.init(role: item.role == "assistant" ? "assistant" : "user", text: text))
+        }
+        rawMessages.append(.init(role: "user", text: prompt))
+        while let first = rawMessages.first, first.role != "user" { rawMessages.removeFirst() }
+        guard let first = rawMessages.first else { return .fallback }
+        let firstText = first.text
+        let document = task.document ?? ""
+        let providedTitle = task.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let fallbackTitle = String(firstText.replacingOccurrences(of: "\n", with: " ").prefix(60))
+        let title = providedTitle.isEmpty ? fallbackTitle : providedTitle
+        let material = AIMaterial(title: title.isEmpty ? "Mac 接力" : title, text: firstText,
+                                   document: document, question: firstText)
+        let context = AIContextBuilder.build(settings: settings, material: material, action: .home,
+                                             includeDocument: !document.isEmpty,
+                                             learningMemory: learningMemory,
+                                             socratic: settings.socraticExplanations, hintLevel: nil)
+        guard let initial = try? material.message(includeDocument: !document.isEmpty) else { return .fallback }
+        var record = StudyRecord(material: material, initial: initial, system: context.system, action: .home)
+        record.id = targetID ?? UUID()
+        record.createdAt = result.completedAt
+        record.updatedAt = result.completedAt
+        var input: [AIMessage] = []
+        for item in rawMessages.dropFirst() {
+            input.append(AIMessage(role: item.role == "assistant" ? .assistant : .user, text: item.text))
+        }
+        var version = StudyVersion(input: input, model: model, service: "Mac 接力", stage: nil)
+        version.date = result.completedAt
+        version.answer = markdown
+        version.status = .complete
+        version.hintLevel = hintLevel
+        version.relayTaskID = result.taskID
+        record.versions = [version]
+        let session = AIConversation(title: record.title, profile: profile, key: key,
+                                     system: record.system, initial: record.initial,
+                                     actionTitle: "问 AI", material: material, action: .home,
+                                     socratic: settings.socraticExplanations,
+                                     citationSources: context.citations, restored: record,
+                                     hintLevel: hintLevel)
+        let draft = AIConversationDraft(profileID: profile.id, record: session.record)
+        if targetID == nil || homeConversation == nil {
+            if homeIndex == nil { homeIndex = try? homeChats.loadIndex() }
+            if homeIndex == nil { homeIndex = HomeChatStore.Index() }
+            homeConversation = session
+            homeIndex?.selected = session.id
+            track(session, autoSave: false, home: true)
+            homePendingDrafts[session.id] = draft
+            flushHomeConversation()
+            return .rebuilt
+        } else {
+            do {
+                var index = try homeIndex ?? homeChats.loadIndex()
+                try homeChats.save(draft, in: &index)
+                try homeChats.select(index)
+                homeIndex = index
+                homeHistory = index.entries
+                return .stored
+            } catch {
+                self.issue = "无法保存 Mac 回答：" + error.localizedDescription
+                return .fallback
+            }
+        }
     }
 
     func flushHomeConversation() {
@@ -403,6 +525,7 @@ final class AIWorkspace: ObservableObject {
             updated.profiles.removeAll { $0.id == profile.id }
             if updated.textProfileID == profile.id { updated.textProfileID = nil }
             if updated.imageProfileID == profile.id { updated.imageProfileID = nil }
+            if updated.suggestionProfileID == profile.id { updated.suggestionProfileID = nil }
             try store.save(updated)
             settings = updated
             try KeychainStore.save(nil, service: Self.keyService, account: profile.id.uuidString)

@@ -70,13 +70,13 @@ final class WebWorkspaceModel: ObservableObject {
                     let document = try store.accept(draft, entry: draft.entries[0])
                     pending = nil
                     documents = try store.documents()
-                    importResults.append(url.lastPathComponent + " · 已导入")
+                    importResults.append(url.lastPathComponent + "：已导入")
                     if urls.count == 1 { open(document) }
                 } else { presentation = .choose(draft); return }
             } catch is CancellationError { }
             catch {
                 failedFiles.append(url)
-                importResults.append(url.lastPathComponent + " · " + error.localizedDescription)
+                importResults.append(url.lastPathComponent + "：" + error.localizedDescription)
                 discardPending()
             }
             }

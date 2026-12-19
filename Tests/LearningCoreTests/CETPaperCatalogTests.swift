@@ -14,7 +14,7 @@ final class CETPaperCatalogTests: XCTestCase {
               "sets": [
                 {
                   "id": "cet4-2024-12-1",
-                  "title": "2024 年 12 月 · CET-4 · 第一套",
+                  "title": "2024 年 12 月 CET-4 第一套",
                   "paperPath": "四级真题/2024.12/真题PDF/cet4_2024_12_1.pdf",
                   "answerPath": "四级真题/2024.12/答案解析/cet4_2024_12_1_ans.pdf",
                   "audioPath": "四级真题/2024.12/听力音频/2024年12月英语四级听力（第一套）.mp3",
@@ -148,7 +148,7 @@ final class CETPaperCatalogTests: XCTestCase {
     private func makeSet() -> CETPaperCatalog.PaperSet {
         CETPaperCatalog.PaperSet(
             id: "cet4-2024-12-1",
-            title: "2024 年 12 月 · CET-4 · 第一套",
+            title: "2024 年 12 月 CET-4 第一套",
             paperPath: "四级真题/2024.12/真题PDF/cet4_2024_12_1.pdf",
             answerPath: "四级真题/2024.12/答案解析/cet4_2024_12_1_ans.pdf",
             audioPath: nil,

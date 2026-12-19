@@ -73,13 +73,17 @@
     if(answer.box)answer.box.dataset.studyAnswer=id;
     answer.nodes.forEach(n=>{if(n.nodeType===1)n.dataset.studyAnswer=id;});
    }
-   return {id,key:q.key,section:q.section||'',label:[q.section,q.display].filter(Boolean).join(' · '),display:q.display,number:Number.isSafeInteger(q.number)&&q.number>0?q.number:null,question:q.markdown,request:q.markdown,answer:answer?.markdown||'',anchor:id};
+   return {id,key:q.key,section:q.section||'',label:[q.section,q.display].filter(Boolean).join(' '),display:q.display,number:Number.isSafeInteger(q.number)&&q.number>0?q.number:null,question:q.markdown,request:q.markdown,answer:answer?.markdown||'',anchor:id};
   });
 
  }
- function selected(article,items){
-  const selection=article.ownerDocument.getSelection();if(!selection?.rangeCount||selection.isCollapsed)return null;
-  const node=selection.getRangeAt(0).startContainer;
+ function selected(article,items,sourceRange=null){
+  let range=sourceRange;
+  if(!range){
+   const selection=article.ownerDocument.getSelection();if(!selection?.rangeCount||selection.isCollapsed)return null;
+   range=selection.getRangeAt(0);
+  }else if(range.collapsed)return null;
+  const node=range.startContainer;
   const element=node.nodeType===1?node:node.parentElement;
   const owner=element?.closest('[data-study-question],[data-study-answer]');
   return items.find(x=>x.id===(owner?.dataset.studyQuestion||owner?.dataset.studyAnswer))||null;
@@ -104,5 +108,17 @@
   for(const [raw,value] of replacements)markdown=markdown.split(raw).join(value);
   return markdown;
  }
- root.ReaderStudyQuestions={build,selected,assets,imageData};
+ function isIndefiniteIntegral(markdown){
+  const text=String(markdown??'');
+  if(text.includes('不定积分'))return true;
+  const command=/\\int(?![A-Za-z])/g;
+  let match;
+  while((match=command.exec(text))){
+   if(match.index>0&&text[match.index-1]==='\\')continue;
+   const rest=text.slice(match.index+match[0].length);
+   if(!/^\s*(?:\\(?:limits|nolimits)\s*)?[_^]/.test(rest))return true;
+  }
+  return false;
+ }
+ root.ReaderStudyQuestions={build,selected,assets,imageData,isIndefiniteIntegral};
 })(window);

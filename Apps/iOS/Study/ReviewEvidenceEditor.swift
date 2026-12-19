@@ -9,7 +9,7 @@ struct ReviewEvidenceEditor: View {
         NavigationStack {
             Form {
                 Section("独立作答") {
-                    if let issue = practice.issue { Text(issue).foregroundStyle(.red) }
+                    if let issue = practice.issue { Text(issue).foregroundStyle(AppTheme.dangerText) }
                     status("独立想到第一步", value: $record.firstStepIndependent)
                     status("结论正确", value: $record.resultCorrect)
                     status("证明完整", value: $record.proofComplete)
@@ -25,7 +25,7 @@ struct ReviewEvidenceEditor: View {
                     TextField("第一个卡点或错误", text: Binding(get: {record.error ?? ""}, set: {record.error = $0.isEmpty ? nil : $0}), axis: .vertical)
                 }
             }
-            .navigationTitle("作答记录 · 自评")
+            .navigationTitle("作答记录（自评）")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .onAppear { record = practice.session?.evidence ?? ReviewEvidence() }
             .onChange(of: record) { _, value in practice.saveEvidence(value) }

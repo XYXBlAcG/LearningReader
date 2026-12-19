@@ -11,13 +11,12 @@ struct AssistantHubView: View {
     let onClose: () -> Void
     var onOpenCitation: ((AICitationSource) -> Void)? = nil
     @EnvironmentObject private var workspace: AIWorkspace
+    @EnvironmentObject private var focus: FocusStore
     @Namespace private var pill
-    @State private var page = 1
-    @State private var dragOffset: CGFloat = 0
-    @State private var axis: Axis? = nil
+    @State private var page = 0
     @State private var bottomInset: CGFloat = 0
-
-    private enum Axis { case horizontal, vertical }
+    @State private var showsHistory = false
+    @State private var showsFocus = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -25,6 +24,16 @@ struct AssistantHubView: View {
                 header
                 GeometryReader { area in
                     pagerBody(width: max(1, area.size.width), height: max(1, area.size.height))
+                }
+                if showsFocusDock {
+                    FocusDock { showsFocus = true }
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                        .zhixuGlassBar()
+                        .frame(maxWidth: 380)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 6)
+                        .padding(.bottom, max(8, proxy.safeAreaInsets.bottom + 2))
                 }
             }
             .ignoresSafeArea(.container, edges: .bottom)
@@ -35,7 +44,8 @@ struct AssistantHubView: View {
                 }
             }
         }
-        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+        .background(AppTheme.pageBackground.ignoresSafeArea())
+        .fullScreenCover(isPresented: $showsFocus) { FocusSessionView() }
         .onAppear { syncTabToPage() }
         .onChange(of: tab) { _, _ in
             let target = pageFor(tab)
@@ -45,24 +55,15 @@ struct AssistantHubView: View {
             let value = tabForPage
             if tab != value { tab = value }
         }
+        .sheet(isPresented: $showsHistory) {
+            historySheet
+        }
     }
 
     private func pagerBody(width: CGFloat, height: CGFloat) -> some View {
         HStack(spacing: 0) {
-            ZStack {
-                Color(.systemGroupedBackground).ignoresSafeArea()
-                AIHistoryListView(presented: nil, currentID: workspace.homeConversation?.id,
-                                  onNew: {
-                                      workspace.deselectHomeConversation()
-                                      move(to: 1)
-                                  },
-                                  onSelectPresented: {},
-                                  onSelected: { move(to: 1) },
-                                  onBack: { move(to: 1) })
-            }
-            .frame(width: width, height: height)
             HomeAIView(context: aiContext, onClose: onClose, hubTab: $tab,
-                       onOpenHistory: { move(to: 0) }, onOpenCitation: onOpenCitation)
+                       onOpenHistory: { showsHistory = true }, onOpenCitation: onOpenCitation)
                 .frame(width: width, height: height)
             AgentWorkspaceView(notes: agentNotes, initialCommand: agentCommand,
                                initialNoteID: agentNoteID, onClose: onClose, hubTab: $tab)
@@ -70,102 +71,100 @@ struct AssistantHubView: View {
             AssistantTaskList()
                 .frame(width: width, height: height)
         }
-        .frame(width: width * 4, height: height, alignment: .leading)
-        .offset(x: -CGFloat(page) * width + dragOffset)
+        .frame(width: width * 3, height: height, alignment: .leading)
+        .offset(x: -CGFloat(page) * width)
         .frame(width: width, height: height, alignment: .leading)
         .clipped()
-        .contentShape(Rectangle())
-        .simultaneousGesture(pager(width: width))
     }
 
-    private func pager(width: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 24)
-            .onChanged { value in
-                if axis == nil {
-                    guard abs(value.translation.width) > 10 || abs(value.translation.height) > 10 else { return }
-                    axis = abs(value.translation.width) > abs(value.translation.height) * 1.2 ? .horizontal : .vertical
+    private var historySheet: some View {
+        NavigationStack {
+            AIHistoryListView(presented: nil, currentID: workspace.homeConversation?.id,
+                              onNew: {
+                                  workspace.deselectHomeConversation()
+                                  closeHistory()
+                              },
+                              onSelectPresented: {},
+                              onSelected: { closeHistory() },
+                              onBack: { closeHistory() })
+                .navigationTitle("所有对话")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("完成") { showsHistory = false }
+                    }
                 }
-                guard axis == .horizontal else { return }
-                var offset = value.translation.width
-                if (page == 0 && offset > 0) || (page == 3 && offset < 0) { offset *= 0.3 }
-                var transaction = Transaction()
-                transaction.animation = nil
-                withTransaction(transaction) { dragOffset = offset }
-            }
-            .onEnded { value in
-                let horizontal = axis == .horizontal
-                axis = nil
-                guard horizontal else { return }
-                let projected = value.predictedEndTranslation.width
-                var target = page
-                if projected < -width * 0.35 { target = min(page + 1, 3) }
-                else if projected > width * 0.35 { target = max(page - 1, 0) }
-                withAnimation(.snappy(duration: 0.32)) {
-                    dragOffset = 0
-                    page = target
-                }
-            }
+        }
+    }
+
+    private func closeHistory() {
+        showsHistory = false
+        tab = .ask
+        move(to: 0)
     }
 
     private var header: some View {
-        HStack(spacing: 6) {
-            ForEach([AssistantTab.ask, .agent, .tasks], id: \.self) { item in
-                Button {
-                    withAnimation(.snappy(duration: 0.34)) {
-                        tab = item
-                        page = pageFor(item)
-                    }
-                } label: {
-                    Text(item.title)
-                        .font(.subheadline.weight(activeTab == item ? .semibold : .regular))
-                        .foregroundStyle(activeTab == item ? AppTheme.accent : .secondary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background {
-                            if activeTab == item {
-                                Capsule(style: .continuous)
-                                    .fill(AppTheme.accent.opacity(0.14))
-                                    .matchedGeometryEffect(id: "hub-selection", in: pill)
-                            }
+        HStack(spacing: 10) {
+            HStack(spacing: 2) {
+                ForEach([AssistantTab.ask, .agent, .tasks], id: \.self) { item in
+                    Button {
+                        withAnimation(.snappy(duration: 0.34)) {
+                            tab = item
+                            page = pageFor(item)
                         }
-                        .contentShape(Capsule(style: .continuous))
+                    } label: {
+                        Text(item.title)
+                            .font(.subheadline.weight(activeTab == item ? .semibold : .regular))
+                            .foregroundStyle(activeTab == item ? AppTheme.accentText : .secondary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background {
+                                if activeTab == item {
+                                    Capsule(style: .continuous)
+                                        .fill(AppTheme.accentSurface)
+                                        .matchedGeometryEffect(id: "hub-selection", in: pill)
+                                }
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Capsule(style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(activeTab == item ? [.isSelected] : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(activeTab == item ? [.isSelected] : [])
             }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
+            .zhixuGlassBar()
             Spacer(minLength: 8)
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(width: 34, height: 34)
-                    .background(Color(.secondarySystemBackground), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("完成")
+            PanelCloseButton(label: "完成", showsCircle: true, action: onClose)
         }
         .padding(.horizontal, 16)
         .padding(.top, 4)
         .padding(.bottom, 8)
-        .background(Color(uiColor: .systemBackground))
+        .background(AppTheme.pageBackground)
         .overlay(alignment: .bottom) { Divider() }
     }
 
     private var activeTab: AssistantTab { tabForPage }
 
+    private var showsFocusDock: Bool {
+        focus.active?.mode == .inApp || focus.latestResult?.mode == .inApp
+    }
+
     private var tabForPage: AssistantTab {
-        page <= 1 ? .ask : page == 2 ? .agent : .tasks
+        page <= 0 ? .ask : page == 1 ? .agent : .tasks
     }
 
     private func pageFor(_ tab: AssistantTab) -> Int {
         switch tab {
-        case .agent: 2
-        case .tasks: 3
-        default: 1
+        case .agent: 1
+        case .tasks: 2
+        default: 0
         }
     }
 
     private func move(to target: Int) {
-        let clamped = min(max(target, 0), 3)
+        let clamped = min(max(target, 0), 2)
         guard clamped != page else { return }
         withAnimation(.snappy(duration: 0.34)) { page = clamped }
     }

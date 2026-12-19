@@ -146,4 +146,82 @@ final class LearningMemoryTests: XCTestCase {
         XCTAssertTrue(prompt.contains("只调整讲解方式"))
         XCTAssertFalse(AIPrompts.system(settings: AISettings(), image: false).contains("先给提示"))
     }
+
+    func testLearnerProfileBuildsInstructionAndLimits() throws {
+        let empty = LearnerProfile()
+        XCTAssertFalse(empty.hasContent)
+        XCTAssertNil(empty.instruction)
+
+        let profile = LearnerProfile(identity: .undergraduate, fieldOfStudy: " 计算机科学 ",
+                                     purposes: [.depth, .exam], focus: " 概率论 ",
+                                     detail: .balanced, note: " 希望多举反例 ")
+        XCTAssertTrue(profile.hasContent)
+        XCTAssertEqual(profile.fieldOfStudy, "计算机科学")
+        XCTAssertEqual(profile.focus, "概率论")
+        XCTAssertEqual(profile.purposes, [.exam, .depth])
+        let instruction = try XCTUnwrap(profile.instruction)
+        XCTAssertTrue(instruction.contains("学习身份：本科生；方向或专业：计算机科学"))
+        XCTAssertTrue(instruction.contains("学习目的：备考练习、拓展理解"))
+        XCTAssertTrue(instruction.contains("当前关注：概率论"))
+        XCTAssertTrue(instruction.contains("讲解偏好：默认先讲清思路与关键步骤"))
+        XCTAssertTrue(instruction.contains("补充说明：希望多举反例"))
+
+        let long = LearnerProfile(fieldOfStudy: String(repeating: "甲", count: 120),
+                                  focus: String(repeating: "乙", count: 220),
+                                  note: String(repeating: "丙", count: 500))
+        XCTAssertEqual(long.fieldOfStudy.count, LearnerProfile.fieldLimit)
+        XCTAssertEqual(long.focus.count, LearnerProfile.focusLimit)
+        XCTAssertEqual(long.note.count, LearnerProfile.noteLimit)
+    }
+
+    func testLearnerProfileIsInjectedBeforeContextAndRespectsToggle() throws {
+        var memory = LearningMemory()
+        memory.saveContext(context(courseID: "course-a", courseName: "数学分析", topic: "极限", goals: [.exam]))
+        memory.instructions = "通用偏好：先问我思路"
+        memory.profile = LearnerProfile(identity: .undergraduate, fieldOfStudy: "数学",
+                                        purposes: [.followClass], detail: .thorough)
+        XCTAssertTrue(memory.hasProfile)
+        XCTAssertFalse(memory.isEmpty)
+        XCTAssertTrue(memory.hasPreferences)
+
+        let section = try XCTUnwrap(memory.learningSection(courseID: "course-a", courseName: "数学分析", topicText: "极限"))
+        let profileRange = try XCTUnwrap(section.range(of: "学习者画像（由本人填写"))
+        let contextRange = try XCTUnwrap(section.range(of: "适用场景"))
+        let globalRange = try XCTUnwrap(section.range(of: "通用讲解偏好"))
+        XCTAssertLessThan(profileRange.lowerBound, contextRange.lowerBound)
+        XCTAssertLessThan(contextRange.lowerBound, globalRange.lowerBound)
+        XCTAssertTrue(section.contains("学习身份：本科生；方向或专业：数学"))
+
+        memory.useInExplanations = false
+        XCTAssertNil(memory.learningSection(courseID: "course-a", courseName: "数学分析", topicText: "极限"))
+
+        var emptyProfile = LearningMemory()
+        emptyProfile.profile = LearnerProfile()
+        XCTAssertFalse(emptyProfile.hasProfile)
+        XCTAssertTrue(emptyProfile.isEmpty)
+        XCTAssertNil(emptyProfile.learningSection(courseID: nil, courseName: nil, topicText: nil))
+    }
+
+    func testLearnerProfilePersistsAndClearsWithMemory() throws {
+        var memory = LearningMemory()
+        memory.profile = LearnerProfile(identity: .graduate, fieldOfStudy: "软件工程",
+                                        purposes: [.depth], focus: "分布式系统", detail: .concise, note: "多举反例")
+        let data = try JSONEncoder().encode(memory)
+        let decoded = try JSONDecoder().decode(LearningMemory.self, from: data)
+        XCTAssertEqual(decoded.profile?.identity, .graduate)
+        XCTAssertEqual(decoded.profile?.fieldOfStudy, "软件工程")
+        XCTAssertEqual(decoded.profile?.purposes, [.depth])
+        XCTAssertEqual(decoded.profile?.detail, .concise)
+        XCTAssertTrue(decoded.hasProfile)
+
+        let legacy = #"{"notes":[],"contexts":[],"instructions":""}"#
+        let migrated = try JSONDecoder().decode(LearningMemory.self, from: Data(legacy.utf8))
+        XCTAssertNil(migrated.profile)
+        XCTAssertTrue(migrated.isEmpty)
+
+        memory.clear()
+        XCTAssertNil(memory.profile)
+        XCTAssertTrue(memory.isEmpty)
+        XCTAssertFalse(memory.hasProfile)
+    }
 }

@@ -34,7 +34,8 @@ struct PracticeSettingsView:View {
                         practice.configureEnglish(settings)
                     }), in: 0...100)
                 }
-        }.navigationTitle("复习与提醒")
+        }.appSettingsChrome()
+        .navigationTitle("复习与提醒")
         .alert("复习设置",isPresented:Binding(get:{practice.issue != nil},set:{if !$0 {practice.issue=nil}})){Button("知道了"){practice.issue=nil}}message:{Text(practice.issue ?? "")}
     }
 }

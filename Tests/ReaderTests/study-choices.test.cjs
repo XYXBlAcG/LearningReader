@@ -40,7 +40,7 @@ function prepare(window, markdown) {
   return { root, questions };
 }
 
-const choiceFixture = `# 导论 · 练习
+const choiceFixture = `# 导论 练习
 
 ## 题目
 
@@ -247,9 +247,67 @@ test("persists answers and shows every attempt after redo", () => {
   assert.equal(memory[questions[0].id].length, 2);
   assert.equal(root.querySelectorAll(".choice-history-row").length, 2);
   assert.equal(root.querySelector(".choice-status").textContent.includes("回答正确"), true);
+  assert.match(root.querySelector(".choice-compare").textContent, /较上次进步：由错误变为正确/);
+  assert.match(root.querySelectorAll(".choice-history-row")[0].textContent, /第 2 次/);
   assert.equal(restored.summary().results[0].attempts, 2);
+  assert.match(restored.summary().results[0].comparison, /较上次进步/);
   restored.dispose();
   dom.window.close();
+});
+
+test("resetAll unlocks every question without clearing saved attempts", () => {
+  const dom = reader();
+  const { root, questions } = prepare(dom.window, choiceFixture);
+  const w = dom.window;
+  const memory = {};
+  const store = { load: () => memory, save: (value) => Object.assign(memory, value) };
+  try {
+    const view = w.ReaderStudyChoices.mount(root, questions, {
+      render: (value) => w.ReaderMarkdown.render(value), store
+    });
+    root.querySelectorAll(".choice-option input")[1].click();
+    root.querySelector(".choice-submit").click();
+    assert.equal(memory[questions[0].id].length, 1);
+
+    view.resetAll();
+    assert.equal(memory[questions[0].id].length, 1);
+    assert.equal(root.querySelector(".choice-status"), null);
+    assert.equal(root.querySelector(".choice-submit").disabled, true);
+    assert.equal(view.summary().answered, 0);
+
+    root.querySelectorAll(".choice-option input")[3].click();
+    root.querySelector(".choice-submit").click();
+    assert.equal(memory[questions[0].id].length, 2);
+    assert.equal(view.summary().answered, 1);
+    assert.match(root.querySelector(".choice-compare").textContent, /较上次进步：由错误变为正确/);
+    view.dispose();
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("multiple selection reports fewer wrong options without claiming correctness", () => {
+  const dom = reader();
+  const { root, questions } = prepare(dom.window, multipleFixture);
+  const w = dom.window;
+  const memory = {};
+  const store = { load: () => memory, save: (value) => Object.assign(memory, value) };
+  try {
+    w.ReaderStudyChoices.mount(root, questions, {
+      render: (value) => w.ReaderMarkdown.render(value), store
+    });
+    const inputs = [...root.querySelectorAll(".choice-option input")];
+    inputs[0].click();
+    inputs[3].click();
+    root.querySelector(".choice-submit").click();
+    root.querySelector(".choice-redo").click();
+    inputs[0].click();
+    root.querySelector(".choice-submit").click();
+    assert.match(root.querySelector(".choice-status").textContent, /回答错误/);
+    assert.match(root.querySelector(".choice-compare").textContent, /误选减少 1 个/);
+  } finally {
+    dom.window.close();
+  }
 });
 
 test("leaves non-choice questions unchanged", () => {

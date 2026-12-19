@@ -59,10 +59,12 @@ struct MacAISettingsPane: View {
     @ObservedObject var service: MacAIService
     @StateObject private var draft: MacAISettingsDraft
     @State private var confirmsDelete = false
+    var onSave: (() -> Void)?
     private let ownsDraft: Bool
 
-    init(service: MacAIService, draft: MacAISettingsDraft? = nil) {
+    init(service: MacAIService, draft: MacAISettingsDraft? = nil, onSave: (() -> Void)? = nil) {
         self.service = service
+        self.onSave = onSave
         ownsDraft = draft == nil
         _draft = StateObject(wrappedValue: draft ?? MacAISettingsDraft())
     }
@@ -75,6 +77,7 @@ struct MacAISettingsPane: View {
             editor
                 .frame(minWidth: 300, maxWidth: .infinity)
         }
+        .background(StudyAppearance.macCanvas)
         .onAppear { draft.prepare(service) }
     }
 
@@ -86,6 +89,8 @@ struct MacAISettingsPane: View {
                         .tag(profile.id)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(StudyAppearance.macCanvas)
             .onChange(of: draft.selectedID) { _, id in
                 guard let id, let profile = service.settings.profiles.first(where: { $0.id == id }) else { return }
                 draft.load(profile)
@@ -98,6 +103,10 @@ struct MacAISettingsPane: View {
                 Spacer()
                 if ownsDraft {
                     Button("保存") { draft.save(into: service) }
+                        .disabled(!draft.canSave)
+                } else if let onSave {
+                    Button("保存") { onSave() }
+                        .keyboardShortcut(.defaultAction)
                         .disabled(!draft.canSave)
                 }
             }
@@ -131,6 +140,18 @@ struct MacAISettingsPane: View {
                         Text(profile.name.isEmpty ? profile.model : profile.name).tag(Optional(profile.id))
                     }
                 }
+                Picker("下一步建议", selection: Binding<UUID?>(
+                    get: { service.settings.suggestionProfileID },
+                    set: { service.setSuggestionProfile($0) }
+                )) {
+                    Text("跟随文字服务").tag(nil as UUID?)
+                    ForEach(service.settings.profiles) { profile in
+                        Text(profile.name.isEmpty ? profile.model : profile.name).tag(Optional(profile.id))
+                    }
+                }
+                Text("用于预测你接下来可能想问的问题。建议选一个支持低推理强度的快模型；会显式使用低推理强度，未指定时跟随文字服务。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             Section("服务") {
                 TextField("名称", text: $draft.profile.name, prompt: Text("例如 OpenAI"))
@@ -153,7 +174,7 @@ struct MacAISettingsPane: View {
                 Toggle("支持图片", isOn: $draft.profile.supportsImages)
             }
             if let error = draft.error {
-                Text(error).foregroundStyle(.red).font(.caption)
+                Text(error).foregroundStyle(StudyAppearance.dangerText).font(.caption)
             }
             Section("讲解方式") {
                 Toggle("先提示后答案", isOn: Binding(
@@ -175,6 +196,7 @@ struct MacAISettingsPane: View {
             }
         }
         .formStyle(.grouped)
+        .macSettingsChrome()
     }
 }
 
@@ -191,7 +213,7 @@ struct MacAISettingsView: View {
                 Button("关闭") { dismiss() }
                 Spacer()
                 if let error = draft.error {
-                    Text(error).font(.caption).foregroundStyle(.red).lineLimit(2)
+                    Text(error).font(.caption).foregroundStyle(StudyAppearance.dangerText).lineLimit(2)
                 }
                 Button("保存") { draft.save(into: service) }
                     .keyboardShortcut(.defaultAction)
@@ -199,5 +221,6 @@ struct MacAISettingsView: View {
             }
             .padding(12)
         }
+        .background(StudyAppearance.macCanvas)
     }
 }
